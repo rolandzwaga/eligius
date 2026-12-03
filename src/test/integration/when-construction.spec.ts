@@ -3,17 +3,18 @@ import {Eventbus} from '@eventbus/index.ts';
 import {endWhen} from '@operation/end-when.ts';
 import {otherwise} from '@operation/index.ts';
 import {type IWhenOperationData, when} from '@operation/when.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {beforeEach, describe, expect, type TestContext, test} from 'vitest';
 
 type WhenConstructionContext = {action: Action} & TestContext;
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 describe<WhenConstructionContext>('whenConstruction', () => {
   beforeEach(context => {
     withContext<WhenConstructionContext>(context);
 
     const eventBus = new Eventbus();
-    context.action = new Action('test', [], eventBus);
+    context.action = new Action('test', [], eventBus, createMockServices());
   });
   test<WhenConstructionContext>('should set operationdata.foo to true because expression evaluates to true', async context => {
     const {action} = context;

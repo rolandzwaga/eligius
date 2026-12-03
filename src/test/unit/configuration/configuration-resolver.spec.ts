@@ -5,6 +5,7 @@ import type {
 } from '@configuration/types.ts';
 import {ActionRegistryEventbusListener, Eventbus} from '@eventbus/index.ts';
 import {EligiusResourceImporter} from '@importer/eligius-resource-importer.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {createMockEventbus} from '@test/fixtures/eventbus-factory.ts';
 import {beforeEach, describe, expect, type TestContext, test, vi} from 'vitest';
 import type {ISimpleResourceImporter} from '../../../types.ts';
@@ -77,7 +78,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
     // test
     const resolver = new ConfigurationResolver(
       importer as unknown as ISimpleResourceImporter,
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     // expect
@@ -106,7 +108,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
     ];
     const resolver = new ConfigurationResolver(
       importer as unknown as ISimpleResourceImporter,
-      eventbus
+      eventbus,
+      createMockServices()
     );
     const registry = createMockActionRegistryListener();
 
@@ -148,7 +151,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
     ];
     const resolver = new ConfigurationResolver(
       importer as unknown as ISimpleResourceImporter,
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     // test
@@ -218,7 +222,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
     ];
     const resolver = new ConfigurationResolver(
       importer as unknown as ISimpleResourceImporter,
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     // test
@@ -284,7 +289,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
     ];
     const resolver = new ConfigurationResolver(
       importer as unknown as ISimpleResourceImporter,
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     // test
@@ -315,7 +321,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
     config.id = 'config:engine.systemName';
     const resolver = new ConfigurationResolver(
       importer as unknown as ISimpleResourceImporter,
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     // test
@@ -332,7 +339,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
     config.id = 'json:test';
     const resolver = new ConfigurationResolver(
       importer as unknown as ISimpleResourceImporter,
-      eventbus
+      eventbus,
+      createMockServices()
     );
     importer.addEntry('test', {
       test: 'testValue',
@@ -353,7 +361,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
 
     const resolver = new ConfigurationResolver(
       importer as unknown as ISimpleResourceImporter,
-      eventbus
+      eventbus,
+      createMockServices()
     );
     importer.addEntry('test', '<div>This is my template</div>');
 
@@ -391,7 +400,11 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       };
       const config = createTestConfig();
       config.actions = [createActionWithOperation('selectElemnt')];
-      const resolver = new ConfigurationResolver(resourceImporter, eventbus);
+      const resolver = new ConfigurationResolver(
+        resourceImporter,
+        eventbus,
+        createMockServices()
+      );
 
       // test + expect
       expect(() => resolver.process(config)).toThrowError(
@@ -425,7 +438,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       ];
       const resolver = new ConfigurationResolver(
         importer as unknown as ISimpleResourceImporter,
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test + expect
@@ -445,7 +459,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       ];
       const resolver = new ConfigurationResolver(
         importer as unknown as ISimpleResourceImporter,
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test + expect
@@ -467,7 +482,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       ];
       const resolver = new ConfigurationResolver(
         importer as unknown as ISimpleResourceImporter,
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test + expect
@@ -491,7 +507,11 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       };
       const config = createTestConfig();
       config.actions = [createActionWithOperation('selectElemnt')];
-      const resolver = new ConfigurationResolver(throwingImporter, eventbus);
+      const resolver = new ConfigurationResolver(
+        throwingImporter,
+        eventbus,
+        createMockServices()
+      );
 
       // test
       let error: any;
@@ -525,7 +545,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       config.layoutTemplate = 'template:mian';
       const resolver = new ConfigurationResolver(
         createThrowingImporter(),
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test + expect
@@ -541,7 +562,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       config.id = 'json:data';
       const resolver = new ConfigurationResolver(
         createThrowingImporter(),
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test + expect
@@ -567,7 +589,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       ];
       const resolver = new ConfigurationResolver(
         importer as unknown as ISimpleResourceImporter,
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test + expect
@@ -584,7 +607,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       config.eventActions = [{...createAction('2', 'Show'), eventName: 'evt'}];
       const resolver = new ConfigurationResolver(
         importer as unknown as ISimpleResourceImporter,
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test + expect
@@ -603,7 +627,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       config.eventActions = [{...createAction('3', 'Evt'), eventName: 'evt'}];
       const resolver = new ConfigurationResolver(
         importer as unknown as ISimpleResourceImporter,
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test
@@ -627,7 +652,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       importer.addEntry('main', '<div>main</div>');
       const resolver = new ConfigurationResolver(
         importer as unknown as ISimpleResourceImporter,
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test
@@ -646,7 +672,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       config.containerSelector = 'config:engine.systemName';
       const resolver = new ConfigurationResolver(
         importer as unknown as ISimpleResourceImporter,
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test
@@ -665,7 +692,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       config.containerSelector = 'config:id';
       const resolver = new ConfigurationResolver(
         importer as unknown as ISimpleResourceImporter,
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test + expect
@@ -705,7 +733,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       config.timelines = [createTimelineWithOperation('LabelController')];
       const resolver = new ConfigurationResolver(
         new EligiusResourceImporter(),
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test + expect
@@ -729,7 +758,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       ];
       const resolver = new ConfigurationResolver(
         importer as unknown as ISimpleResourceImporter,
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test + expect
@@ -755,7 +785,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
     function createResolver(context: ConfigurationResolverSuiteContext) {
       return new ConfigurationResolver(
         context.importer as unknown as ISimpleResourceImporter,
-        context.eventbus
+        context.eventbus,
+        createMockServices()
       );
     }
 
@@ -948,7 +979,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       const registry = createMockActionRegistryListener();
       const resolver = new ConfigurationResolver(
         importer as unknown as ISimpleResourceImporter,
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test
@@ -976,7 +1008,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       const registry = createMockActionRegistryListener();
       const resolver = new ConfigurationResolver(
         importer as unknown as ISimpleResourceImporter,
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test
@@ -1000,7 +1033,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       config.layoutTemplate = 'template:mian';
       const resolver = new ConfigurationResolver(
         {import: () => ({})},
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test + expect
@@ -1029,7 +1063,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       ];
       const resolver = new ConfigurationResolver(
         {import: () => ({})},
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test + expect
@@ -1067,7 +1102,11 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
             : {[name]: `<p>${name}</p>`}
         ),
       };
-      const resolver = new ConfigurationResolver(importer as any, eventbus);
+      const resolver = new ConfigurationResolver(
+        importer as any,
+        eventbus,
+        createMockServices()
+      );
 
       // test
       const [, resolved] = resolver.process(config);
@@ -1089,7 +1128,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       config.layoutTemplate = 'template:empty';
       const resolver = new ConfigurationResolver(
         {import: (name: string) => ({[name]: undefined})},
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test
@@ -1106,7 +1146,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       config.containerSelector = 'config:engine.systemNam';
       const resolver = new ConfigurationResolver(
         importer as unknown as ISimpleResourceImporter,
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test + expect
@@ -1122,7 +1163,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       config.cssFiles = ['a.css', 'config:missing.file'];
       const resolver = new ConfigurationResolver(
         importer as unknown as ISimpleResourceImporter,
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test
@@ -1149,7 +1191,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       config.cssFiles = ['a.css'];
       const resolver = new ConfigurationResolver(
         importer as unknown as ISimpleResourceImporter,
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test
@@ -1170,7 +1213,8 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       (config as any).timelineFlow = 'json:data';
       const resolver = new ConfigurationResolver(
         importer as unknown as ISimpleResourceImporter,
-        eventbus
+        eventbus,
+        createMockServices()
       );
 
       // test
@@ -1215,7 +1259,11 @@ describe('ConfigurationResolver with registered resources', () => {
     // given
     const trackEvent = (operationData: any) => operationData;
     const importer = new EligiusResourceImporter({operations: {trackEvent}});
-    const resolver = new ConfigurationResolver(importer, createMockEventbus());
+    const resolver = new ConfigurationResolver(
+      importer,
+      createMockEventbus(),
+      createMockServices()
+    );
 
     // test
     const [, resolved] = resolver.process(
@@ -1233,7 +1281,11 @@ describe('ConfigurationResolver with registered resources', () => {
     const importer = new EligiusResourceImporter({
       operations: {trackAnalyticsEvent: (data: any) => data},
     });
-    const resolver = new ConfigurationResolver(importer, createMockEventbus());
+    const resolver = new ConfigurationResolver(
+      importer,
+      createMockEventbus(),
+      createMockServices()
+    );
 
     // test + expect
     expect(() =>
@@ -1248,7 +1300,11 @@ describe('ConfigurationResolver with registered resources', () => {
     const importer = new EligiusResourceImporter({
       functions: {formatPrice: () => undefined},
     });
-    const resolver = new ConfigurationResolver(importer, createMockEventbus());
+    const resolver = new ConfigurationResolver(
+      importer,
+      createMockEventbus(),
+      createMockServices()
+    );
 
     // test + expect
     expect(() =>
@@ -1263,7 +1319,11 @@ describe('ConfigurationResolver with registered resources', () => {
     const importer = new EligiusResourceImporter({
       controllers: {CustomController},
     });
-    const resolver = new ConfigurationResolver(importer, createMockEventbus());
+    const resolver = new ConfigurationResolver(
+      importer,
+      createMockEventbus(),
+      createMockServices()
+    );
 
     // test + expect
     expect(() =>
@@ -1280,7 +1340,11 @@ describe('ConfigurationResolver with registered resources', () => {
       templates: {layout: '<div id="stage"></div>'},
       json: {settings},
     });
-    const resolver = new ConfigurationResolver(importer, createMockEventbus());
+    const resolver = new ConfigurationResolver(
+      importer,
+      createMockEventbus(),
+      createMockServices()
+    );
     const config = createConfigWithOperation('log', {
       logValue: 'json:settings',
     });
@@ -1299,7 +1363,11 @@ describe('ConfigurationResolver with registered resources', () => {
   test('given a misspelled json: placeholder, when process is called, then it throws naming the placeholder and suggesting the registered name', () => {
     // given
     const importer = new EligiusResourceImporter({json: {settings: {}}});
-    const resolver = new ConfigurationResolver(importer, createMockEventbus());
+    const resolver = new ConfigurationResolver(
+      importer,
+      createMockEventbus(),
+      createMockServices()
+    );
     const config = createTestConfig();
     config.containerSelector = 'json:setings';
 
@@ -1339,7 +1407,8 @@ describe('ConfigurationResolver per-timeline provider overrides', () => {
   function process(config: IEngineConfiguration) {
     return new ConfigurationResolver(
       new EligiusResourceImporter(),
-      createMockEventbus() as Eventbus
+      createMockEventbus() as Eventbus,
+      createMockServices()
     ).process(config);
   }
 
@@ -1676,7 +1745,8 @@ describe('ConfigurationResolver event actions without an eventName', () => {
     ];
     const resolver = new ConfigurationResolver(
       importer as unknown as ISimpleResourceImporter,
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     // test
@@ -1750,7 +1820,8 @@ describe('ConfigurationResolver input isolation', () => {
     const before = structuredClone(config);
     const resolver = new ConfigurationResolver(
       importer as unknown as ISimpleResourceImporter,
-      createMockEventbus() as Eventbus
+      createMockEventbus() as Eventbus,
+      createMockServices()
     );
 
     // test
@@ -1767,7 +1838,8 @@ describe('ConfigurationResolver input isolation', () => {
     const before = structuredClone(config);
     const resolver = new ConfigurationResolver(
       importer as unknown as ISimpleResourceImporter,
-      createMockEventbus() as Eventbus
+      createMockEventbus() as Eventbus,
+      createMockServices()
     );
     const [lookup, resolved] = resolver.process(config);
 
@@ -1792,7 +1864,8 @@ describe('ConfigurationResolver input isolation', () => {
     const config = createConfigWithEverything();
     const resolver = new ConfigurationResolver(
       importer as unknown as ISimpleResourceImporter,
-      createMockEventbus() as Eventbus
+      createMockEventbus() as Eventbus,
+      createMockServices()
     );
     const [firstLookup] = resolver.process(config);
 

@@ -1,6 +1,7 @@
 import {addControllerToElement} from '@operation/add-controller-to-element.ts';
 import {detachControllersWithin} from '@operation/helper/detach-controllers-within.ts';
 import {getElementControllers} from '@operation/helper/get-element-data.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import $ from 'jquery';
 import {beforeEach, describe, expect, test, vi} from 'vitest';
@@ -34,17 +35,19 @@ describe('addControllerToElement', () => {
       controllerInstance: mockController,
     };
     const eventbus = {} as any;
+    const services = createMockServices();
 
     // test
     const data = applyOperation(addControllerToElement, operationData, {
       currentIndex: -1,
+      services,
       eventbus,
       operations: [],
     });
 
     // expect
     expect(data).toBe(operationData);
-    expect(mockController.attach).toHaveBeenCalledWith(eventbus);
+    expect(mockController.attach).toHaveBeenCalledWith(eventbus, services);
   });
 
   test('should attach the controller with a promise result', async () => {

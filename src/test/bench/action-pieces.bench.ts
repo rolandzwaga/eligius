@@ -8,6 +8,7 @@ import {
   Eventbus,
   endForEach,
   forEach,
+  type IEngineServices,
   type IOperationScope,
   type IResolvedOperation,
   setData,
@@ -21,6 +22,16 @@ const ops = {forEach, endForEach, setData, setOperationData};
 const ActionClass = Action;
 const record: TOperation<any, any> = d => d;
 const items = Array.from({length: 20}, (_, i) => `item-${i}`);
+const unavailable = (): never => {
+  throw new Error('bench: no engine services');
+};
+/** None of the measured operations looks anything up */
+const services: IEngineServices = {
+  getAction: unavailable,
+  getImport: unavailable,
+  createInstance: unavailable,
+  getEngineRoot: unavailable,
+};
 
 function resolved(
   specs: Array<[string, TOperation<any, any>, TOperationData]>
@@ -50,6 +61,7 @@ describe('micro: where the per-iteration cost goes', () => {
     const scope: IOperationScope = {
       currentIndex: 1,
       eventbus,
+      services,
       operations: resolved([
         ['forEach', ops.forEach, {}],
         ['setOperationData', ops.setOperationData, {}],
@@ -62,14 +74,16 @@ describe('micro: where the per-iteration cost goes', () => {
     const twentyPrimitiveOps = new ActionClass(
       'p',
       resolved(Array.from({length: 20}, () => ['record', record, {a: 1}])),
-      eventbus
+      eventbus,
+      services
     );
     const twentyNestedOps = new ActionClass(
       'n',
       resolved(
         Array.from({length: 20}, () => ['record', record, {nested: {a: 1}}])
       ),
-      eventbus
+      eventbus,
+      services
     );
     const loopOfRecords = new ActionClass(
       'l',
@@ -79,7 +93,8 @@ describe('micro: where the per-iteration cost goes', () => {
         ['record', record, {}],
         ['endForEach', ops.endForEach, {}],
       ]),
-      eventbus
+      eventbus,
+      services
     );
 
     await bench.compare(
@@ -93,13 +108,13 @@ describe('micro: where the per-iteration cost goes', () => {
         loopOfRecords.start()
       ),
       bench('setOperationData alone (label: $scope.currentItem)', () => {
-        ops.setOperationData.call(scope, {
+        void ops.setOperationData.call(scope, {
           ...bag(),
           properties: {label: '$scope.currentItem'},
         });
       }),
       bench('setData alone ($operationdata.last: $operationdata.label)', () => {
-        ops.setData.call(scope, {
+        void ops.setData.call(scope, {
           ...bag(),
           properties: {'$operationdata.last': '$operationdata.label'},
         });

@@ -6,23 +6,23 @@ import {
   getControllerInstance,
   type IGetControllerInstanceOperationData,
 } from '@operation/get-controller-instance.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {describe, expect, test} from 'vitest';
-import {EngineFactory} from '@/engine-factory.ts';
+import {EngineServices, type IEngineServices} from '@/engine-services.ts';
 
-class MockEventbus {
-  controller: any;
-  requestedTopic: string = '';
-  requestedArg: string = '';
-  constructor(controller: IController<any>) {
-    this.controller = controller;
-  }
+const scopeFor = (services: IEngineServices, eventbus = {} as IEventbus) => ({
+  currentIndex: -1,
+  services,
+  eventbus,
+  operations: [],
+});
 
-  request(topic: string, arg: string) {
-    this.requestedTopic = topic;
-    this.requestedArg = arg;
-    return this.controller;
-  }
+/** Services whose createInstance returns what `create` returns or throws */
+function servicesCreating(create: () => unknown) {
+  const services = createMockServices();
+  services.createInstance.mockImplementation(create);
+  return services;
 }
 
 describe('getControllerInstance', () => {
@@ -32,18 +32,17 @@ describe('getControllerInstance', () => {
       systemName: 'LabelController',
     };
     const controller = {} as IController<any>;
-    const eventbus = new MockEventbus(controller);
+    const services = servicesCreating(() => controller);
 
     // test
-    const newData = applyOperation(getControllerInstance, operationData, {
-      currentIndex: -1,
-      eventbus: eventbus as unknown as IEventbus,
-      operations: [],
-    });
+    const newData = applyOperation(
+      getControllerInstance,
+      operationData,
+      scopeFor(services)
+    );
 
     // expect
-    expect(eventbus.requestedTopic).toBe('request-instance');
-    expect(eventbus.requestedArg).toBe('LabelController');
+    expect(services.createInstance).toHaveBeenCalledWith('LabelController');
     expect(newData.controllerInstance).toBe(controller);
   });
 
@@ -52,15 +51,14 @@ describe('getControllerInstance', () => {
     const operationData: IGetControllerInstanceOperationData = {
       systemName: 'LabelController',
     };
-    const controller = {} as IController<any>;
-    const eventbus = new MockEventbus(controller);
+    const services = servicesCreating(() => ({}));
 
     // test
-    const newData = applyOperation(getControllerInstance, operationData, {
-      currentIndex: -1,
-      eventbus: eventbus as unknown as IEventbus,
-      operations: [],
-    });
+    const newData = applyOperation(
+      getControllerInstance,
+      operationData,
+      scopeFor(services)
+    );
 
     // expect
     expect('systemName' in newData).toBe(false);
@@ -68,18 +66,12 @@ describe('getControllerInstance', () => {
 });
 
 describe('getControllerInstance with an unknown name', () => {
-  const scopeWith = (request: (...args: any[]) => any) => ({
-    currentIndex: -1,
-    eventbus: {request} as unknown as IEventbus,
-    operations: [],
-  });
-
-  test('given no responder answers, when getControllerInstance runs, then it throws naming the operation and the systemName', () => {
+  test('given createInstance answers undefined, when getControllerInstance runs, then it throws naming the operation and the systemName', () => {
     expect(() =>
       applyOperation(
         getControllerInstance,
         {systemName: 'LabelControler' as any},
-        scopeWith(() => undefined)
+        scopeFor(servicesCreating(() => undefined))
       )
     ).toThrow(
       "getControllerInstance: no controller registered for systemName 'LabelControler'"
@@ -96,9 +88,11 @@ describe('getControllerInstance with an unknown name', () => {
       applyOperation(
         getControllerInstance,
         {systemName: 'addClass' as any},
-        scopeWith(() => {
-          throw failure;
-        })
+        scopeFor(
+          servicesCreating(() => {
+            throw failure;
+          })
+        )
       );
     } catch (e) {
       error = e;
@@ -112,33 +106,13 @@ describe('getControllerInstance with an unknown name', () => {
   });
 });
 
-describe('getControllerInstance with a real eventbus', () => {
-  const scopeFor = (eventbus: IEventbus) => ({
-    currentIndex: -1,
-    eventbus,
-    operations: [],
-  });
-
-  test('given an Eventbus without a request-instance responder, when getControllerInstance runs, then it throws naming the operation and the systemName', () => {
+describe('getControllerInstance with engine services', () => {
+  test('given engine services with the EligiusResourceImporter and a misspelled systemName, when getControllerInstance runs, then it throws suggesting the closest controller name and keeps the importer error as cause', () => {
     // given
-    const eventbus = new Eventbus();
-    const operationData: any = {systemName: 'LabelController'};
-
-    // test & expect
-    expect(() =>
-      applyOperation(getControllerInstance, operationData, scopeFor(eventbus))
-    ).toThrow(
-      "getControllerInstance: no controller registered for systemName 'LabelController'. Check the spelling, or make sure the resource importer provides it."
+    const services = new EngineServices(
+      new EligiusResourceImporter(),
+      new Eventbus()
     );
-    expect(operationData.controllerInstance).toBeUndefined();
-  });
-
-  test('given an EngineFactory with the EligiusResourceImporter and a misspelled systemName, when getControllerInstance runs, then it throws suggesting the closest controller name and keeps the importer error as cause', () => {
-    // given
-    const eventbus = new Eventbus();
-    const factory = new EngineFactory(new EligiusResourceImporter(), window, {
-      eventbus,
-    });
 
     // test
     let error: any;
@@ -146,12 +120,10 @@ describe('getControllerInstance with a real eventbus', () => {
       applyOperation(
         getControllerInstance,
         {systemName: 'LabelControler' as any},
-        scopeFor(eventbus)
+        scopeFor(services)
       );
     } catch (e) {
       error = e;
-    } finally {
-      factory.destroy();
     }
 
     // expect
@@ -161,31 +133,27 @@ describe('getControllerInstance with a real eventbus', () => {
     expect(error.cause).toBeInstanceOf(Error);
   });
 
-  test('given an EngineFactory with the EligiusResourceImporter, when getControllerInstance runs with LabelController, then a new LabelController is assigned', () => {
+  test('given engine services with the EligiusResourceImporter, when getControllerInstance runs twice with LabelController, then each run assigns a new LabelController', () => {
     // given
-    const eventbus = new Eventbus();
-    const factory = new EngineFactory(new EligiusResourceImporter(), window, {
-      eventbus,
-    });
+    const services = new EngineServices(
+      new EligiusResourceImporter(),
+      new Eventbus()
+    );
 
     // test
-    try {
-      const first = applyOperation(
-        getControllerInstance,
-        {systemName: 'LabelController'},
-        scopeFor(eventbus)
-      );
-      const second = applyOperation(
-        getControllerInstance,
-        {systemName: 'LabelController'},
-        scopeFor(eventbus)
-      );
+    const first = applyOperation(
+      getControllerInstance,
+      {systemName: 'LabelController'},
+      scopeFor(services)
+    );
+    const second = applyOperation(
+      getControllerInstance,
+      {systemName: 'LabelController'},
+      scopeFor(services)
+    );
 
-      // expect
-      expect(first.controllerInstance).toBeInstanceOf(LabelController);
-      expect(second.controllerInstance).not.toBe(first.controllerInstance);
-    } finally {
-      factory.destroy();
-    }
+    // expect
+    expect(first.controllerInstance).toBeInstanceOf(LabelController);
+    expect(second.controllerInstance).not.toBe(first.controllerInstance);
   });
 });

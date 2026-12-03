@@ -4,10 +4,7 @@ export type TGlobalCache = Record<string, any>;
 // No prototype, so a configured name can never read or replace inherited members.
 const cache: TGlobalCache = Object.create(null);
 
-function _getGlobals(
-  cache: TGlobalCache,
-  name?: string
-): Record<string, any> | any {
+function _getGlobals(cache: TGlobalCache, name?: string): any {
   if (!name) {
     return cache;
   }
@@ -50,8 +47,7 @@ export function assertSafeGlobalName(name: string, operationName: string) {
  *
  * Only own entries of the store are returned, so `getGlobals('constructor')` is `undefined`.
  */
-export const getGlobals: (name?: string) => TGlobalCache | any =
-  _getGlobals.bind(null, cache);
+export const getGlobals: (name?: string) => any = _getGlobals.bind(null, cache);
 
 /**
  * Stores deep copies of the given values in the global data store, so later in-place

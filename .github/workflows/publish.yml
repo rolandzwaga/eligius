@@ -39,13 +39,21 @@ jobs:
         with:
           persist-credentials: false
 
-      # Provides a recent npm (>= 11.5.1, required for OIDC trusted publishing)
-      # and configures the npmjs registry.
-      - name: Use Node 24
+      # Configures the npmjs registry. OIDC trusted publishing needs
+      # npm >= 11.5.1; the pinned npm installed below covers that.
+      - name: Use Node from .nvmrc
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           registry-url: 'https://registry.npmjs.org'
+          # devEngines.packageManager turns on npm caching by default; a
+          # poisoned cache could expose the OIDC token, so keep it off here.
+          package-manager-cache: false
+
+      # setup-node does not install the npm version from package.json, so
+      # install the one pinned in devEngines.packageManager.version.
+      - name: Install pinned npm
+        run: npm install -g "npm@$(node -p "require('./package.json').devEngines.packageManager.version")"
 
       - name: Download build output
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

@@ -3,6 +3,7 @@ import {
   type ISetFormValueOperationData,
   setFormValue,
 } from '@operation/set-form-value.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import $ from 'jquery';
 import {beforeEach, describe, expect, test} from 'vitest';
@@ -28,8 +29,9 @@ describe('setFormValue', () => {
     };
 
     // Act
-    const result = applyOperation(setFormValue, operationData, {
+    applyOperation(setFormValue, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -53,8 +55,9 @@ describe('setFormValue', () => {
     };
 
     // Act
-    const result = applyOperation(setFormValue, operationData, {
+    applyOperation(setFormValue, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -73,8 +76,9 @@ describe('setFormValue', () => {
     };
 
     // Act
-    const result = applyOperation(setFormValue, operationData, {
+    applyOperation(setFormValue, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -93,6 +97,7 @@ describe('setFormValue', () => {
     expect(() => {
       applyOperation(setFormValue, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -109,8 +114,9 @@ describe('setFormValue', () => {
     };
 
     // Act
-    const result = applyOperation(setFormValue, operationData, {
+    applyOperation(setFormValue, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -129,8 +135,9 @@ describe('setFormValue', () => {
     };
 
     // Act
-    const result = applyOperation(setFormValue, operationData, {
+    applyOperation(setFormValue, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -151,6 +158,7 @@ describe('setFormValue', () => {
     // Act
     applyOperation(setFormValue, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });

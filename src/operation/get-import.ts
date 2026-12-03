@@ -1,4 +1,4 @@
-import {requestRegisteredEntry} from '@operation/helper/request-registered-entry.ts';
+import {lookupNamedEntry} from '@operation/helper/lookup-named-entry.ts';
 import type {TOperation} from '@operation/types.ts';
 import type {RequireKeys} from '@/types.ts';
 
@@ -19,8 +19,8 @@ export interface IGetImportOperationData {
  * This operation retrieves the import specified by the given `systemName` and
  * assigns it to the `importedInstance` property on the current operaton date.
  *
- * The import is looked up with the `request-function` event, which the
- * `EngineFactory` answers from its resource importer. Functions, templates
+ * The import is looked up with `this.services.getImport`, which answers from
+ * the engine's resource importer. Functions, templates
  * and JSON registered with the `EligiusResourceImporter` constructor
  * (`new EligiusResourceImporter({json: {settings}})`) can be imported this
  * way, as can every built-in operation, controller and provider export.
@@ -40,10 +40,10 @@ export const getImport: TOperation<
 
   delete (operationData as any).systemName;
 
-  operationData.importedInstance = requestRegisteredEntry(
-    this.eventbus,
+  operationData.importedInstance = lookupNamedEntry(
     'getImport',
-    systemName
+    systemName,
+    name => this.services.getImport(name)
   );
 
   return operationData as Omit<

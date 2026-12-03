@@ -13,7 +13,7 @@ import type {TLanguageCode} from '@/types.ts';
 
 type EventbusSuiteContext = {eventbus: IEventbus} & TestContext;
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 describe<EventbusSuiteContext>('Eventbus', () => {
   beforeEach(context => {
     withContext<EventbusSuiteContext>(context);

@@ -3,6 +3,7 @@ import {
   type ISubstringTextOperationData,
   substringText,
 } from '@operation/substring-text.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {beforeEach, describe, expect, test} from 'vitest';
 
@@ -22,6 +23,7 @@ describe('substringText', () => {
     };
     const result = applyOperation(substringText, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -36,6 +38,7 @@ describe('substringText', () => {
     };
     const result = applyOperation(substringText, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -51,6 +54,7 @@ describe('substringText', () => {
     expect(() => {
       applyOperation(substringText, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });

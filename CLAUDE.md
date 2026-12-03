@@ -1,6 +1,6 @@
 # Eligius Development Guidelines
 
-Last re-aligned with the codebase: 2026-11-01
+Last re-aligned with the codebase: 2026-12-03
 
 Eligius is a configuration-driven timeline engine for the browser. A JSON configuration describes timelines, actions, and operations; the engine executes those actions at the right timeline positions against the DOM.
 
@@ -11,7 +11,8 @@ All versions live in [package.json](package.json). Do not hardcode version numbe
 **Language and tooling** (devDependencies):
 - TypeScript, strict mode, `module: NodeNext`, `.ts` import specifiers throughout
 - Vitest (tests, jsdom environment, istanbul coverage)
-- Biome (lint and format)
+- Biome (format, import sorting, general lint)
+- Oxlint with oxlint-tsgolint (type-aware lint, see "Oxlint" below)
 - tsdown (ESM build)
 - TypeDoc (API docs)
 - tsx (runs the code generators in `src/tools/`)
@@ -29,7 +30,7 @@ All versions live in [package.json](package.json). Do not hardcode version numbe
 
 Never import lottie-web statically outside type imports; that would make it required again.
 
-**Node**: `engines.node` in `package.json` is the minimum. CI runs on the version pinned in `.github/workflows/ci-build.yml`.
+**Node and npm**: `engines.node` in `package.json` is the minimum Node for consumers. CI runs on the Node version in `.nvmrc`. The npm version is pinned exactly in `devEngines.packageManager` (npm refuses `install`, `ci` and `run` with any other version, `EBADDEVENGINES`); both workflows install that version after setup-node, which does not do it on its own.
 
 ## Project Structure
 
@@ -53,7 +54,7 @@ eligius/
       helper/               # Operation helper utilities
       metadata/             # GENERATED operation metadata (gitignored except types.ts)
     test/
-      fixtures/             # action-factory, eventbus-factory, jquery-factory, video-element-factory
+      fixtures/             # action-factory, engine-services-factory, eventbus-factory, jquery-factory, video-element-factory
       dist/                 # Specs against the built package (npm run test:published only)
       integration/
       unit/                 # Mirrors src/ layout
@@ -67,6 +68,7 @@ eligius/
       guards/               # Type guards
     eligius-engine.ts       # EligiusEngine
     engine-factory.ts       # EngineFactory
+    engine-services.ts      # IEngineServices / EngineServices (per-engine lookups)
     index.ts                # Public API entry (dist/index.mjs)
     metadata.ts             # Metadata-only entry (dist/metadata.mjs, no DOM deps)
     configuration-api.ts    # Fluent ConfigurationFactory entry (dist/configuration-api.mjs, no DOM deps)
@@ -93,10 +95,10 @@ Generated files are gitignored and recreated by `npm run metadata` and `npm run 
 
 ### Running npm via the Bash tool
 
-Git Bash passes Unix-style paths that make Vitest fail with "No test suite found in file". Run npm scripts through PowerShell:
+Git Bash passes Unix-style paths that make Vitest fail with "No test suite found in file". Run npm scripts through PowerShell, and call `npm.cmd`, not `npm`: PowerShell resolves `npm` to `npm.ps1`, which swallows the `--` separator, and npm 12 rejects the stray flag (`EUNKNOWNCONFIG`):
 
 ```bash
-powershell.exe -Command "cd 'f:\projects\eligius\eligius' ; npm test -- --run"
+powershell.exe -Command "cd 'f:\projects\eligius\eligius' ; npm.cmd test -- --run"
 ```
 
 ## Commands
@@ -116,7 +118,8 @@ npm run test:published           # build, then specs that import the built packa
 
 # Code quality
 npm run typecheck           # tsc --noEmit
-npm run lint                # biome lint --write
+npm run lint                # biome lint --write, then npm run oxlint (CI runs this)
+npm run oxlint              # oxlint only, type-aware, config in .oxlintrc.json
 npm run format              # biome format --write
 npm run fix                 # biome check --write (lint + format + import sort)
 
@@ -150,7 +153,17 @@ npm run generate-readmes
 - No bracket spacing: `{a, b}` not `{ a, b }`
 - Arrow parentheses as needed: `x => x` not `(x) => x`
 - Trailing commas ES5 style
-- Run `npm run fix` before committing. Spec files are excluded from linting.
+- Run `npm run fix` and `npm run lint` before committing. Biome does not lint spec files; Oxlint does.
+
+### Oxlint (.oxlintrc.json)
+
+Oxlint adds what Biome cannot do: type-aware rules (tsgolint backend, TypeScript 7 semantics; `npm run typecheck` stays on `tsc`). It runs the `correctness` category plus `no-misused-promises`, `only-throw-error`, `prefer-promise-reject-errors` and `switch-exhaustiveness-check`, with warnings denied and unused disable comments reported as errors.
+
+- A promise started on purpose without waiting (engine tick path, tests that check state mid-flight) gets `void`: `void this._runActionMethod(action, 'start');`. Otherwise `await` it.
+- Suppress with `// oxlint-disable-next-line <rule> -- <reason>`; `eslint-disable` comments are ignored.
+- Off on purpose: `unbound-method` (`BaseController.addListener` binds handlers), `unicorn/no-useless-spread` (`[...set]` snapshots callbacks before calling them), `unicorn/no-thenable` (Biome's `noThenProperty` covers it).
+- Spec, bench and `src/test/**` files skip rules that tests break on purpose (eval, `this` aliasing, string throws, async mocks where void is expected) and `await-thenable`: `applyOperation` is typed with the operation's data type, so awaiting an asynchronous operation's result looks like awaiting a non-promise.
+- `src/test/differential/reference-interpreter/` is a pinned copy and is not linted.
 
 ### Naming
 - Files: kebab-case (`timeline-action.ts`, `label-controller.ts`)
@@ -215,7 +228,7 @@ Never use `../../..` paths across modules.
 - Environment is jsdom with `globals: true`. `pool: 'vmThreads'` gives each file its own VM context. Mock globals with `vi.stubGlobal`, never assign to `window` or `global`.
 - `clearMocks`, `restoreMocks`, `unstubEnvs`, `unstubGlobals` are all on, so mocks reset between tests automatically.
 - Mock peer dependencies. `src/test/setup.ts` already mocks `lottie-web` globally.
-- Use the fixtures in `src/test/fixtures/` (`action-factory`, `eventbus-factory`, `jquery-factory`, `video-element-factory`) instead of hand-rolling mocks.
+- Use the fixtures in `src/test/fixtures/` (`action-factory`, `engine-services-factory`, `eventbus-factory`, `jquery-factory`, `video-element-factory`) instead of hand-rolling mocks. `createMockServices({actions, imports, engineRoot})` stands in for `this.services` in operation and controller specs.
 - Media elements: jsdom does not implement `play`/`pause`/`load` and never fires media events; use `src/test/fixtures/video-element-factory.ts` (prototype stubs, event helpers, listener tracker).
 - Prefer Given-When-Then test names: `test('given paused timeline, when start called, then playState is playing')`.
 - Coverage reports come from `npm run test:coverage -- --run`. Coverage excludes `src/tools`, `src/test`, generated `metadata/` dirs, `types.ts`, and `index.ts` files.
@@ -228,7 +241,8 @@ Never use `../../..` paths across modules.
 import {EngineFactory, EligiusResourceImporter} from 'eligius';
 
 const factory = new EngineFactory(new EligiusResourceImporter(), window);
-const {engine, localeManager, eventbus, destroy} = factory.createEngine(config);
+const {engine, localeManager, eventbus, services, destroy} =
+  factory.createEngine(config);
 
 await engine.init();
 await engine.start();
@@ -259,6 +273,10 @@ A timeline may override its type's settings with `positionSource` / `containerPr
 Timeline `type` is `'animation'` or `'mediaplayer'`. Position is reported in seconds with fractional values. Actions are dispatched by range: an update from the last position to the new one starts and ends every action whose boundary it crosses (backward jumps reconcile like a seek). `RafPositionSource` ticks every 100 ms by default. Transport commands (`init`, `start`, `seek`, `switchTimeline`, `stop`) run through one queue in call order, and nothing resumes after `destroy()`. Each factory-created engine has its own eventbus unless `options.eventbus` is passed.
 
 Requirements for new position sources: extend `BasePositionSource`, keep state transitions synchronous, make seeking idempotent, release all resources in `destroy()`.
+
+### Engine services
+
+Every engine has its own `IEngineServices` (`src/engine-services.ts`): `getAction(name)` (throws with a "did you mean" hint), `getImport(name)` (whatever the resource importer provides), `createInstance(name)` (a new instance of a registered class, constructed with the engine's eventbus) and `getEngineRoot()`. `EngineFactory.createEngine` creates an `EngineServices`, passes it to `ConfigurationResolver` (which hands it to every action it constructs), supplies the action lookup and the engine once they exist, and disposes it when the engine is destroyed (every lookup throws afterwards). Operations reach it as `this.services`, controllers as the second argument of `attach(eventbus, services)`, host code as `IEngineFactoryResult.services`. These lookups never go through the eventbus, so they answer for the right engine also when several engines share one. `createUnavailableServices(context)` gives services whose every lookup throws (used by the linter and `createDefaultScope`).
 
 ### Actions
 
@@ -310,7 +328,7 @@ export const addClass: TOperation<
 - `@type=ParameterType:<name>`: editor hint for the parameter type
 - `@category <Name>` on the operation itself (DOM, Data, Control, Controller, Form, Text, Utility, ...)
 
-**`IOperationScope`** (`this` inside an operation) carries `eventbus`, `operations`, `currentIndex`, loop bookkeeping (`loopIndex`, `loopLength`, `loopStartIndex`, `loopEndIndex`, `newIndex`), `whenEvaluation`, `variables`, `currentItem`, `owner`, and `parent`. `when` accepts comparisons combined with `&&`, `||`, `!` and parentheses (`src/operation/helper/parse-expression.ts`, operands from `parse-operand.ts`); unknown operands throw. Control-flow operations (`when`, `otherwise`, `endWhen`, `forEach`, `endForEach`, `breakForEach`, `continueForEach`, `startAction`, `endAction`) manipulate this scope.
+**`IOperationScope`** (`this` inside an operation) carries `eventbus`, `services` (see Engine services), `operations`, `currentIndex`, loop bookkeeping (`loopIndex`, `loopLength`, `loopStartIndex`, `loopEndIndex`, `newIndex`), `whenEvaluation`, `variables`, `currentItem`, `owner`, and `parent`. `when` accepts comparisons combined with `&&`, `||`, `!` and parentheses (`src/operation/helper/parse-expression.ts`, operands from `parse-operand.ts`); unknown operands throw. Control-flow operations (`when`, `otherwise`, `endWhen`, `forEach`, `endForEach`, `breakForEach`, `continueForEach`, `startAction`, `endAction`) manipulate this scope.
 
 **Adding an operation**:
 1. Check `src/operation/` for an existing operation that already does it.
@@ -336,10 +354,12 @@ Controllers are stateful components attached to DOM elements via the `addControl
 interface IController<T extends TOperationData> {
   name: string;
   init(operationData: T): void;
-  attach(eventbus: IEventbus): Promise<any> | void;
+  attach(eventbus: IEventbus, services: IEngineServices): Promise<any> | void;
   detach(eventbus: IEventbus): void;
 }
 ```
+
+Controllers that look up actions, classes or the engine root use `services`; the others can leave the parameter out.
 
 Extend `BaseController`, which provides `addListener` and `attachMultiple` and removes all listeners in `detach`. Available controllers: `DOMEventListenerController`, `KeyboardController` (document-level keys, wins over the play toggle and KeyboardStepSource on a shared key), `LabelController`, `LottieController`, `MutationObserverController`, `NavigationController`, `ProgressbarController`, `RoutingController`, `SubtitlesController`. Register new controllers in `src/controllers/index.ts` and run `npm run ctrls-metadata`.
 

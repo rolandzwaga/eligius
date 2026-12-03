@@ -1,5 +1,6 @@
 import type {IRemoveControllerFromElementOperationData} from '@operation/remove-controller-from-element.js';
 import {removeControllerFromElement} from '@operation/remove-controller-from-element.js';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {createMockEventbus} from '@test/fixtures/eventbus-factory.js';
 import {createMockJQueryElement} from '@test/fixtures/jquery-factory.js';
 import {applyOperation} from '@util/apply-operation.js';
@@ -36,6 +37,7 @@ describe('remove-controller-from-element operation', () => {
 
     const result = applyOperation(removeControllerFromElement, operationData, {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -55,6 +57,7 @@ describe('remove-controller-from-element operation', () => {
 
     applyOperation(removeControllerFromElement, operationData, {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -73,6 +76,7 @@ describe('remove-controller-from-element operation', () => {
 
     const result = applyOperation(removeControllerFromElement, operationData, {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -95,6 +99,7 @@ describe('remove-controller-from-element operation', () => {
 
     const result = applyOperation(removeControllerFromElement, operationData, {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -126,6 +131,7 @@ describe('remove-controller-from-element operation', () => {
 
     applyOperation(removeControllerFromElement, operationData, {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -158,6 +164,7 @@ describe('remove-controller-from-element operation', () => {
 
     applyOperation(removeControllerFromElement, operationData, {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });

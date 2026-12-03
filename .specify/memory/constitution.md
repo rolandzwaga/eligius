@@ -60,7 +60,7 @@ The following technology choices are mandatory and MUST NOT be substituted witho
 - **Build Tool**: tsdown
 - **Testing Framework**: Vitest (config: src/vitest.config.ts)
 - **Code Quality Tools**: Biome (lint, format, check)
-- **Runtime Environment**: Node.js >=20
+- **Runtime Environment**: Node.js >=24
 - **Module System**: ESM (ES Modules)
 
 **Peer Dependencies** (Consumer Provided):

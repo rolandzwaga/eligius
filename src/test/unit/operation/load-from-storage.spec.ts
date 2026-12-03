@@ -3,6 +3,7 @@ import {
   type ILoadFromStorageOperationData,
   loadFromStorage,
 } from '@operation/load-from-storage.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {beforeEach, describe, expect, test} from 'vitest';
 
@@ -31,6 +32,7 @@ describe('loadFromStorage', () => {
     // Act
     const result = applyOperation(loadFromStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -51,6 +53,7 @@ describe('loadFromStorage', () => {
     // Act
     const result = applyOperation(loadFromStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -70,6 +73,7 @@ describe('loadFromStorage', () => {
     // Act
     const result = applyOperation(loadFromStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -90,6 +94,7 @@ describe('loadFromStorage', () => {
     // Act
     const result = applyOperation(loadFromStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -110,6 +115,7 @@ describe('loadFromStorage', () => {
     // Act
     const result = applyOperation(loadFromStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -130,6 +136,7 @@ describe('loadFromStorage', () => {
     expect(() => {
       applyOperation(loadFromStorage, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -148,6 +155,7 @@ describe('loadFromStorage', () => {
     // Act
     applyOperation(loadFromStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -168,6 +176,7 @@ describe('loadFromStorage', () => {
     // Act
     const result = applyOperation(loadFromStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -185,7 +194,12 @@ describe('loadFromStorage', () => {
       applyOperation(
         loadFromStorage,
         {key: 'a', storageType: 'sesion' as any, loadedValue: undefined},
-        {currentIndex: 0, eventbus: mockEventbus, operations: []}
+        {
+          currentIndex: 0,
+          eventbus: mockEventbus,
+          services: createMockServices(),
+          operations: [],
+        }
       )
     ).toThrow(
       `loadFromStorage: storageType must be 'local' or 'session', got "sesion"`
@@ -200,7 +214,12 @@ describe('loadFromStorage', () => {
       applyOperation(
         loadFromStorage,
         {key: 'a', storageType: 'local', loadedValue: undefined},
-        {currentIndex: 0, eventbus: mockEventbus, operations: []}
+        {
+          currentIndex: 0,
+          eventbus: mockEventbus,
+          services: createMockServices(),
+          operations: [],
+        }
       );
     } catch (e) {
       error = e as Error;

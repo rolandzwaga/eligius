@@ -2,6 +2,7 @@ import {EndableAction, TimelineAction} from '@action/index.ts';
 import type {IResolvedOperation} from '@configuration/types.ts';
 import {Eventbus} from '@eventbus/index.ts';
 import type {ILocaleManager} from '@locale/types.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import type {
   IPlaylist,
   IPositionSource,
@@ -121,7 +122,8 @@ function recordingAction(
     [record(log, `${name}-start`)],
     [record(log, `${name}-end`)],
     {start, end},
-    new Eventbus()
+    new Eventbus(),
+    createMockServices()
   );
 }
 
@@ -153,7 +155,8 @@ function slowEndingAction(
       ),
     ],
     {start, end},
-    new Eventbus()
+    new Eventbus(),
+    createMockServices()
   );
   return {action, release: () => release()};
 }
@@ -173,7 +176,8 @@ function failingAction(
     [op(`${name}-start`, phase === 'start' ? fail : pass)],
     [op(`${name}-end`, phase === 'end' ? fail : pass)],
     {start, end},
-    new Eventbus()
+    new Eventbus(),
+    createMockServices()
   );
   action.id = `${name}-id`;
   return action;
@@ -470,7 +474,8 @@ describe('EligiusEngine transport commands', () => {
         [op('pass', data => data)],
         [op('never', () => new Promise(() => {}))],
         {start: 0, end: 3},
-        new Eventbus()
+        new Eventbus(),
+        createMockServices()
       );
       const engine = createEngine([{uri: 't1', source, actions: [hung]}]);
       await engine.init();
@@ -478,7 +483,7 @@ describe('EligiusEngine transport commands', () => {
       source.report(1);
       engine.pause();
 
-      engine.seek(5);
+      void engine.seek(5);
       await flush();
       const result = await Promise.race([
         engine.start(),
@@ -496,7 +501,8 @@ describe('EligiusEngine transport commands', () => {
         [op('never', () => new Promise(() => {}))],
         [],
         {start: 0, end: 10},
-        new Eventbus()
+        new Eventbus(),
+        createMockServices()
       );
       const engine = createEngine([{uri: 't1', source, actions: [hanging]}]);
       const seekComplete = vi.fn();
@@ -550,7 +556,8 @@ describe('EligiusEngine transport commands', () => {
         ],
         [record(log, 'B-end')],
         {start: 3, end: 4},
-        new Eventbus()
+        new Eventbus(),
+        createMockServices()
       );
       const engine = createEngine([{uri: 't1', source, actions: [b]}]);
       await engine.init();
@@ -812,7 +819,8 @@ describe('EligiusEngine transport commands', () => {
         'Init',
         [record(log, 'init-start')],
         [record(log, 'init-end')],
-        new Eventbus()
+        new Eventbus(),
+        createMockServices()
       );
       const engine = createEngine(
         [{uri: 't1', source: createManualPositionSource()}],
@@ -835,7 +843,8 @@ describe('EligiusEngine transport commands', () => {
         'Init',
         [record(log, 'init-start')],
         [record(log, 'init-end')],
-        new Eventbus()
+        new Eventbus(),
+        createMockServices()
       );
       const source = createManualPositionSource();
       (source.init as any).mockRejectedValueOnce(new Error('not found'));
@@ -1119,18 +1128,15 @@ describe('EligiusEngine transport commands', () => {
       expect(log).toEqual(['Open-start']);
     });
 
-    test('given an initialised engine, when engineRoot is read twice and requested over the eventbus, then the same jQuery instance is returned', async () => {
+    test('given an initialised engine, when engineRoot is read twice, then the same jQuery instance is returned', async () => {
       const engine = createEngine([
         {uri: 't1', source: createManualPositionSource()},
       ]);
       await engine.init();
-      const viaEventbus = vi.fn();
 
       const root = engine.engineRoot;
-      (engine as any).eventbus.broadcast('request-engine-root', [viaEventbus]);
 
       expect(engine.engineRoot).toBe(root);
-      expect(viaEventbus).toHaveBeenCalledWith(root);
       expect(root[0]).toBe($('.transport-root')[0]);
     });
 
@@ -1404,7 +1410,8 @@ describe('EligiusEngine transport commands', () => {
             ],
             [],
             {start: 2, end: 8},
-            new Eventbus()
+            new Eventbus(),
+            createMockServices()
           )
       );
       const engine = createEngine([{uri: 't1', source, actions}]);

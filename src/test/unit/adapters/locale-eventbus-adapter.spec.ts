@@ -22,7 +22,7 @@ type LocaleAdapterTestContext = {
   adapter: import('../../../adapters/locale-eventbus-adapter.ts').LocaleEventbusAdapter;
 } & TestContext;
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 
 // =============================================================================
 // LocaleEventbusAdapter Tests (T032-T036)
@@ -129,7 +129,7 @@ describe<LocaleAdapterTestContext>('LocaleEventbusAdapter', () => {
 
   describe('DOM updates', () => {
     test<LocaleAdapterTestContext>('given locale changed, when adapter connected, then updates root element lang attribute', context => {
-      const {adapter, localeManager, engine, eventbus} = context;
+      const {adapter, engine, eventbus} = context;
 
       adapter.connect();
       eventbus.broadcast('language-change', ['nl-NL']);

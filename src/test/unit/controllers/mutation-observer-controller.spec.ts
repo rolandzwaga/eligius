@@ -31,7 +31,7 @@ type MutationObserverControllerSuiteContext = {
   receivedPayload: IMutationEventPayload | null;
 } & TestContext;
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 
 describe<MutationObserverControllerSuiteContext>('MutationObserverController - User Story 1: Observe DOM Changes', () => {
   beforeEach(context => {
@@ -275,7 +275,7 @@ describe<MutationObserverControllerSuiteContext>('MutationObserverController - U
   // T024: Write test for detach() disconnecting observer
   test<MutationObserverControllerSuiteContext>('should disconnect observer on detach', async context => {
     // given
-    const {controller, operationData, eventbus, nativeElement} = context;
+    const {controller, operationData, eventbus} = context;
     controller.init(operationData);
     controller.attach(eventbus);
 

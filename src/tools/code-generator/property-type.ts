@@ -61,7 +61,13 @@ const toTypeEntry = (type: Type, property: PropertySignature): string => {
       return `type: 'ParameterType:boolean'`;
     }
     if (members.every(u => u.isLiteral() || u.isBooleanLiteral())) {
-      const unionValues = members.map(u => u.getLiteralValue() ?? u.getText());
+      // Bigint literal values are objects, so they fall back to the source text
+      const unionValues = members.map(u => {
+        const value = u.getLiteralValue();
+        return typeof value === 'string' || typeof value === 'number'
+          ? value
+          : u.getText();
+      });
       return `type: [\n${unionValues
         .map(x => x.toString().replaceAll(/['`]/g, '\\$&'))
         .map(val => `{value: '${val}'}`)

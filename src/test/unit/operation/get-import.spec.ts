@@ -1,46 +1,53 @@
 import {Eventbus, type IEventbus} from '@eventbus/index.ts';
 import {EligiusResourceImporter} from '@importer/eligius-resource-importer.ts';
 import {getImport} from '@operation/get-import.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
-import {beforeEach, describe, expect, type TestContext, test, vi} from 'vitest';
-import {EngineFactory} from '@/engine-factory.ts';
+import {describe, expect, test} from 'vitest';
+import {EngineServices, type IEngineServices} from '@/engine-services.ts';
 
-function applyWithEventbus(eventbus: unknown, systemName: string) {
+function applyWithServices(services: IEngineServices, systemName: string) {
   return applyOperation(
     getImport,
     {systemName},
     {
       currentIndex: -1,
-      eventbus: eventbus as IEventbus,
+      services,
+      eventbus: {} as IEventbus,
       operations: [],
     }
   );
 }
 
+/** Services backed by a real importer, as an engine creates them */
+function servicesFor(importer: EligiusResourceImporter) {
+  return new EngineServices(importer, new Eventbus());
+}
+
 describe('getImport with an unknown systemName', () => {
-  test('given nothing is registered for the systemName, when getImport is applied, then it throws naming the operation and the missing name', () => {
+  test('given getImport answers undefined, when getImport is applied, then it throws naming the operation and the missing name', () => {
     // given
-    const mockEventbus = {request: vi.fn(() => undefined)};
+    const services = createMockServices();
+    services.getImport.mockImplementation(() => undefined);
 
     // test + expect
-    expect(() => applyWithEventbus(mockEventbus, 'missingThing')).toThrowError(
+    expect(() => applyWithServices(services, 'missingThing')).toThrowError(
       "getImport: nothing registered for systemName 'missingThing'. Check the spelling, or make sure the resource importer provides it."
     );
   });
 
-  test('given the request-function responder throws, when getImport is applied, then it throws naming the operation and the name, keeping the responder message and cause', () => {
+  test('given the import lookup throws, when getImport is applied, then it throws naming the operation and the name, keeping the lookup message and cause', () => {
     // given
     const lookupError = new Error("Did you mean 'thing'?");
-    const mockEventbus = {
-      request: vi.fn(() => {
-        throw lookupError;
-      }),
-    };
+    const services = createMockServices();
+    services.getImport.mockImplementation(() => {
+      throw lookupError;
+    });
 
     // test
     let error: any;
     try {
-      applyWithEventbus(mockEventbus, 'thng');
+      applyWithServices(services, 'thng');
     } catch (e) {
       error = e;
     }
@@ -52,133 +59,77 @@ describe('getImport with an unknown systemName', () => {
     expect(error.cause).toBe(lookupError);
   });
 
-  test('given an EngineFactory with the EligiusResourceImporter and a misspelled systemName, when getImport is applied, then it throws suggesting the closest registered name', () => {
-    // given
-    const eventbus = new Eventbus();
-    const factory = new EngineFactory(new EligiusResourceImporter(), window, {
-      eventbus,
-    });
+  test('given engine services with the EligiusResourceImporter and a misspelled systemName, when getImport is applied, then it throws suggesting the closest registered name', () => {
+    const services = servicesFor(new EligiusResourceImporter());
 
-    // test + expect
-    try {
-      expect(() => applyWithEventbus(eventbus, 'LabelControler')).toThrowError(
-        "getImport: could not retrieve 'LabelControler'. EligiusResourceImporter: unknown system name 'LabelControler'. Did you mean 'LabelController'?"
-      );
-    } finally {
-      factory.destroy();
-    }
+    expect(() => applyWithServices(services, 'LabelControler')).toThrowError(
+      "getImport: could not retrieve 'LabelControler'. EligiusResourceImporter: unknown system name 'LabelControler'. Did you mean 'LabelController'?"
+    );
   });
 
-  test('given an EngineFactory with the EligiusResourceImporter and a known systemName, when getImport is applied, then importedInstance is the registered value', () => {
-    // given
-    const eventbus = new Eventbus();
-    const factory = new EngineFactory(new EligiusResourceImporter(), window, {
-      eventbus,
-    });
+  test('given engine services with the EligiusResourceImporter and a known systemName, when getImport is applied, then importedInstance is the registered value', () => {
+    const services = servicesFor(new EligiusResourceImporter());
 
-    // test
-    try {
-      const result = applyWithEventbus(eventbus, 'LabelController');
+    const result = applyWithServices(services, 'LabelController');
 
-      // expect
-      expect(typeof result.importedInstance).toBe('function');
-    } finally {
-      factory.destroy();
-    }
+    expect(typeof result.importedInstance).toBe('function');
   });
 });
 
 describe('getImport with registered resources', () => {
   test('given an EligiusResourceImporter with a registered JSON value, template and function, when getImport is applied with each name, then importedInstance is the registered value', () => {
     // given
-    const eventbus = new Eventbus();
     const settings = {colors: ['red']};
     const greet = () => 'hello';
-    const factory = new EngineFactory(
+    const services = servicesFor(
       new EligiusResourceImporter({
         json: {settings},
         templates: {intro: '<p class="intro"></p>'},
         functions: {greet},
-      }),
-      window,
-      {eventbus}
+      })
     );
 
     // test + expect
-    try {
-      expect(applyWithEventbus(eventbus, 'settings').importedInstance).toBe(
-        settings
-      );
-      expect(applyWithEventbus(eventbus, 'intro').importedInstance).toBe(
-        '<p class="intro"></p>'
-      );
-      expect(applyWithEventbus(eventbus, 'greet').importedInstance).toBe(greet);
-    } finally {
-      factory.destroy();
-    }
+    expect(applyWithServices(services, 'settings').importedInstance).toBe(
+      settings
+    );
+    expect(applyWithServices(services, 'intro').importedInstance).toBe(
+      '<p class="intro"></p>'
+    );
+    expect(applyWithServices(services, 'greet').importedInstance).toBe(greet);
   });
 
   test('given an EligiusResourceImporter with a registered JSON value and a misspelled systemName, when getImport is applied, then it throws suggesting the registered name', () => {
-    // given
-    const eventbus = new Eventbus();
-    const factory = new EngineFactory(
-      new EligiusResourceImporter({json: {chartData: [1, 2]}}),
-      window,
-      {eventbus}
+    const services = servicesFor(
+      new EligiusResourceImporter({json: {chartData: [1, 2]}})
     );
 
-    // test + expect
-    try {
-      expect(() => applyWithEventbus(eventbus, 'chartDta')).toThrowError(
-        "getImport: could not retrieve 'chartDta'. EligiusResourceImporter: unknown system name 'chartDta'. Did you mean 'chartData'?"
-      );
-    } finally {
-      factory.destroy();
-    }
+    expect(() => applyWithServices(services, 'chartDta')).toThrowError(
+      "getImport: could not retrieve 'chartDta'. EligiusResourceImporter: unknown system name 'chartDta'. Did you mean 'chartData'?"
+    );
   });
 });
 
-type GetImportSuiteContext = {
-  eventbus: any;
-  requestedTopic: string;
-  requestedArg: string;
-  importedThing: any;
-} & TestContext;
-
-describe<GetImportSuiteContext>('get-import', () => {
-  beforeEach<GetImportSuiteContext>(context => {
-    context.eventbus = {
-      request: (topic: string, arg: string) => {
-        context.requestedTopic = topic;
-        context.requestedArg = arg;
-        return context.importedThing;
-      },
-    };
-  });
-
-  test<GetImportSuiteContext>('should get the names import', context => {
+describe('get-import', () => {
+  test('should get the named import', () => {
     // given
-    context.importedThing = {imported: true};
+    const importedThing = {imported: true};
+    const services = createMockServices({imports: {thing: importedThing}});
 
     // test
-    const result = applyOperation(getImport, {systemName: 'thing'}, {
-      eventbus: context.eventbus,
-    } as any);
+    const result = applyWithServices(services, 'thing');
 
     // expect
-    expect(context.requestedTopic).toBe('request-function');
-    expect(context.requestedArg).toBe('thing');
-    expect(context.importedThing).toEqual(result.importedInstance);
+    expect(services.getImport).toHaveBeenCalledWith('thing');
+    expect(result.importedInstance).toBe(importedThing);
   });
 
-  test<GetImportSuiteContext>('should remove the systemName from the operation data', context => {
+  test('should remove the systemName from the operation data', () => {
     // given
-    context.importedThing = {imported: true};
+    const services = createMockServices({imports: {thing: {imported: true}}});
 
     // test
-    const result = applyOperation(getImport, {systemName: 'thing'}, {
-      eventbus: context.eventbus,
-    } as any);
+    const result = applyWithServices(services, 'thing');
 
     // expect
     expect('systemName' in result).toBe(false);

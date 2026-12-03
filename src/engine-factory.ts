@@ -1,4 +1,3 @@
-import type {IAction} from '@action/types.ts';
 import {
   EngineEventbusAdapter,
   EngineInputAdapter,
@@ -36,7 +35,7 @@ import type {
   IPlaylist,
   IPositionSource,
 } from '@timelineproviders/types.ts';
-import {findClosestNames, formatDidYouMean} from '@util/find-closest-names.ts';
+import {EngineServices, importSystemEntry} from '@/engine-services.ts';
 import {LocaleLoader} from './locale/locale-loader.ts';
 import {LocaleManager} from './locale/locale-manager.ts';
 import {
@@ -46,7 +45,6 @@ import {
   type TLanguageCode,
 } from './locale/types.ts';
 import type {
-  IConfigurationResolver,
   IEligiusEngine,
   IEngineFactory,
   IEngineFactoryOptions,
@@ -94,8 +92,6 @@ export class EngineFactory implements IEngineFactory {
    * An engine's destroy() removes its own; factory.destroy() the rest.
    */
   private _eventRemovers: Set<TEventbusRemover> = new Set();
-  /** Action lookups of the live engines, oldest first */
-  private _actionLookups: Map<object, Record<string, IAction>> = new Map();
   /** Live engines on the shared eventbus */
   private _liveSharedEngines = 0;
   private _importer: ISimpleResourceImporter;
@@ -118,17 +114,6 @@ export class EngineFactory implements IEngineFactory {
     this._windowRef = windowRef;
     this._options = options;
     this._sharedEventbus = options?.eventbus;
-
-    if (this._sharedEventbus) {
-      // Requests on a shared bus carry no engine identity, so 'request-action'
-      // searches the live engines, newest first.
-      this._registerResponders(
-        this._sharedEventbus,
-        systemName => this._findLiveAction(systemName),
-        () => this._liveActionNames(),
-        remover => this._eventRemovers.add(remover)
-      );
-    }
   }
 
   /**
@@ -138,71 +123,10 @@ export class EngineFactory implements IEngineFactory {
     const removers = [...this._eventRemovers];
     this._eventRemovers.clear();
     removers.forEach(remove => remove());
-    this._actionLookups.clear();
   }
 
   private _importSystemEntry(systemName: string): any {
-    const module = this._importer.import(systemName);
-    const entry = module?.[systemName];
-    // Registered JSON and templates may legitimately be 0, '' or false
-    if (entry === undefined) {
-      throw new Error(
-        `Failed to import '${systemName}': module does not export '${systemName}'`
-      );
-    }
-    return entry;
-  }
-
-  /**
-   * Registers the 'request-instance', 'request-action' and
-   * 'request-function' responders on an eventbus. Instances are constructed
-   * with that eventbus. 'request-action' throws for an unknown action name,
-   * with a "did you mean" hint built from `knownActions`.
-   */
-  private _registerResponders(
-    eventbus: IEventbus,
-    findAction: (systemName: string) => IAction | undefined,
-    knownActions: () => string[],
-    addRemover: (remover: TEventbusRemover) => void
-  ) {
-    addRemover(
-      eventbus.onRequest('request-instance', (systemName: string) => {
-        const ctor = this._importSystemEntry(systemName);
-        return new ctor(eventbus);
-      })
-    );
-    addRemover(
-      eventbus.onRequest('request-action', (systemName: string): IAction => {
-        const action = findAction(systemName);
-        if (action) {
-          return action;
-        }
-        throw new Error(unknownActionMessage(systemName, knownActions()));
-      })
-    );
-    addRemover(
-      eventbus.onRequest('request-function', (systemName: string) =>
-        this._importSystemEntry(systemName)
-      )
-    );
-  }
-
-  private _findLiveAction(systemName: string): IAction | undefined {
-    const lookups = [...this._actionLookups.values()];
-    for (let i = lookups.length - 1; i >= 0; i--) {
-      if (Object.hasOwn(lookups[i], systemName)) {
-        return lookups[i][systemName];
-      }
-    }
-    return undefined;
-  }
-
-  private _liveActionNames(): string[] {
-    const names = new Set<string>();
-    this._actionLookups.forEach(lookup => {
-      Object.keys(lookup).forEach(name => names.add(name));
-    });
-    return [...names];
+    return importSystemEntry(this._importer, systemName);
   }
 
   /**
@@ -225,16 +149,16 @@ export class EngineFactory implements IEngineFactory {
    * `engine.destroy()`) aborts loads that are still pending, disconnects the
    * adapters and removes the engine's eventbus registrations.
    *
+   * Each engine gets its own {@link EngineServices}: its actions and
+   * operations look up actions, imports and the engine root there, never on
+   * the eventbus, so they always resolve against their own engine.
+   *
    * @param configuration - The engine configuration
-   * @param resolver - Optional custom configuration resolver
    * @returns Engine result with engine, locale manager, eventbus, and destroy function
    * @throws Error when the configuration cannot be resolved or a provider
    * cannot be created
    */
-  createEngine(
-    configuration: IEngineConfiguration,
-    resolver?: IConfigurationResolver
-  ): IEngineFactoryResult {
+  createEngine(configuration: IEngineConfiguration): IEngineFactoryResult {
     const {systemName} = configuration.engine;
     const EngineClass = this._importSystemEntry(systemName);
 
@@ -242,9 +166,10 @@ export class EngineFactory implements IEngineFactory {
     const eventbus = this._sharedEventbus ?? new Eventbus();
     if (!ownsEventbus && this._liveSharedEngines > 0) {
       console.warn(
-        '[EngineFactory] Creating a second live engine on a shared eventbus: requests such as request-engine-root are answered by the first engine and commands reach both. Use a factory without options.eventbus to give each engine its own eventbus.'
+        '[EngineFactory] Creating a second live engine on a shared eventbus: requests such as request-current-timeline-position are answered by the first engine and commands reach both. Use a factory without options.eventbus to give each engine its own eventbus.'
       );
     }
+    const services = new EngineServices(this._importer, eventbus);
 
     // Registrations that belong to this engine. The returned destroy() removes
     // them; they are also tracked factory-wide, so factory.destroy() still
@@ -280,6 +205,7 @@ export class EngineFactory implements IEngineFactory {
       released = true;
       adapters.forEach(adapter => adapter.disconnect());
       removeEngineRegistrations();
+      services.dispose();
       liveEngineCount--;
       if (!ownsEventbus) {
         this._liveSharedEngines--;
@@ -300,12 +226,16 @@ export class EngineFactory implements IEngineFactory {
       const actionRegistryListener = configuration.eventActions?.length
         ? new ActionRegistryEventbusListener()
         : undefined;
-      resolver =
-        resolver || new ConfigurationResolver(this._importer, eventbus);
+      const resolver = new ConfigurationResolver(
+        this._importer,
+        eventbus,
+        services
+      );
       const [actionLookup, resolvedConfiguration] = resolver.process(
         configuration,
         actionRegistryListener
       );
+      services.setActions(actionLookup);
 
       const timelineProviders = this._createTimelineProviders(
         resolvedConfiguration
@@ -315,18 +245,6 @@ export class EngineFactory implements IEngineFactory {
         timelineProviders
       );
 
-      const lookupKey = {};
-      this._actionLookups.set(lookupKey, actionLookup);
-      addEngineRemover(() => this._actionLookups.delete(lookupKey));
-      if (ownsEventbus) {
-        this._registerResponders(
-          eventbus,
-          name =>
-            Object.hasOwn(actionLookup, name) ? actionLookup[name] : undefined,
-          () => Object.keys(actionLookup),
-          addEngineRemover
-        );
-      }
       if (actionRegistryListener) {
         addEngineRemover(
           eventbus.registerEventlistener(actionRegistryListener)
@@ -362,6 +280,7 @@ export class EngineFactory implements IEngineFactory {
         localesReady,
         this._options?.engineOptions
       );
+      services.setEngine(engineInstance);
 
       // Create and connect adapters
       engineInputAdapter = new EngineInputAdapter(
@@ -391,6 +310,7 @@ export class EngineFactory implements IEngineFactory {
       localeLoads.abort();
       adapters.forEach(adapter => adapter.disconnect());
       removeEngineRegistrations();
+      services.dispose();
       throw error;
     }
 
@@ -407,9 +327,9 @@ export class EngineFactory implements IEngineFactory {
       localeLoads.abort();
 
       try {
-        // Destroy the engine while the eventbus adapters are still
-        // connected: end operations need their request responders (for
-        // example 'request-engine-root' for selectElement).
+        // Destroy the engine while the eventbus adapters and the services
+        // are still live: end operations may need request responders (for
+        // example 'request-translation') and the engine root.
         // engineInstance.destroy() also destroys the localeManager.
         await engineInstance.destroy();
       } finally {
@@ -422,6 +342,7 @@ export class EngineFactory implements IEngineFactory {
       engine: engineInstance,
       localeManager,
       eventbus,
+      services,
       destroy: () => {
         // Calling it again returns the first call's promise.
         destroyPromise ??= destroyEngine();
@@ -816,13 +737,6 @@ export class EngineFactory implements IEngineFactory {
     }
     return sharedContainers.get(key);
   }
-}
-
-function unknownActionMessage(name: string, knownNames: string[]): string {
-  const suggestion = formatDidYouMean(findClosestNames(name, knownNames));
-  return `Unknown action '${name}'. ${
-    suggestion || 'Check the action name in the configuration.'
-  }`;
 }
 
 function hasIntrinsicContainer(source: IPositionSource): boolean {

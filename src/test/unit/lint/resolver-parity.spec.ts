@@ -4,6 +4,7 @@ import {ActionRegistryEventbusListener, Eventbus} from '@eventbus/index.ts';
 import {EligiusResourceImporter} from '@importer/eligius-resource-importer.ts';
 import {lintConfiguration} from '@lint/lint-configuration.ts';
 import {deepCopy} from '@operation/helper/deep-copy.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {
   createValidConfiguration,
   endableAction,
@@ -268,9 +269,14 @@ function seed(
 
 function runtimeError(configuration: IEngineConfiguration): string {
   try {
-    new ConfigurationResolver(new EligiusResourceImporter(), new Eventbus(), {
-      onWarning: () => {},
-    }).process(deepCopy(configuration), new ActionRegistryEventbusListener());
+    new ConfigurationResolver(
+      new EligiusResourceImporter(),
+      new Eventbus(),
+      createMockServices(),
+      {
+        onWarning: () => {},
+      }
+    ).process(deepCopy(configuration), new ActionRegistryEventbusListener());
   } catch (error) {
     return (error as Error).message;
   }

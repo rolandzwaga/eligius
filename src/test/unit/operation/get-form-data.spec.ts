@@ -3,6 +3,7 @@ import {
   getFormData,
   type IGetFormDataOperationData,
 } from '@operation/get-form-data.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import $ from 'jquery';
 import {beforeEach, describe, expect, test} from 'vitest';
@@ -39,6 +40,7 @@ describe('getFormData', () => {
     // Act
     const result = applyOperation(getFormData, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -59,6 +61,7 @@ describe('getFormData', () => {
     expect(() => {
       applyOperation(getFormData, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -77,6 +80,7 @@ describe('getFormData', () => {
     expect(() => {
       applyOperation(getFormData, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -94,6 +98,7 @@ describe('getFormData', () => {
     // Act
     const result = applyOperation(getFormData, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -119,6 +124,7 @@ describe('getFormData', () => {
     // Act
     const result = applyOperation(getFormData, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -148,6 +154,7 @@ describe('getFormData', () => {
     // Act
     const result = applyOperation(getFormData, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -172,7 +179,12 @@ describe('getFormData', () => {
     const result = applyOperation(
       getFormData,
       {selectedElement: $('#testForm')},
-      {currentIndex: 0, eventbus: mockEventbus, operations: []}
+      {
+        currentIndex: 0,
+        eventbus: mockEventbus,
+        services: createMockServices(),
+        operations: [],
+      }
     );
 
     // Assert
@@ -200,7 +212,12 @@ describe('getFormData', () => {
     const result = applyOperation(
       getFormData,
       {selectedElement: $('#testForm')},
-      {currentIndex: 0, eventbus: mockEventbus, operations: []}
+      {
+        currentIndex: 0,
+        eventbus: mockEventbus,
+        services: createMockServices(),
+        operations: [],
+      }
     );
 
     // Assert

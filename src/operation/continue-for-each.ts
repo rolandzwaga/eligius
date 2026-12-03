@@ -1,5 +1,7 @@
+// oxlint-disable no-unused-vars -- referenced by {@link} in the docs below
 import type {endForEach} from '@operation/end-for-each.ts';
 import type {forEach} from '@operation/for-each.ts';
+// oxlint-enable no-unused-vars
 import {requestLoopJump} from '@operation/helper/loop-jump.ts';
 import type {TOperation, TOperationData} from '@operation/types.ts';
 

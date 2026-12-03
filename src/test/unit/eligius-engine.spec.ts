@@ -4,6 +4,7 @@ import type {IEventbus} from '@eventbus/types.ts';
 import type {ILocaleManager} from '@locale/types.ts';
 import {attachControllerToElement} from '@operation/helper/attach-controller-to-element.ts';
 import {removeControllerFromElement} from '@operation/remove-controller-from-element.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {createMockEventbus} from '@test/fixtures/eventbus-factory.ts';
 import type {
   IContainerProvider,
@@ -276,6 +277,20 @@ describe('EligiusEngine', () => {
       expect(context.engine.container).toBe(mockContainer);
     });
 
+    test<EligiusEngineSuiteContext>('given a timeline type without a container provider, when initialized, then container is undefined', async context => {
+      context.providers = {
+        animation: {
+          id: 'animation-provider',
+          positionSource: context.mockPositionSource,
+        } as ITimelineProviderInfo,
+      };
+      rebuildEngine(context);
+
+      await context.engine.init();
+
+      expect(context.engine.container).toBeUndefined();
+    });
+
     test<EligiusEngineSuiteContext>('engineRoot should return container element', async context => {
       await context.engine.init();
 
@@ -365,9 +380,15 @@ describe('EligiusEngine', () => {
       expect(handler).toHaveBeenCalled();
     });
 
-    test<EligiusEngineSuiteContext>('should do nothing when no provider', async context => {
+    test<EligiusEngineSuiteContext>('given no active position source (not initialized), when start called, then nothing is activated and playState stays stopped', async context => {
+      const handler = vi.fn();
+      context.engine.on('start', handler);
+
       await context.engine.start();
-      // Should not throw
+
+      expect(context.mockPositionSource.activate).not.toHaveBeenCalled();
+      expect(context.engine.playState).toBe('stopped');
+      expect(handler).not.toHaveBeenCalled();
     });
   });
 
@@ -401,7 +422,7 @@ describe('EligiusEngine', () => {
       // Mock now automatically transitions state to 'inactive' on deactivate()
       await context.engine.start();
 
-      context.engine.stop();
+      void context.engine.stop();
 
       expect(context.mockPositionSource.deactivate).toHaveBeenCalled();
       expect(context.engine.playState).toBe('stopped');
@@ -412,7 +433,7 @@ describe('EligiusEngine', () => {
       await context.engine.init();
       context.engine.on('stop', handler);
 
-      context.engine.stop();
+      void context.engine.stop();
 
       expect(handler).toHaveBeenCalled();
     });
@@ -719,7 +740,6 @@ describe('EligiusEngine', () => {
       const registered = (eventbus.on as Mock).mock.calls.map(call => call[0]);
       expect(registered).toEqual(
         expect.arrayContaining([
-          'request-engine-root',
           'request-current-timeline-position',
           'request-timeline-cleanup',
           'timeline-request-current-timeline',
@@ -949,19 +969,6 @@ describe('EligiusEngine', () => {
       context.eventbus.broadcast('timeline-seek-request', [50.7]);
 
       expect(context.mockPositionSource.seek).toHaveBeenCalledWith(50.7);
-    });
-  });
-
-  describe('eventbus: request-engine-root', () => {
-    test<EligiusEngineSuiteContext>('should call callback with container element', async context => {
-      await context.engine.init();
-      const callback = vi.fn();
-
-      context.eventbus.broadcast('request-engine-root', [callback]);
-
-      expect(callback).toHaveBeenCalled();
-      const result = callback.mock.calls[0][0];
-      expect(result.is('.test-container')).toBe(true);
     });
   });
 
@@ -1824,7 +1831,8 @@ describe('EligiusEngine', () => {
             ]
           : [],
         {start, end},
-        createMockEventbus()
+        createMockEventbus(),
+        createMockServices()
       );
     }
 
@@ -2021,7 +2029,8 @@ describe('EligiusEngine', () => {
               },
             },
           ],
-          createMockEventbus()
+          createMockEventbus(),
+          createMockServices()
         ),
       ];
       const engine = createEngineWith(context, source, []);
@@ -2176,7 +2185,8 @@ describe('EligiusEngine', () => {
           [operation(`${name}-start`, failingPhase === 'start' ? fail : pass)],
           [operation(`${name}-end`, failingPhase === 'end' ? fail : pass)],
           {start, end},
-          createMockEventbus()
+          createMockEventbus(),
+          createMockServices()
         );
         action.id = `${name}-id`;
         return action;
@@ -2215,7 +2225,8 @@ describe('EligiusEngine', () => {
             ),
           ],
           {start, end},
-          createMockEventbus()
+          createMockEventbus(),
+          createMockServices()
         );
         return {action, release: () => release()};
       }
@@ -2604,10 +2615,13 @@ describe('EligiusEngine', () => {
         await engine.init();
         const controller = createController('LabelController');
         attachControllerToElement($('.content'), controller);
-        removeControllerFromElement.call({eventbus: context.eventbus} as any, {
-          selectedElement: $('.content'),
-          controllerName: 'LabelController',
-        });
+        void removeControllerFromElement.call(
+          {eventbus: context.eventbus} as any,
+          {
+            selectedElement: $('.content'),
+            controllerName: 'LabelController',
+          }
+        );
 
         await engine.destroy();
 
@@ -2626,7 +2640,8 @@ describe('EligiusEngine', () => {
                 return data;
               }),
             ],
-            createMockEventbus()
+            createMockEventbus(),
+            createMockServices()
           ),
         ];
         const engine = createEngineWith(

@@ -92,7 +92,7 @@ type AdapterSuiteContext = {
   adapter: EngineInputAdapter;
 } & TestContext;
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 
 function createMockEngine(): IEligiusEngine {
   return {

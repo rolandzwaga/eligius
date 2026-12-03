@@ -708,18 +708,12 @@ describe('EngineFactory lifecycle (integration)', () => {
         );
         expect(first.engine.playState).toBe('playing');
         expect(second.engine.playState).toBe('stopped');
-        expect(
-          first.eventbus.request<any>('request-action', 'ShowMenu')?.name
-        ).toBe('ShowMenu');
-        expect(() =>
-          second.eventbus.request('request-action', 'ShowMenu')
-        ).toThrow("Unknown action 'ShowMenu'");
-        expect(first.eventbus.request<any>('request-engine-root')[0]).toBe(
-          $('#engine-root')[0]
+        expect(first.services.getAction('ShowMenu').name).toBe('ShowMenu');
+        expect(() => second.services.getAction('ShowMenu')).toThrow(
+          "Unknown action 'ShowMenu'"
         );
-        expect(second.eventbus.request<any>('request-engine-root')[0]).toBe(
-          $('#engine-root-2')[0]
-        );
+        expect(first.services.getEngineRoot()[0]).toBe($('#engine-root')[0]);
+        expect(second.services.getEngineRoot()[0]).toBe($('#engine-root-2')[0]);
       } finally {
         await first.destroy();
         await second.destroy();
@@ -728,7 +722,7 @@ describe('EngineFactory lifecycle (integration)', () => {
       }
     });
 
-    test('given two live engines on a shared eventbus, when actions are requested, then each live engine answers for its own actions, newest first, and a destroyed engine no longer answers', async () => {
+    test('given two live engines on a shared eventbus, when actions are looked up, then each engine answers only for its own actions, and a destroyed engine no longer answers', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       vi.spyOn(console, 'error').mockImplementation(() => {});
       const first = await create(
@@ -762,21 +756,113 @@ describe('EngineFactory lifecycle (integration)', () => {
         expect(warn).toHaveBeenCalledWith(
           expect.stringContaining('second live engine on a shared eventbus')
         );
-        expect(eventbus.request<any>('request-action', 'ShowMenu')?.name).toBe(
-          'ShowMenu'
+        expect(first.services.getAction('ShowMenu').name).toBe('ShowMenu');
+        expect(() => first.services.getAction('ShowInfo')).toThrow(
+          "Unknown action 'ShowInfo'"
         );
-        expect(eventbus.request<any>('request-action', 'ShowInfo')?.name).toBe(
-          'ShowInfo'
+        expect(second.services.getAction('ShowInfo').name).toBe('ShowInfo');
+        expect(() => second.services.getAction('ShowMenu')).toThrow(
+          "Unknown action 'ShowMenu'"
         );
 
         await second.destroy();
 
-        expect(() => eventbus.request('request-action', 'ShowInfo')).toThrow(
-          "Unknown action 'ShowInfo'"
+        expect(() => second.services.getAction('ShowInfo')).toThrow(
+          'EngineServices: the engine was destroyed'
         );
-        expect(eventbus.request<any>('request-action', 'ShowMenu')?.name).toBe(
-          'ShowMenu'
-        );
+        expect(first.services.getAction('ShowMenu').name).toBe('ShowMenu');
+      } finally {
+        await second.destroy();
+        await first.destroy();
+        $('#engine-root-2').remove();
+      }
+    });
+
+    test('given two live engines on a shared eventbus that both define an action with the same name, when the older engine requests it, then it gets its own action', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const markAction = (label: string) =>
+        ({
+          id: `mark-${label}`,
+          name: 'Mark',
+          startOperations: [probe(`mark-${label}`)],
+          endOperations: [],
+        }) as any;
+      const runMark = [
+        {
+          id: 'run-mark',
+          name: 'RunMark',
+          startOperations: [
+            op('requestAction', {systemName: 'Mark'}),
+            op('startAction'),
+          ],
+          endOperations: [],
+        },
+      ];
+      $('<div id="engine-root-2"></div>').appendTo(document.body);
+      const first = factory.createEngine(
+        createConfig({actions: [markAction('a')], initActions: runMark})
+      );
+      const second = factory.createEngine(
+        createConfig({
+          containerSelector: '#engine-root-2',
+          actions: [markAction('b')],
+        })
+      );
+      try {
+        await first.engine.init();
+
+        expect(probes).toEqual(['mark-a']);
+      } finally {
+        await second.destroy();
+        await first.destroy();
+        $('#engine-root-2').remove();
+      }
+    });
+
+    test('given two live engines on a shared eventbus, when the newer engine selects an element, then it searches its own engine root', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      $('<div id="engine-root-2"></div>').appendTo(document.body);
+      const first = factory.createEngine(
+        createConfig({
+          layoutTemplate: '<div id="stage"><div class="title"></div></div>',
+        })
+      );
+      const second = factory.createEngine(
+        createConfig({
+          containerSelector: '#engine-root-2',
+          layoutTemplate: '<div id="stage-2"><div class="title"></div></div>',
+          timelineProviderSettings: {
+            animation: {
+              positionSource: {
+                systemName: 'RafPositionSource',
+                tickInterval: 100,
+              },
+              container: {
+                systemName: 'DomContainerProvider',
+                selector: '#stage-2',
+              },
+            },
+          },
+          timelines: [{...timeline('t1', 10), selector: '#stage-2'}],
+          initActions: [
+            {
+              id: 'mark-title',
+              name: 'MarkTitle',
+              startOperations: [
+                op('selectElement', {selector: '.title'}),
+                op('addClass', {className: 'marked-by-b'}),
+              ],
+              endOperations: [],
+            },
+          ],
+        })
+      );
+      try {
+        await first.engine.init();
+        await second.engine.init();
+
+        expect($('#engine-root .title').hasClass('marked-by-b')).toBe(false);
+        expect($('#engine-root-2 .title').hasClass('marked-by-b')).toBe(true);
       } finally {
         await second.destroy();
         await first.destroy();
@@ -892,11 +978,11 @@ describe('EngineFactory lifecycle (integration)', () => {
   });
 
   describe('teardown of module state, pending loads and failed creation', () => {
-    test('given an initialised factory engine, when request-engine-root is requested twice, then both answers are the cached engineRoot instance', async () => {
-      const {engine} = await create(createConfig());
+    test('given an initialised factory engine, when the services return the engine root twice, then both answers are the cached engineRoot instance', async () => {
+      const {engine, services} = await create(createConfig());
 
-      const first = eventbus.request('request-engine-root');
-      const second = eventbus.request('request-engine-root');
+      const first = services.getEngineRoot();
+      const second = services.getEngineRoot();
 
       expect(first).toBe(engine.engineRoot);
       expect(second).toBe(first);
@@ -1009,7 +1095,6 @@ describe('EngineFactory lifecycle (integration)', () => {
       eventbus.on('timeline-play', playRequests);
       eventbus.broadcast('timeline-play-request', []);
       expect(playRequests).not.toHaveBeenCalled();
-      expect(eventbus.request('request-engine-root')).toBeUndefined();
       expect(trackedRegistrations(factory)).toBe(removersBefore);
     });
 
@@ -1046,9 +1131,9 @@ describe('EngineFactory lifecycle (integration)', () => {
       }
     });
 
-    test('given an engine with action ShowMenu, when request-action asks for ShowMneu, then it throws a did-you-mean hint and requestAction keeps it', async () => {
+    test('given an engine with action ShowMenu, when its services look up ShowMneu, then it throws a did-you-mean hint and requestAction keeps it', async () => {
       const {requestAction} = await import('@operation/request-action.ts');
-      await create(
+      const {services} = await create(
         createConfig({
           actions: [
             {
@@ -1061,11 +1146,13 @@ describe('EngineFactory lifecycle (integration)', () => {
         })
       );
 
-      expect(() => eventbus.request('request-action', 'ShowMneu')).toThrow(
+      expect(() => services.getAction('ShowMneu')).toThrow(
         "Unknown action 'ShowMneu'. Did you mean 'ShowMenu'?"
       );
       expect(() =>
-        requestAction.call({eventbus} as any, {systemName: 'ShowMneu'})
+        requestAction.call({eventbus, services} as any, {
+          systemName: 'ShowMneu',
+        })
       ).toThrow(
         "requestAction: could not retrieve action 'ShowMneu'. Unknown action 'ShowMneu'. Did you mean 'ShowMenu'?"
       );
@@ -1106,8 +1193,8 @@ describe('EngineFactory lifecycle (integration)', () => {
       expect(trackedRegistrations(factory)).toBe(removersBefore);
       // It was the last live engine
       expect(getGlobals('shared')).toBeUndefined();
-      expect(() => eventbus.request('request-action', 'ShowMenu')).toThrow(
-        "Unknown action 'ShowMenu'"
+      expect(() => created.services.getAction('ShowMenu')).toThrow(
+        'EngineServices: the engine was destroyed'
       );
 
       // A new engine is not warned about as a second live engine, and the
@@ -1241,7 +1328,7 @@ describe('EngineFactory lifecycle (integration)', () => {
         const {selectElement} = await import('@operation/select-element.ts');
 
         const selected = selectElement.call(
-          {eventbus: second.eventbus} as any,
+          {eventbus: second.eventbus, services: second.services} as any,
           {selector: '.title'} as any
         ) as any;
 
@@ -1252,12 +1339,10 @@ describe('EngineFactory lifecycle (integration)', () => {
           'Hello from A'
         );
         expect(selected.selectedElement.text()).toBe('B');
-        expect(
-          second.eventbus.request<any>('request-action', 'ShowInfo')?.name
-        ).toBe('ShowInfo');
-        expect(() =>
-          second.eventbus.request('request-action', 'ShowMenu')
-        ).toThrow("Unknown action 'ShowMenu'");
+        expect(second.services.getAction('ShowInfo').name).toBe('ShowInfo');
+        expect(() => second.services.getAction('ShowMenu')).toThrow(
+          "Unknown action 'ShowMenu'"
+        );
       } finally {
         await first.destroy();
         await second.destroy();

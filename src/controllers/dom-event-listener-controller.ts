@@ -7,6 +7,7 @@ import type {IController} from '@controllers/types.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import {deepCopy} from '@operation/helper/deep-copy.ts';
 import type {TOperationData} from '@operation/types.ts';
+import type {IEngineServices} from '@/engine-services.ts';
 
 export interface IDOMEventListenerControllerOperationData {
   /**
@@ -61,12 +62,13 @@ export class DOMEventListenerController
   /**
    * Looks up the configured actions and starts listening for the DOM event.
    *
-   * @param eventbus - The eventbus to request the actions from
-   * @throws when an action name is unknown (`request-action` throws or
-   * returns nothing); the message names the controller, the action and the
-   * DOM event, and keeps the responder's "did you mean" hint
+   * @param eventbus - The eventbus the actions report errors on
+   * @param services - The engine services to look the actions up in
+   * @throws when an action name is unknown; the message names the
+   * controller, the action and the DOM event, and keeps the "did you mean"
+   * hint
    */
-  attach(eventbus: IEventbus) {
+  attach(eventbus: IEventbus, services: IEngineServices) {
     if (!this.operationData) {
       return;
     }
@@ -74,7 +76,7 @@ export class DOMEventListenerController
     const {selectedElement, actions, eventName} = this.operationData;
     if (!this.actionInstanceInfos) {
       this.actionInstanceInfos = requestControllerActions(
-        eventbus,
+        services,
         actions,
         this.name,
         {kind: 'DOM event', name: eventName}

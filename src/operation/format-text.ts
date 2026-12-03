@@ -93,7 +93,7 @@ export const formatText: TOperation<
       break;
     default:
       throw new Error(
-        `formatText: unknown transformation type "${transformation}"`
+        `formatText: unknown transformation type "${String(transformation)}"`
       );
   }
 

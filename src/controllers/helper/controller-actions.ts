@@ -1,6 +1,7 @@
 import type {IEndableAction} from '@action/types.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import type {TOperationData} from '@operation/types.ts';
+import type {IEngineServices} from '@/engine-services.ts';
 
 /**
  * Helpers shared by the controllers that run configured actions in response
@@ -39,17 +40,16 @@ function parseActionName(actionName: string): [boolean, string] {
  * Looks up the actions by name. A name prefixed with `end:` runs the `end`
  * operations of the action instead of its `start` operations.
  *
- * @param eventbus - The eventbus to request the actions from
+ * @param services - The engine services to look the actions up in
  * @param actionNames - The action names, optionally prefixed with `end:`
  * @param controllerName - The controller, named in error messages
  * @param trigger - What runs the actions, named in error messages
  * @returns The actions in the given order
- * @throws when an action name is unknown (`request-action` throws or
- * returns nothing); the message names the controller, the action and the
- * trigger, and keeps the responder's "did you mean" hint
+ * @throws when an action name is unknown; the message names the controller,
+ * the action and the trigger, and keeps the "did you mean" hint
  */
 export function requestControllerActions(
-  eventbus: IEventbus,
+  services: IEngineServices,
   actionNames: readonly string[],
   controllerName: string,
   trigger: IControllerTrigger
@@ -59,7 +59,7 @@ export function requestControllerActions(
     const unknown = `${controllerName}: unknown action "${name}" for ${trigger.kind} "${trigger.name}"`;
     let action: IEndableAction | undefined;
     try {
-      action = eventbus.request<IEndableAction>('request-action', name);
+      action = services.getAction(name) as IEndableAction;
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(`${unknown}. ${reason}`, {cause: error});

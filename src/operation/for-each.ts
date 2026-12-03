@@ -1,5 +1,7 @@
+// oxlint-disable no-unused-vars -- referenced by {@link} in the docs below
 import type {breakForEach} from '@operation/break-for-each.ts';
 import type {continueForEach} from '@operation/continue-for-each.ts';
+// oxlint-enable no-unused-vars
 import {findMatchingEndIndex} from '@operation/helper/flow-control-index.ts';
 import {
   endForEachSystemName,

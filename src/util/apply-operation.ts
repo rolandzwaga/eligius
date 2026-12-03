@@ -4,18 +4,21 @@ import type {
   IOperationScope,
   TOperation,
 } from '@operation/index.ts';
+import {createUnavailableServices} from '@/engine-services.ts';
 
 /**
  * Creates a fresh, minimal operation scope. Operations mutate their scope
  * (`whenEvaluation`, `variables`, loop bookkeeping), so every call gets its
  * own instance and no state leaks from one call to the next.
  *
- * @returns A new scope with no operations and a placeholder eventbus
+ * @returns A new scope with no operations, a placeholder eventbus and
+ * services whose every lookup throws (no engine)
  */
 export function createDefaultScope(): IOperationScope {
   return {
     currentIndex: -1,
     eventbus: {} as IOperationScope['eventbus'],
+    services: createUnavailableServices('createDefaultScope'),
     operations: [],
   };
 }

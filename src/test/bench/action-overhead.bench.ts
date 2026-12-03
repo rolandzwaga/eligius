@@ -15,6 +15,7 @@ import {
   endWhen,
   forEach,
   type IEngineConfiguration,
+  type IEngineServices,
   type IEventbus,
   type IOperationScope,
   type IResolvedOperation,
@@ -162,10 +163,21 @@ function mountDom() {
   return {root, target: root.find('.bench-target')};
 }
 
-function createEventbus(root: JQuery): IEventbus {
-  const eventbus = new Eventbus();
-  eventbus.onRequest('request-engine-root', () => root);
-  return eventbus;
+function createEventbus(): IEventbus {
+  return new Eventbus();
+}
+
+/** Engine services that only answer the engine root, like a live engine */
+function createServices(root: JQuery): IEngineServices {
+  const unavailable = (): never => {
+    throw new Error('bench: only the engine root is available');
+  };
+  return {
+    getAction: unavailable,
+    getImport: unavailable,
+    createInstance: unavailable,
+    getEngineRoot: () => root as JQuery<HTMLElement>,
+  };
 }
 
 /**
@@ -182,6 +194,9 @@ function createChildScope(parent: IOperationScope): IOperationScope {
     },
     get eventbus() {
       return parent.eventbus;
+    },
+    get services() {
+      return parent.services;
     },
     get operations() {
       return parent.operations;
@@ -200,7 +215,8 @@ function createChildScope(parent: IOperationScope): IOperationScope {
 function createDirectCallCeiling(
   scenario: IScenario,
   operations: IResolvedOperation[],
-  eventbus: IEventbus
+  eventbus: IEventbus,
+  services: IEngineServices
 ): () => TOperationData {
   const items = createItems(scenario.loop);
   const call = (
@@ -215,7 +231,12 @@ function createDirectCallCeiling(
   };
 
   return () => {
-    const root: IOperationScope = {currentIndex: -1, eventbus, operations};
+    const root: IOperationScope = {
+      currentIndex: -1,
+      eventbus,
+      services,
+      operations,
+    };
     let data: TOperationData = {};
     data = call(root, 0, ops.selectElement, data, {selector: '.bench-target'});
     data = call(root, 1, ops.addClass, data, {className: 'active'});
@@ -270,7 +291,8 @@ function createDirectCallCeiling(
 function createIntrinsicCeiling(
   scenario: IScenario,
   operations: IResolvedOperation[],
-  eventbus: IEventbus
+  eventbus: IEventbus,
+  services: IEngineServices
 ): () => TOperationData {
   const items = createItems(scenario.loop);
   const call = (
@@ -285,7 +307,12 @@ function createIntrinsicCeiling(
   };
 
   return () => {
-    const root: IOperationScope = {currentIndex: -1, eventbus, operations};
+    const root: IOperationScope = {
+      currentIndex: -1,
+      eventbus,
+      services,
+      operations,
+    };
     let data: TOperationData = {};
     data = call(root, 0, ops.selectElement, data, {selector: '.bench-target'});
     data = call(root, 1, ops.addClass, data, {className: 'active'});
@@ -363,11 +390,22 @@ describe('action execution overhead', () => {
   for (const scenario of SCENARIOS) {
     test(scenario.name, {timeout: TEST_TIMEOUT}, async ({bench}) => {
       const {root} = mountDom();
-      const eventbus = createEventbus(root);
+      const eventbus = createEventbus();
+      const services = createServices(root);
       const operations = toResolvedOperations(buildOperations(scenario));
-      const action = new ActionClass('bench', operations, eventbus);
-      const ceiling = createDirectCallCeiling(scenario, operations, eventbus);
-      const intrinsics = createIntrinsicCeiling(scenario, operations, eventbus);
+      const action = new ActionClass('bench', operations, eventbus, services);
+      const ceiling = createDirectCallCeiling(
+        scenario,
+        operations,
+        eventbus,
+        services
+      );
+      const intrinsics = createIntrinsicCeiling(
+        scenario,
+        operations,
+        eventbus,
+        services
+      );
       const handwritten = createHandwritten(scenario, root);
 
       await bench.compare(
@@ -429,7 +467,8 @@ describe('configuration resolution (one-time startup cost)', () => {
     timeout: TEST_TIMEOUT,
   }, async ({bench}) => {
     const {root} = mountDom();
-    const eventbus = createEventbus(root);
+    const eventbus = createEventbus();
+    const services = createServices(root);
     const configuration = buildConfiguration();
     const importer = new EligiusResourceImporter();
     const lookup: Record<string, TAnyOperation> = ops;
@@ -439,7 +478,7 @@ describe('configuration resolution (one-time startup cost)', () => {
         structuredClone(configuration);
       }),
       bench('ConfigurationResolver.process (includes the clone)', () => {
-        const resolver = new ResolverClass(importer, eventbus);
+        const resolver = new ResolverClass(importer, eventbus, services);
         resolver.process(structuredClone(configuration));
       }),
       bench('direct Action construction (what a generated module does)', () => {
@@ -453,7 +492,8 @@ describe('configuration resolution (one-time startup cost)', () => {
               operationData: operation.operationData ?? {},
               instance: lookup[operation.systemName],
             })),
-            eventbus
+            eventbus,
+            services
           );
         }
       }),

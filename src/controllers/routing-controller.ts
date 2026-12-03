@@ -153,7 +153,7 @@ export class RoutingController extends BaseController<IRoutingControllerOperatio
    * Looks up a navigation entry by id (own properties only), falling back to
    * the first navigation entry for a missing or unknown id.
    */
-  private _findNavigation(navId: unknown): any | undefined {
+  private _findNavigation(navId: unknown): any {
     if (typeof navId === 'string' && Object.hasOwn(this.navLookup, navId)) {
       return this.navLookup[navId];
     }

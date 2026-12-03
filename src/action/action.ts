@@ -7,6 +7,7 @@ import type {IOperationScope, TOperationData} from '@operation/types.ts';
 import {endWhenSystemName, whenSystemName} from '@operation/when.ts';
 import {isPlainObject} from '@util/guards/is-plain-object.ts';
 import {isPromise} from '@util/guards/is-promise.ts';
+import type {IEngineServices} from '@/engine-services.ts';
 
 export class Action implements IAction {
   public id = '';
@@ -29,7 +30,8 @@ export class Action implements IAction {
   constructor(
     public name: string,
     public startOperations: IResolvedOperation[],
-    protected eventbus: IEventbus
+    protected eventbus: IEventbus,
+    protected services: IEngineServices
   ) {}
 
   /**
@@ -94,6 +96,7 @@ export class Action implements IAction {
       {
         currentIndex: -1,
         eventbus: this.eventbus,
+        services: this.services,
         operations,
       },
     ];
@@ -121,6 +124,9 @@ export class Action implements IAction {
       get eventbus() {
         return parentScope.eventbus;
       },
+      get services() {
+        return parentScope.services;
+      },
       get operations() {
         return parentScope.operations;
       },
@@ -140,7 +146,7 @@ export class Action implements IAction {
   executeOperation(
     operations: IResolvedOperation[],
     operationIndex: number,
-    resolve: (value?: any | PromiseLike<any>) => void,
+    resolve: (value?: any) => void,
     reject: (reason?: any) => void,
     previousOperationData: TOperationData | undefined = {},
     scopeStack: IOperationScope[] = this._scopeStack

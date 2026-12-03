@@ -7,14 +7,10 @@ export type {HighlightNavigationEvent} from '@eventbus/events/highlight-navigati
 export type {LanguageChangeEvent} from '@eventbus/events/language-change.ts';
 export type {NavigateToVideoUrlEvent} from '@eventbus/events/navigate-to-video-url.ts';
 export type {PushHistoryStateEvent} from '@eventbus/events/push-history-state.ts';
-export type {RequestActionEvent} from '@eventbus/events/request-action.ts';
 export type {RequestCurrentLanguageEvent} from '@eventbus/events/request-current-language.ts';
 export type {RequestCurrentNavigationEvent} from '@eventbus/events/request-current-navigation.ts';
 export type {RequestCurrentTimelinePositionEvent} from '@eventbus/events/request-current-timeline-position.ts';
 export type {RequestCurrentVideoPositionEvent} from '@eventbus/events/request-current-video-position.ts';
-export type {RequestEngineRootEvent} from '@eventbus/events/request-engine-root.ts';
-export type {RequestFunctionEvent} from '@eventbus/events/request-function.ts';
-export type {RequestInstanceEvent} from '@eventbus/events/request-instance.ts';
 export type {RequestLabelCollectionEvent} from '@eventbus/events/request-label-collection.ts';
 export type {RequestLabelCollectionsEvent} from '@eventbus/events/request-label-collections.ts';
 export type {RequestTimelineCleanupEvent} from '@eventbus/events/request-timeline-cleanup.ts';

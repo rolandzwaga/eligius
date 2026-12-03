@@ -1,4 +1,7 @@
 // PINNED COPY of src/action/action.ts at commit d937f6be. Do not edit.
+// Only deviation: `services` is carried into the scopes, because
+// IOperationScope requires it since the engine-services refactor. No
+// reference operation reads it.
 // Reference interpreter for the differential harness of specs/007-aot-compiler
 // (Phase 1: old interpreter vs optimised interpreter). Delete after Phase 4.
 import type {IAction} from '@action/types.ts';
@@ -7,6 +10,7 @@ import type {IEventbus} from '@eventbus/types.ts';
 import type {IOperationScope, TOperationData} from '@operation/types.ts';
 import {isPlainObject} from '@util/guards/is-plain-object.ts';
 import {isPromise} from '@util/guards/is-promise.ts';
+import type {IEngineServices} from '@/engine-services.ts';
 import {endForEachSystemName, forEachSystemName} from './for-each.ts';
 import {deepCopy} from './helper/deep-copy.ts';
 import {endWhenSystemName, whenSystemName} from './when.ts';
@@ -32,7 +36,8 @@ export class Action implements IAction {
   constructor(
     public name: string,
     public startOperations: IResolvedOperation[],
-    protected eventbus: IEventbus
+    protected eventbus: IEventbus,
+    protected services: IEngineServices
   ) {}
 
   /**
@@ -97,6 +102,7 @@ export class Action implements IAction {
       {
         currentIndex: -1,
         eventbus: this.eventbus,
+        services: this.services,
         operations,
       },
     ];
@@ -123,6 +129,9 @@ export class Action implements IAction {
       },
       get eventbus() {
         return parentScope.eventbus;
+      },
+      get services() {
+        return parentScope.services;
       },
       get operations() {
         return parentScope.operations;

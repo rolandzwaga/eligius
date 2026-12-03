@@ -4,6 +4,7 @@ import {ActionRegistryEventbusListener} from '@eventbus/actionregistry-eventbus-
 import {Eventbus} from '@eventbus/eventbus.ts';
 import {deepCopy} from '@operation/helper/deep-copy.ts';
 import {isPlainObject} from '@util/guards/is-plain-object.ts';
+import {createUnavailableServices} from '@/engine-services.ts';
 import {createLintImporter, type IPlaceholderNames} from './lint-importer.ts';
 import {collectOperationLists} from './operation-lists.ts';
 import {type ILintContext, lintOperationList} from './rules.ts';
@@ -78,10 +79,16 @@ export function lintConfiguration(
   // The resolver replaces placeholders in place, so it gets a copy
   const copy = deepCopy(configuration);
   const importer = createLintImporter(options, collectPlaceholderNames(copy));
-  const resolver = new ConfigurationResolver(importer, new Eventbus(), {
-    // The structural problems are reported as E101 below
-    onWarning: () => {},
-  });
+  // The resolved actions never run, so they get services that only throw
+  const resolver = new ConfigurationResolver(
+    importer,
+    new Eventbus(),
+    createUnavailableServices('lintConfiguration'),
+    {
+      // The structural problems are reported as E101 below
+      onWarning: () => {},
+    }
+  );
   try {
     resolver.process(copy, new ActionRegistryEventbusListener());
   } catch (error) {

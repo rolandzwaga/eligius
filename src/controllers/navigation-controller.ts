@@ -6,6 +6,7 @@ import {
 import type {LabelController} from '@controllers/label-controller.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import $ from 'jquery';
+import type {IEngineServices} from '@/engine-services.ts';
 import type {TResultCallback} from '../types.ts';
 
 export interface INavigationControllerOperationData {
@@ -48,9 +49,10 @@ export class NavigationController extends BaseController<INavigationControllerOp
   navLookup: Record<string, any> = {};
   navVidIdLookup: Record<string, any> = {};
   ctrlLookup: Record<string, LabelController> = {};
-  activeNavigationPoint: any | null = null;
+  activeNavigationPoint: any = null;
   labelControllers: LabelController[] = [];
   eventbus: IEventbus | null = null;
+  services: IEngineServices | null = null;
   container: JQuery | null = null;
   private _menuElement: JQuery | null = null;
   private _anchorLookup = new Map<any, JQuery>();
@@ -82,13 +84,14 @@ export class NavigationController extends BaseController<INavigationControllerOp
     });
   }
 
-  attach(eventbus: IEventbus) {
+  attach(eventbus: IEventbus, services: IEngineServices) {
     if (!this.container) {
       return;
     }
 
     this.beginAttach(eventbus);
     this.eventbus = eventbus;
+    this.services = services;
 
     this.addListener(
       eventbus,
@@ -181,6 +184,7 @@ export class NavigationController extends BaseController<INavigationControllerOp
     this._highlightedAnchor = null;
 
     this.eventbus = null;
+    this.services = null;
   }
 
   private _pushCurrentState(position = -1) {
@@ -358,15 +362,15 @@ export class NavigationController extends BaseController<INavigationControllerOp
       selectedElement: parentElm,
       translationKey,
     };
-    const instance = this.eventbus?.request<LabelController>(
-      'request-instance',
-      'LabelController'
-    );
-    if (instance) {
-      instance.init(data);
-      instance.attach(this.eventbus as IEventbus);
-      this.labelControllers.push(instance);
-      this.ctrlLookup[translationKey] = instance;
+    const {eventbus, services} = this;
+    if (!eventbus || !services) {
+      return;
     }
+    const instance =
+      services.createInstance<LabelController>('LabelController');
+    instance.init(data);
+    instance.attach(eventbus);
+    this.labelControllers.push(instance);
+    this.ctrlLookup[translationKey] = instance;
   }
 }

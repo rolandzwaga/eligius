@@ -35,6 +35,7 @@ import {setData as referenceSetData} from '@test/differential/reference-interpre
 import {setOperationData as referenceSetOperationData} from '@test/differential/reference-interpreter/set-operation-data.ts';
 import {setVariable as referenceSetVariable} from '@test/differential/reference-interpreter/set-variable.ts';
 import {when as referenceWhen} from '@test/differential/reference-interpreter/when.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 
 /**
  * The two interpreters the differential harness compares: the live code under
@@ -176,9 +177,19 @@ export function describeValue(
   return value;
 }
 
+/** The engine root each harness eventbus was created with */
+const roots = new WeakMap<IEventbus, JQuery>();
+
+/**
+ * Creates the eventbus an action runs on. The pinned reference
+ * `selectElement` still finds the engine root through the removed
+ * `request-engine-root` request, so the bus answers it; the live operations
+ * get the same root from the services {@link createAction} builds.
+ */
 export function createEventbus(root?: JQuery): IEventbus {
   const eventbus = new Eventbus();
   if (root) {
+    roots.set(eventbus, root);
     eventbus.onRequest('request-engine-root', () => root);
   }
   return eventbus;
@@ -227,7 +238,8 @@ export function createAction(
   return new interpreter.Action(
     'differential',
     resolveSpecs(interpreter, specs, trace),
-    eventbus
+    eventbus,
+    createMockServices({engineRoot: roots.get(eventbus) as JQuery<HTMLElement>})
   );
 }
 

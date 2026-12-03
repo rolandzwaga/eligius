@@ -18,6 +18,7 @@ import {
   splitShortcuts,
 } from '@util/keyboard-input-registry.ts';
 import hotkeys, {type HotkeysEvent, type KeyHandler} from 'hotkeys-js';
+import type {IEngineServices} from '@/engine-services.ts';
 
 /**
  * Where a {@link KeyboardController} listens:
@@ -138,20 +139,20 @@ export class KeyboardController
   /**
    * Looks up the configured actions and starts listening for the keys.
    *
-   * @param eventbus - The eventbus to request the actions and the engine root
-   * from
-   * @throws when an action name is unknown (`request-action` throws or
-   * returns nothing); the message names the controller, the action and the
-   * keys, and keeps the responder's "did you mean" hint
+   * @param eventbus - The eventbus the actions report errors on
+   * @param services - The engine services to look the actions and the engine
+   * root up in
+   * @throws when an action name is unknown; the message names the
+   * controller, the action and the keys, and keeps the "did you mean" hint
    */
-  attach(eventbus: IEventbus) {
+  attach(eventbus: IEventbus, services: IEngineServices) {
     if (!this.operationData || this.actionInstanceInfos) {
       return;
     }
 
     const {selectedElement, keys, actions, scope} = this.operationData;
     this.actionInstanceInfos = requestControllerActions(
-      eventbus,
+      services,
       actions,
       this.name,
       this._trigger()
@@ -159,7 +160,7 @@ export class KeyboardController
     this._eventbus = eventbus;
 
     const element: Element | undefined = selectedElement[0];
-    const root = this._requestEngineRoot(eventbus) ?? element;
+    const root = this._engineRootElement(services) ?? element;
     const container = scope === 'element' ? element : root;
     const doc =
       element?.ownerDocument ??
@@ -240,8 +241,8 @@ export class KeyboardController
     return {kind: 'key', name: this.operationData?.keys ?? ''};
   }
 
-  private _requestEngineRoot(eventbus: IEventbus): Element | undefined {
-    const root = eventbus.request('request-engine-root')?.[0];
+  private _engineRootElement(services: IEngineServices): Element | undefined {
+    const root: Element | undefined = services.getEngineRoot()[0];
     return root && typeof root.contains === 'function' ? root : undefined;
   }
 

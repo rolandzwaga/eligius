@@ -11,7 +11,7 @@ const operationImportNames = Object.keys(operationImports);
 const controllerImportNames = Object.keys(controllerImports);
 const providerImportNames = Object.keys(providerImports);
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 describe<EligiusResourceImporterSuiteContext>('EligiusResourceImporter', () => {
   beforeEach(context => {
     withContext<EligiusResourceImporterSuiteContext>(context);

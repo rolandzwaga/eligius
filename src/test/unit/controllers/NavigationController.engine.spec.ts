@@ -120,7 +120,7 @@ describe('NavigationController wired to an EngineFactory engine', () => {
       selectedElement: $('#menu'),
       json: createNavigationJson(),
     });
-    navigation.attach(eventbus);
+    navigation.attach(eventbus, result!.services);
 
     $('#nav_1').trigger('click');
     await flush();
@@ -138,7 +138,7 @@ describe('NavigationController wired to an EngineFactory engine', () => {
       selectedElement: $('#menu'),
       json: createNavigationJson(),
     });
-    navigation.attach(eventbus);
+    navigation.attach(eventbus, result!.services);
     routing.attach(eventbus);
     const pushState = vi.spyOn(window.history, 'pushState');
 

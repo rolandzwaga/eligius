@@ -4,6 +4,7 @@ import {Eventbus} from '@eventbus/index.ts';
 import {endForEach} from '@operation/end-for-each.ts';
 import {forEach} from '@operation/for-each.ts';
 import type {IOperationScope} from '@operation/types.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {
   afterEach,
   beforeEach,
@@ -17,7 +18,7 @@ import {
 type ActionContext = {
   action: Action;
 } & TestContext;
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 describe<ActionContext>('Action', () => {
   beforeEach<ActionContext>(context => {
     vi.useFakeTimers();
@@ -25,7 +26,12 @@ describe<ActionContext>('Action', () => {
 
     const startOperations: any[] = [];
     const eventBus = new Eventbus();
-    context.action = new Action('test', startOperations, eventBus);
+    context.action = new Action(
+      'test',
+      startOperations,
+      eventBus,
+      createMockServices()
+    );
   });
 
   afterEach(() => {
@@ -407,7 +413,8 @@ describe<ActionContext>('Action', () => {
           },
         },
       ],
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     // test
@@ -442,7 +449,8 @@ describe<ActionContext>('Action', () => {
             throw failure;
           }),
         ],
-        new Eventbus()
+        new Eventbus(),
+        createMockServices()
       );
 
       const error: any = await action.start().catch(e => e);
@@ -461,7 +469,8 @@ describe<ActionContext>('Action', () => {
           op('second', data => data),
           op('third', () => Promise.reject(new Error('async boom'))),
         ],
-        new Eventbus()
+        new Eventbus(),
+        createMockServices()
       );
 
       const error: any = await action.start().catch(e => e);
@@ -480,7 +489,8 @@ describe<ActionContext>('Action', () => {
             throw 'plain string';
           }),
         ],
-        new Eventbus()
+        new Eventbus(),
+        createMockServices()
       );
 
       const error: any = await action.start().catch(e => e);
@@ -507,7 +517,8 @@ describe<ActionContext>('Action', () => {
             operationData
           ),
         ],
-        new Eventbus()
+        new Eventbus(),
+        createMockServices()
       );
 
       const error: any = await action.start().catch(e => e);
@@ -546,7 +557,8 @@ describe<ActionContext>('Action', () => {
               JSON.parse(json)
             ),
           ],
-          new Eventbus()
+          new Eventbus(),
+          createMockServices()
         );
 
         const error: any = await action.start().catch(e => e);
@@ -577,7 +589,8 @@ describe<ActionContext>('Action', () => {
             {nested: {list: [{a: 1}]}, holder: new Holder(), cyclic}
           ),
         ],
-        new Eventbus()
+        new Eventbus(),
+        createMockServices()
       );
 
       await action.start();

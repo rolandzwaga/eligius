@@ -1,7 +1,7 @@
 import type * as controllers from '@controllers/index.ts';
 import type {IController} from '@controllers/types.ts';
+import {lookupNamedEntry} from '@operation/helper/lookup-named-entry.ts';
 import {removeProperties} from '@operation/helper/remove-operation-properties.ts';
-import {requestNamedEntry} from '@operation/helper/request-registered-entry.ts';
 import type {TOperation, TOperationData} from '@operation/types.ts';
 
 type TSystemName = keyof typeof controllers;
@@ -41,11 +41,10 @@ export const getControllerInstance: TOperation<
 
   removeProperties(operationData, 'systemName');
 
-  operationData.controllerInstance = requestNamedEntry(
-    this.eventbus,
-    'request-instance',
+  operationData.controllerInstance = lookupNamedEntry(
     'getControllerInstance',
     systemName,
+    name => this.services.createInstance(name),
     'controller'
   ) as IController<TOperationData>;
 

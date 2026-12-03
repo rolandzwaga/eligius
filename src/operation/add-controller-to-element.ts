@@ -53,7 +53,7 @@ export const addControllerToElement: TOperation<IAddControllerToElementOperation
 
     controllerInstance.init(operationData);
 
-    const promise = controllerInstance.attach(this.eventbus);
+    const promise = controllerInstance.attach(this.eventbus, this.services);
 
     attachControllerToElement(selectedElement, controllerInstance);
 

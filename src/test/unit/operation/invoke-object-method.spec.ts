@@ -9,6 +9,7 @@ import {
   invokeObjectMethod,
 } from '@operation/invoke-object-method.ts';
 import {setOperationData} from '@operation/set-operation-data.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import $ from 'jquery';
 import {describe, expect, test} from 'vitest';
@@ -312,7 +313,8 @@ describe('invokeObjectMethod with an instance reached through a property chain',
           methodArguments: args,
         }),
       ],
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
     return action
       .start({selectedElement: $(element)})
@@ -373,7 +375,8 @@ describe('invokeObjectMethod with an instance reached through a property chain',
           ],
         }),
       ],
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     try {
@@ -399,7 +402,8 @@ describe('invokeObjectMethod with an instance reached through a property chain',
           methodArguments: ['globalThis.__pwned = true'],
         }),
       ],
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     await expect(action.start({service: {run: () => 1}})).rejects.toThrow(

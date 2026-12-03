@@ -7,6 +7,7 @@ import type {IOperationScope} from '@operation/index.ts';
 import {otherwise} from '@operation/otherwise.ts';
 import {setVariable} from '@operation/set-variable.ts';
 import {type IWhenOperationData, when} from '@operation/when.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {beforeEach, describe, expect, type TestContext, test} from 'vitest';
 
@@ -763,7 +764,12 @@ describe('when compound conditions through an Action', () => {
     'given score %s and answered %s set with setVariable inside a when block, when the action starts, then the compound conditions select %s and %s',
     async (score, answered, result, after) => {
       // given
-      const action = new Action('quiz', [], new Eventbus());
+      const action = new Action(
+        'quiz',
+        [],
+        new Eventbus(),
+        createMockServices()
+      );
       action.startOperations.push(
         operation('1', 'when', when, {expression: 'true'}),
         operation('2', 'setVariable', setVariable, {

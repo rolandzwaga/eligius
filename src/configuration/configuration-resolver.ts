@@ -30,6 +30,7 @@ import {isObject} from '@util/guards/is-object.ts';
 import {isPlainObject} from '@util/guards/is-plain-object.ts';
 import {isString} from '@util/guards/is-string.ts';
 import {isDefined} from 'ts-is-present';
+import type {IEngineServices} from '@/engine-services.ts';
 import type {
   IConfigurationResolver,
   IConfigurationResolverOptions,
@@ -92,12 +93,14 @@ export class ConfigurationResolver implements IConfigurationResolver {
   /**
    * @param importer - Resolves system names to operations, controllers and providers
    * @param eventbus - The eventbus the resolved actions run on
+   * @param services - The services of the engine the resolved actions run in
    * @param options - Optional. `onWarning` receives the configuration
    * warnings instead of the console.
    */
   constructor(
     private importer: ISimpleResourceImporter,
     private eventbus: IEventbus,
+    private services: IEngineServices,
     options: IConfigurationResolverOptions = {}
   ) {
     this._warn = options.onWarning ?? warnToConsole;
@@ -153,6 +156,7 @@ export class ConfigurationResolver implements IConfigurationResolver {
         configuration.actions,
         this.importer,
         this.eventbus,
+        this.services,
         'actions',
         this._warn
       ),
@@ -160,6 +164,7 @@ export class ConfigurationResolver implements IConfigurationResolver {
         configuration.initActions,
         this.importer,
         this.eventbus,
+        this.services,
         'initActions',
         this._warn
       ),
@@ -168,6 +173,7 @@ export class ConfigurationResolver implements IConfigurationResolver {
         configuration.timelines,
         this.importer,
         this.eventbus,
+        this.services,
         this._warn
       ),
     };
@@ -182,6 +188,7 @@ export class ConfigurationResolver implements IConfigurationResolver {
           configuration.eventActions,
           this.importer,
           this.eventbus,
+          this.services,
           this._warn
         );
       }
@@ -511,6 +518,7 @@ function resolveEventActions(
   eventActionConfigurations: IEventActionConfiguration[],
   importer: ISimpleResourceImporter,
   eventbus: IEventbus,
+  services: IEngineServices,
   warn: TWarn
 ): IEventActionRegistration[] {
   const resolvedConfigs =
@@ -527,7 +535,12 @@ function resolveEventActions(
   return resolvedConfigs.map((config, index) => {
     const {eventName, eventTopic} = eventActionConfigurations[index];
     return {
-      action: new Action(config.name, config.startOperations, eventbus),
+      action: new Action(
+        config.name,
+        config.startOperations,
+        eventbus,
+        services
+      ),
       eventName,
       eventTopic,
     };
@@ -538,6 +551,7 @@ function resolveTimelines(
   timelines: ITimelineConfiguration[],
   importer: ISimpleResourceImporter,
   eventbus: IEventbus,
+  services: IEngineServices,
   warn: TWarn
 ) {
   assertArray(timelines, 'timelines');
@@ -558,6 +572,7 @@ function resolveTimelines(
           resolveTimelineAction(
             importer,
             eventbus,
+            services,
             actionConfig,
             `${path}.timelineActions[${index}]`,
             warn
@@ -766,6 +781,7 @@ function resolveDuration(duration: unknown, path: string): Required<IDuration> {
 function resolveTimelineAction(
   importer: ISimpleResourceImporter,
   eventbus: IEventbus,
+  services: IEngineServices,
   actionConfiguration: ITimelineActionConfiguration,
   path: string,
   warn: TWarn
@@ -787,7 +803,8 @@ function resolveTimelineAction(
     startOperations,
     endOperations,
     duration,
-    eventbus
+    eventbus,
+    services
   );
   action.id = id;
   return action;
@@ -797,6 +814,7 @@ function resolveActions(
   actionConfigurations: IEndableActionConfiguration[],
   importer: ISimpleResourceImporter,
   eventbus: IEventbus,
+  services: IEngineServices,
   path: string,
   warn: TWarn
 ) {
@@ -819,7 +837,8 @@ function resolveActions(
       name,
       startOperations,
       endOperations,
-      eventbus
+      eventbus,
+      services
     );
     action.id = resolvedConfig.id;
     return action;

@@ -73,6 +73,8 @@ function copyObject(value: object, context: ICopyContext): unknown {
   }
 
   if (Array.isArray(value)) {
+    // Preallocated: the copy is filled index by index
+    // oxlint-disable-next-line unicorn/no-new-array
     const copy: unknown[] = new Array(value.length);
     if (seen !== null) {
       seen.set(value, copy);

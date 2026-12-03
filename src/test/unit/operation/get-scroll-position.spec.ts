@@ -3,6 +3,7 @@ import {
   getScrollPosition,
   type IGetScrollPositionOperationData,
 } from '@operation/get-scroll-position.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 
@@ -37,6 +38,7 @@ describe('getScrollPosition', () => {
     };
     return applyOperation(getScrollPosition, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });

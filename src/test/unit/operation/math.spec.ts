@@ -6,6 +6,7 @@ import {
   type MathNonFunctionKeys,
   math,
 } from '@operation/math.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {describe, expect, test} from 'vitest';
 
@@ -19,7 +20,7 @@ describe('math', () => {
 
     funcNames.forEach(functionName => {
       const argCount = (Math[functionName] as any).length;
-      const args = new Array(argCount).fill(0).map(x => Math.random());
+      const args = new Array(argCount).fill(0).map(() => Math.random());
       const operationData: IMathOperationData = {
         args,
         functionName,
@@ -93,7 +94,8 @@ describe('math input resolution', () => {
         },
       ],
       [],
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     // test

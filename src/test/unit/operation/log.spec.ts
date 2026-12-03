@@ -1,10 +1,9 @@
 import type {IOperationScope, TOperationData} from '@operation/index.ts';
 import {type ILogOperationData, log} from '@operation/log.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {
-  afterAll,
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -18,7 +17,7 @@ type LogSuiteContext = {
   loggedLines: any[];
 } & TestContext;
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 describe<LogSuiteContext>('log', () => {
   beforeEach(context => {
     withContext<LogSuiteContext>(context);
@@ -41,6 +40,7 @@ describe<LogSuiteContext>('log', () => {
     // given
     const scope: IOperationScope = {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: {} as any,
       operations: [],
     };
@@ -61,6 +61,7 @@ describe<LogSuiteContext>('log', () => {
     // given
     const scope: IOperationScope = {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: {} as any,
       operations: [],
     };
@@ -73,10 +74,11 @@ describe<LogSuiteContext>('log', () => {
     expect(ctx.loggedLines[0]).toEqual({name: 'logValue', input: 'foo'});
   });
 
-  test<LogSuiteContext>('should remove the logValue from the operation data', ctx => {
+  test<LogSuiteContext>('should remove the logValue from the operation data', () => {
     // given
     const scope: IOperationScope = {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: {} as any,
       operations: [],
     };

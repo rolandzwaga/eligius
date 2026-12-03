@@ -15,6 +15,7 @@ import {
   setVariable,
 } from '@operation/index.ts';
 import type {ISetDataOperationData} from '@operation/set-data.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {afterAll, describe, expect, test} from 'vitest';
 
@@ -143,7 +144,8 @@ describe('setData', () => {
           properties: {sum: '$scope.variables.sum'},
         }),
       ],
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     // test

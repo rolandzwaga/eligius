@@ -1,6 +1,7 @@
 import {EndableAction} from '@action/endable-action.ts';
 import type {IResolvedOperation} from '@configuration/types.ts';
 import {Eventbus, type IEventbus} from '@eventbus/index.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {beforeEach, describe, expect, type TestContext, test, vi} from 'vitest';
 
 function createMockOperation(
@@ -19,7 +20,7 @@ type EndableActionSuiteContext = {
   eventbus: IEventbus;
 } & TestContext;
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 
 describe<EndableActionSuiteContext>('EndableAction', () => {
   beforeEach(context => {
@@ -34,7 +35,13 @@ describe<EndableActionSuiteContext>('EndableAction', () => {
     const endOps = [createMockOperation('end-1')];
 
     // test
-    const action = new EndableAction('TestAction', startOps, endOps, eventbus);
+    const action = new EndableAction(
+      'TestAction',
+      startOps,
+      endOps,
+      eventbus,
+      createMockServices()
+    );
 
     // expect
     expect(action.name).toBe('TestAction');
@@ -49,7 +56,13 @@ describe<EndableActionSuiteContext>('EndableAction', () => {
     const endOp = createMockOperation('end-1', {endResult: true});
     const endOps = [endOp];
 
-    const action = new EndableAction('TestAction', startOps, endOps, eventbus);
+    const action = new EndableAction(
+      'TestAction',
+      startOps,
+      endOps,
+      eventbus,
+      createMockServices()
+    );
 
     // test
     await action.end({});
@@ -64,7 +77,13 @@ describe<EndableActionSuiteContext>('EndableAction', () => {
     const startOps = [createMockOperation('start-1')];
     const endOps: IResolvedOperation[] = [];
 
-    const action = new EndableAction('TestAction', startOps, endOps, eventbus);
+    const action = new EndableAction(
+      'TestAction',
+      startOps,
+      endOps,
+      eventbus,
+      createMockServices()
+    );
     const initData = {testData: 'value'};
 
     // test
@@ -80,7 +99,13 @@ describe<EndableActionSuiteContext>('EndableAction', () => {
     const startOps = [createMockOperation('start-1')];
     const endOps: IResolvedOperation[] = [];
 
-    const action = new EndableAction('TestAction', startOps, endOps, eventbus);
+    const action = new EndableAction(
+      'TestAction',
+      startOps,
+      endOps,
+      eventbus,
+      createMockServices()
+    );
 
     // test
     const result = await action.end();
@@ -103,7 +128,13 @@ describe<EndableActionSuiteContext>('EndableAction', () => {
     };
     const endOps = [errorOp];
 
-    const action = new EndableAction('TestAction', startOps, endOps, eventbus);
+    const action = new EndableAction(
+      'TestAction',
+      startOps,
+      endOps,
+      eventbus,
+      createMockServices()
+    );
 
     // Spy on console.error
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -122,7 +153,13 @@ describe<EndableActionSuiteContext>('EndableAction', () => {
     const endOp = createMockOperation('end-1');
     const endOps = [endOp];
 
-    const action = new EndableAction('TestAction', startOps, endOps, eventbus);
+    const action = new EndableAction(
+      'TestAction',
+      startOps,
+      endOps,
+      eventbus,
+      createMockServices()
+    );
     const initData = {customValue: 123};
 
     // test

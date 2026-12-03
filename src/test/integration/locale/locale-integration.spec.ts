@@ -26,7 +26,7 @@ type LocaleIntegrationTestContext = {
   nlNLData: TLocaleData;
 } & TestContext;
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 
 // =============================================================================
 // US3 Tests (T047-T048): Inline Locale Configuration

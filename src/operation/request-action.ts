@@ -1,6 +1,6 @@
 import type {IAction} from '@action/types.ts';
+import {lookupNamedEntry} from '@operation/helper/lookup-named-entry.ts';
 import {removeProperties} from '@operation/helper/remove-operation-properties.ts';
-import {requestNamedEntry} from '@operation/helper/request-registered-entry.ts';
 import type {TOperation} from '@operation/types.ts';
 
 export interface IRequestActionOperationData {
@@ -35,11 +35,10 @@ export const requestAction: TOperation<
 
   removeProperties(operationData, 'systemName');
 
-  operationData.actionInstance = requestNamedEntry(
-    this.eventbus,
-    'request-action',
+  operationData.actionInstance = lookupNamedEntry(
     'requestAction',
     systemName,
+    name => this.services.getAction(name),
     'action'
   ) as IAction;
 

@@ -39,7 +39,6 @@ describe('setGlobalData', () => {
 
     // test
     const result = applyOperation(setGlobalData, operationData);
-    const globals = getGlobals();
 
     // expect
     expect('propertyNames' in result).toBe(false);

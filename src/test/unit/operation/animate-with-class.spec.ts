@@ -9,7 +9,7 @@ function getBoundEvents(element: JQuery) {
 
 function trackSettled(result: unknown) {
   const state = {settled: false};
-  (result as Promise<unknown>).then(() => {
+  void (result as Promise<unknown>).then(() => {
     state.settled = true;
   });
   return state;

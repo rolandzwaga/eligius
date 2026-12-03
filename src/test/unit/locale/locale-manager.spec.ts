@@ -24,7 +24,7 @@ type LocaleManagerTestContext = {
   nlNLData: TLocaleData;
 } & TestContext;
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 
 // =============================================================================
 // Foundation Tests (T007-T012)

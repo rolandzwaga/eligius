@@ -81,7 +81,7 @@ describe('animate', () => {
     };
 
     // test
-    const data = await applyOperation(animate, operationData);
+    await applyOperation(animate, operationData);
 
     // expect
     expect('animationEasing' in operationData).toBe(false);

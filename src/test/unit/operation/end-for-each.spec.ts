@@ -1,5 +1,6 @@
 import {endForEach} from '@operation/end-for-each.ts';
 import type {IOperationScope} from '@operation/index.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {describe, expect, test} from 'vitest';
 
@@ -8,6 +9,7 @@ describe('endForEach', () => {
     // given
     const context: IOperationScope = {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: {} as any,
       operations: [],
     };
@@ -28,6 +30,7 @@ describe('endForEach', () => {
       loopStartIndex: 5,
       newIndex: 10,
       eventbus: {} as any,
+      services: createMockServices(),
       operations: [],
     };
     const operationData = {};

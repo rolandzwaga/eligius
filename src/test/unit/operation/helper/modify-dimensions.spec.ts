@@ -9,7 +9,7 @@ type ModifyDimensionsSuiteContext = {dimensions: IDimensions} & TestContext;
 // MULTIPLYING
 // RATIOS
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 describe<ModifyDimensionsSuiteContext>('modifyDimensions', () => {
   beforeEach(context => {
     withContext<ModifyDimensionsSuiteContext>(context);

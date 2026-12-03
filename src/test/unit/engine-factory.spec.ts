@@ -62,7 +62,7 @@ function createMockWindow(): any {
   };
 }
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 describe<EngineFactorySuiteContext>('EngineFactory', () => {
   beforeEach(context => {
     withContext<EngineFactorySuiteContext>(context);
@@ -189,7 +189,7 @@ describe<EngineFactorySuiteContext>('EngineFactory', () => {
     });
 
     describe('factory destroy cleanup', () => {
-      test<EngineFactorySuiteContext>('given an engine with action ShowMenu, when the factory is destroyed, then its action lookup is cleared and request-action is no longer answered', context => {
+      test<EngineFactorySuiteContext>('given an engine with action ShowMenu, when the factory is destroyed, then its eventbus registrations are removed', context => {
         const {factory} = context;
         const config: IEngineConfiguration = {
           ...createMinimalConfig(),
@@ -202,17 +202,13 @@ describe<EngineFactorySuiteContext>('EngineFactory', () => {
             },
           ],
         };
-        const {eventbus} = factory.createEngine(config);
-        expect(eventbus.request<any>('request-action', 'ShowMenu')?.name).toBe(
-          'ShowMenu'
-        );
-        expect((factory as any)._actionLookups.size).toBe(1);
+        const {services} = factory.createEngine(config);
+        expect(services.getAction('ShowMenu').name).toBe('ShowMenu');
+        expect((factory as any)._eventRemovers.size).toBeGreaterThan(0);
 
         factory.destroy();
 
-        expect((factory as any)._actionLookups.size).toBe(0);
         expect((factory as any)._eventRemovers.size).toBe(0);
-        expect(eventbus.request('request-action', 'ShowMenu')).toBeUndefined();
         expect(() => factory.destroy()).not.toThrow();
       });
     });

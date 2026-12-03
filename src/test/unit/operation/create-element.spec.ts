@@ -1,6 +1,7 @@
 import type {IEventbus} from '@eventbus/index.ts';
 import {createElement} from '@operation/create-element.ts';
 import type {IOperationScope} from '@operation/index.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {describe, expect, test} from 'vitest';
 
@@ -76,6 +77,7 @@ describe('createElement', () => {
 
     const scope: IOperationScope = {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: {} as IEventbus,
       operations: [],
       currentItem: {
@@ -202,6 +204,7 @@ describe('createElement', () => {
     };
     const scope: IOperationScope = {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: {} as IEventbus,
       operations: [],
       currentItem: {label: 'from scope'},

@@ -187,10 +187,6 @@ export class EngineEventbusAdapter implements IAdapter {
       return this._engine.container;
     });
 
-    this._registerRequest('request-engine-root', () => {
-      return this._engine.engineRoot;
-    });
-
     this._registerRequest('timeline-request-current-timeline', () => {
       return this._engine.currentTimelineUri;
     });

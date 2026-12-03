@@ -4,6 +4,7 @@ import {Eventbus} from '@eventbus/index.ts';
 import {endForEach} from '@operation/end-for-each.ts';
 import {forEach} from '@operation/for-each.ts';
 import type {TOperationData} from '@operation/types.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 
 /**
@@ -84,7 +85,8 @@ describe('Action operation data copying', () => {
           },
         },
       ]),
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     // test
@@ -101,7 +103,8 @@ describe('Action operation data copying', () => {
     const action = new Action(
       'loop',
       createLoop([1, 2, 3, 4], []),
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     // test
@@ -121,7 +124,8 @@ describe('Action operation data copying', () => {
     const action = new Action(
       'nested',
       createLoop([1, 2], inner),
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     // test
@@ -149,7 +153,8 @@ describe('Action operation data copying', () => {
         }),
         ...createLoop('$operationData.items', [passThrough('body', {})]),
       ],
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     // test
@@ -168,7 +173,8 @@ describe('Action operation data copying', () => {
       createLoop('$operationData.items', [
         passThrough('body', {options: {duration: 1}}),
       ]),
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     // test

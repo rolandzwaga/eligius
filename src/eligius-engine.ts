@@ -1330,11 +1330,11 @@ export class EligiusEngine implements IEligiusEngine {
     this._transportPending++;
 
     const run = idle ? invoke(task) : previous.then(task);
-    const done = () => {
+    const settle = () => {
       this._transportPending--;
       release();
     };
-    run.then(done, done);
+    run.then(settle, settle);
     return run;
   }
 
@@ -1360,10 +1360,6 @@ export class EligiusEngine implements IEligiusEngine {
    * on) and state broadcasts are owned by EngineEventbusAdapter.
    */
   private _addEventbusListeners() {
-    this._addEventListener(
-      'request-engine-root',
-      this._handleRequestEngineRoot.bind(this)
-    );
     this._addEventListener(
       'request-current-timeline-position',
       this._handleRequestTimelinePosition.bind(this)
@@ -1490,12 +1486,6 @@ export class EligiusEngine implements IEligiusEngine {
     ];
   }
 
-  private _handleRequestEngineRoot(
-    resultCallback: TResultCallback<JQuery<HTMLElement>>
-  ) {
-    resultCallback(this.engineRoot);
-  }
-
   private _getActiveActions(allActions: ITimelineAction[]) {
     const actions = allActions.filter(action => action.active);
     return actions.sort(sortActionsHighestStartPositionFirst);
@@ -1513,7 +1503,7 @@ export class EligiusEngine implements IEligiusEngine {
 
   private _handleTimelineComplete() {
     this._cancelPendingStarts();
-    this._endActiveActionsReporting();
+    void this._endActiveActionsReporting();
   }
 
   /**
@@ -1604,7 +1594,7 @@ export class EligiusEngine implements IEligiusEngine {
       this._reconcileNextPosition = false;
       if (this._lastPosition !== position) {
         this._lastPosition = position;
-        this._reconcileActions(this._currentTimelineUri, position);
+        void this._reconcileActions(this._currentTimelineUri, position);
         this._emitter.emit('time', position);
       }
       return;
@@ -1654,7 +1644,7 @@ export class EligiusEngine implements IEligiusEngine {
     }
 
     if (forward && to - from > this._maxCatchUp) {
-      this._reconcileActions(this._currentTimelineUri, to);
+      void this._reconcileActions(this._currentTimelineUri, to);
       return;
     }
 
@@ -1703,7 +1693,7 @@ export class EligiusEngine implements IEligiusEngine {
         .forEach(action => this._addPendingStart(action, starts));
     }
 
-    this._runEndsThenStarts(ends, starts);
+    void this._runEndsThenStarts(ends, starts);
   }
 
   private _addPendingStart(action: ITimelineAction, starts: IPendingStart[]) {
@@ -1769,9 +1759,9 @@ export class EligiusEngine implements IEligiusEngine {
         continue;
       }
       this._pendingStarts.delete(action);
-      this._runActionMethod(action, 'start');
+      void this._runActionMethod(action, 'start');
       if (start.endAfterStart) {
-        this._runActionMethod(action, 'end');
+        void this._runActionMethod(action, 'end');
       }
     }
   }

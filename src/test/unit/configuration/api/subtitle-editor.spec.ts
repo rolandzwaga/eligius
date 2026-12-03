@@ -5,7 +5,7 @@ type SubtitleEditorSuiteContext = {
   subtitleEditor: SubtitleEditor;
 } & TestContext;
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 describe<SubtitleEditorSuiteContext>('SubtitleEditor', () => {
   beforeEach(context => {
     withContext<SubtitleEditorSuiteContext>(context);

@@ -11,6 +11,7 @@ import type {
   IPlaylist,
   IPositionSource,
 } from '@timelineproviders/types.ts';
+import type {IEngineServices} from './engine-services.ts';
 import type {ILocaleManager, TLanguageCode} from './locale/types.ts';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -180,6 +181,13 @@ export interface IEngineFactoryResult {
   eventbus: IEventbus;
 
   /**
+   * The engine's services, for attaching a controller by hand
+   * (`controller.attach(eventbus, services)`). Every lookup throws once the
+   * engine is destroyed.
+   */
+  services: IEngineServices;
+
+  /**
    * Destroy everything - engine, adapters, and cleanup. Calling it again
    * returns the promise of the first call.
    */
@@ -194,13 +202,9 @@ export interface IEngineFactory {
   /**
    * Create a fully wired engine with adapters
    * @param configuration - Engine configuration
-   * @param resolver - Optional custom configuration resolver
    * @returns Engine result with engine, language manager, eventbus, and destroy function
    */
-  createEngine(
-    configuration: IEngineConfiguration,
-    resolver?: IConfigurationResolver
-  ): IEngineFactoryResult;
+  createEngine(configuration: IEngineConfiguration): IEngineFactoryResult;
 
   /**
    * Destroy the factory and its resources
@@ -216,9 +220,10 @@ export interface IEngineFactoryOptions {
    * other's requests or react to each other's commands.
    *
    * Use one live engine per eventbus: request responders such as
-   * `request-engine-root` are answered by the first engine that registered
-   * them, and commands such as `timeline-play-request` reach every engine on
-   * the bus. The factory warns when a second engine is created on a shared
+   * `request-current-timeline-position` are answered by the first engine that
+   * registered them, and commands such as `timeline-play-request` reach every
+   * engine on the bus. Lookups of actions, imports and the engine root are
+   * not affected: they go through each engine's own services. The factory warns when a second engine is created on a shared
    * eventbus while another one is live.
    */
   eventbus?: IEventbus;

@@ -23,7 +23,7 @@ describe('addGlobalsToOperation', () => {
       globalProperties: ['test'],
     };
 
-    const newData: any = applyOperation(addGlobalsToOperation, operationData);
+    applyOperation(addGlobalsToOperation, operationData);
 
     expect('globalProperties' in operationData).toBe(false);
   });

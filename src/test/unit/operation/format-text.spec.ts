@@ -3,6 +3,7 @@ import {
   formatText,
   type IFormatTextOperationData,
 } from '@operation/format-text.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {beforeEach, describe, expect, test} from 'vitest';
 
@@ -26,6 +27,7 @@ describe('formatText', () => {
     // Act
     const result = applyOperation(formatText, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -45,6 +47,7 @@ describe('formatText', () => {
     // Act
     const result = applyOperation(formatText, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -64,6 +67,7 @@ describe('formatText', () => {
     // Act
     const result = applyOperation(formatText, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -83,6 +87,7 @@ describe('formatText', () => {
     // Act
     const result = applyOperation(formatText, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -102,6 +107,7 @@ describe('formatText', () => {
     // Act
     const result = applyOperation(formatText, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -122,6 +128,7 @@ describe('formatText', () => {
     expect(() => {
       applyOperation(formatText, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -140,6 +147,7 @@ describe('formatText', () => {
     expect(() => {
       applyOperation(formatText, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -157,6 +165,7 @@ describe('formatText', () => {
     // Act
     applyOperation(formatText, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -184,6 +193,7 @@ describe('formatText', () => {
       // Act
       const result = applyOperation(formatText, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });

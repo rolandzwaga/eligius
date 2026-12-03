@@ -4,6 +4,7 @@ import {addClass} from '@operation/add-class.ts';
 import {endAction} from '@operation/end-action.ts';
 import type {TOperation} from '@operation/index.ts';
 import {selectElement} from '@operation/select-element.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import $ from 'jquery';
 import {describe, expect, test, vi} from 'vitest';
@@ -72,7 +73,6 @@ describe('endAction', () => {
     // given
     document.body.innerHTML = '<div id="a"></div><div id="b"></div>';
     const eventbus = new Eventbus();
-    eventbus.onRequest('request-engine-root', () => $('body'));
     const op = (systemName: string, instance: any, operationData = {}) => ({
       id: systemName,
       systemName,
@@ -86,7 +86,8 @@ describe('endAction', () => {
         op('selectElement', selectElement, {selector: '#b'}),
         op('addClass', addClass, {className: 'closed'}),
       ],
-      eventbus
+      eventbus,
+      createMockServices({engineRoot: $('body')})
     );
     const callerElement = $('#a');
 

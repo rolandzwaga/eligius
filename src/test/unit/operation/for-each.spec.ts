@@ -10,6 +10,7 @@ import {removeGlobal} from '@operation/helper/remove-global.ts';
 import {setGlobal} from '@operation/helper/set-global.ts';
 import {removePropertiesFromOperationData} from '@operation/remove-properties-from-operation-data.ts';
 import type {IOperationScope} from '@operation/types.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {describe, expect, test, vi} from 'vitest';
 
@@ -18,6 +19,7 @@ describe('forEach', () => {
     // given
     const scope: IOperationScope = {
       currentIndex: 10,
+      services: createMockServices(),
       eventbus: {} as any,
       operations: [],
     };
@@ -38,6 +40,7 @@ describe('forEach', () => {
     // given
     const scope: IOperationScope = {
       currentIndex: 10,
+      services: createMockServices(),
       eventbus: {} as any,
       operations: [],
     };
@@ -58,6 +61,7 @@ describe('forEach', () => {
     // given
     const scope: IOperationScope = {
       currentIndex: 10,
+      services: createMockServices(),
       eventbus: {} as any,
       operations: [],
     };
@@ -79,6 +83,7 @@ describe('forEach', () => {
     // given
     const scope: IOperationScope = {
       currentIndex: 10,
+      services: createMockServices(),
       eventbus: {} as any,
       operations: [],
     };
@@ -100,6 +105,7 @@ describe('forEach', () => {
     // given
     const scope: IOperationScope = {
       currentIndex: 10,
+      services: createMockServices(),
       eventbus: {} as any,
       operations: [],
     };
@@ -117,6 +123,7 @@ describe('forEach', () => {
     // given
     const scope: IOperationScope = {
       currentIndex: 5,
+      services: createMockServices(),
       eventbus: {} as any,
       operations: [],
     };
@@ -163,7 +170,8 @@ describe('forEach collection snapshot', () => {
         }),
         op(endForEachSystemName, endForEach),
       ],
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     // test
@@ -188,7 +196,8 @@ describe('forEach collection snapshot', () => {
         }),
         op(endForEachSystemName, endForEach),
       ],
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     // test
@@ -216,7 +225,8 @@ describe('forEach collection snapshot', () => {
         op(forEachSystemName, forEach, {collection: '$operationdata.items'}),
         op(endForEachSystemName, endForEach),
       ],
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     // test

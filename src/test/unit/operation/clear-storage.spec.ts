@@ -3,6 +3,7 @@ import {
   clearStorage,
   type IClearStorageOperationData,
 } from '@operation/clear-storage.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {beforeEach, describe, expect, test} from 'vitest';
 
@@ -31,6 +32,7 @@ describe('clearStorage', () => {
     // Act
     applyOperation(clearStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -51,6 +53,7 @@ describe('clearStorage', () => {
     // Act
     applyOperation(clearStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -70,6 +73,7 @@ describe('clearStorage', () => {
     // Act
     applyOperation(clearStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -89,6 +93,7 @@ describe('clearStorage', () => {
     // Act
     applyOperation(clearStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -108,6 +113,7 @@ describe('clearStorage', () => {
     expect(() => {
       applyOperation(clearStorage, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -125,6 +131,7 @@ describe('clearStorage', () => {
     // Act
     applyOperation(clearStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -152,6 +159,7 @@ describe('clearStorage', () => {
       expect(() => {
         applyOperation(clearStorage, operationData, {
           currentIndex: 0,
+          services: createMockServices(),
           eventbus: mockEventbus,
           operations: [],
         });
@@ -173,6 +181,7 @@ describe('clearStorage', () => {
     expect(() => {
       applyOperation(clearStorage, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });

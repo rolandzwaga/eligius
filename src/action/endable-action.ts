@@ -2,15 +2,17 @@ import {Action} from '@action/action.ts';
 import type {IResolvedOperation} from '@configuration/types.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import type {TOperationData} from '@operation/types.ts';
+import type {IEngineServices} from '@/engine-services.ts';
 
 export class EndableAction extends Action {
   constructor(
     name: string,
     startOperations: IResolvedOperation[],
     public endOperations: IResolvedOperation[],
-    eventBus: IEventbus
+    eventBus: IEventbus,
+    services: IEngineServices
   ) {
-    super(name, startOperations, eventBus);
+    super(name, startOperations, eventBus, services);
   }
 
   /**

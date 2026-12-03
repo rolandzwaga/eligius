@@ -3,6 +3,7 @@ import {
   type ISaveToStorageOperationData,
   saveToStorage,
 } from '@operation/save-to-storage.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {beforeEach, describe, expect, test} from 'vitest';
 
@@ -30,6 +31,7 @@ describe('saveToStorage', () => {
     // Act
     applyOperation(saveToStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -50,6 +52,7 @@ describe('saveToStorage', () => {
     // Act
     applyOperation(saveToStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -70,6 +73,7 @@ describe('saveToStorage', () => {
     // Act
     applyOperation(saveToStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -88,6 +92,7 @@ describe('saveToStorage', () => {
     // Act
     applyOperation(saveToStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -109,6 +114,7 @@ describe('saveToStorage', () => {
     // Act
     applyOperation(saveToStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -129,6 +135,7 @@ describe('saveToStorage', () => {
     expect(() => {
       applyOperation(saveToStorage, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -146,6 +153,7 @@ describe('saveToStorage', () => {
     // Act
     applyOperation(saveToStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -166,6 +174,7 @@ describe('saveToStorage', () => {
     // Act
     const result = applyOperation(saveToStorage, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -177,6 +186,7 @@ describe('saveToStorage', () => {
 
   const scope = () => ({
     currentIndex: 0,
+    services: createMockServices(),
     eventbus: mockEventbus,
     operations: [],
   });
