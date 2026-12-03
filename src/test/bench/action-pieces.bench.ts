@@ -108,13 +108,13 @@ describe('micro: where the per-iteration cost goes', () => {
         loopOfRecords.start()
       ),
       bench('setOperationData alone (label: $scope.currentItem)', () => {
-        ops.setOperationData.call(scope, {
+        void ops.setOperationData.call(scope, {
           ...bag(),
           properties: {label: '$scope.currentItem'},
         });
       }),
       bench('setData alone ($operationdata.last: $operationdata.label)', () => {
-        ops.setData.call(scope, {
+        void ops.setData.call(scope, {
           ...bag(),
           properties: {'$operationdata.last': '$operationdata.label'},
         });

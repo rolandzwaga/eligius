@@ -28,7 +28,7 @@ describe<WaitSuiteContext>('wait', () => {
     expect(context.mseconds).toBe(1000);
   });
 
-  test<WaitSuiteContext>('should remove the milliseconds property from the operation', async context => {
+  test<WaitSuiteContext>('should remove the milliseconds property from the operation', async () => {
     // given
     const operationData = {
       milliseconds: 1000,

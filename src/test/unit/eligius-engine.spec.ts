@@ -277,6 +277,20 @@ describe('EligiusEngine', () => {
       expect(context.engine.container).toBe(mockContainer);
     });
 
+    test<EligiusEngineSuiteContext>('given a timeline type without a container provider, when initialized, then container is undefined', async context => {
+      context.providers = {
+        animation: {
+          id: 'animation-provider',
+          positionSource: context.mockPositionSource,
+        } as ITimelineProviderInfo,
+      };
+      rebuildEngine(context);
+
+      await context.engine.init();
+
+      expect(context.engine.container).toBeUndefined();
+    });
+
     test<EligiusEngineSuiteContext>('engineRoot should return container element', async context => {
       await context.engine.init();
 
@@ -366,9 +380,15 @@ describe('EligiusEngine', () => {
       expect(handler).toHaveBeenCalled();
     });
 
-    test<EligiusEngineSuiteContext>('should do nothing when no provider', async context => {
+    test<EligiusEngineSuiteContext>('given no active position source (not initialized), when start called, then nothing is activated and playState stays stopped', async context => {
+      const handler = vi.fn();
+      context.engine.on('start', handler);
+
       await context.engine.start();
-      // Should not throw
+
+      expect(context.mockPositionSource.activate).not.toHaveBeenCalled();
+      expect(context.engine.playState).toBe('stopped');
+      expect(handler).not.toHaveBeenCalled();
     });
   });
 
@@ -402,7 +422,7 @@ describe('EligiusEngine', () => {
       // Mock now automatically transitions state to 'inactive' on deactivate()
       await context.engine.start();
 
-      context.engine.stop();
+      void context.engine.stop();
 
       expect(context.mockPositionSource.deactivate).toHaveBeenCalled();
       expect(context.engine.playState).toBe('stopped');
@@ -413,7 +433,7 @@ describe('EligiusEngine', () => {
       await context.engine.init();
       context.engine.on('stop', handler);
 
-      context.engine.stop();
+      void context.engine.stop();
 
       expect(handler).toHaveBeenCalled();
     });
@@ -2595,10 +2615,13 @@ describe('EligiusEngine', () => {
         await engine.init();
         const controller = createController('LabelController');
         attachControllerToElement($('.content'), controller);
-        removeControllerFromElement.call({eventbus: context.eventbus} as any, {
-          selectedElement: $('.content'),
-          controllerName: 'LabelController',
-        });
+        void removeControllerFromElement.call(
+          {eventbus: context.eventbus} as any,
+          {
+            selectedElement: $('.content'),
+            controllerName: 'LabelController',
+          }
+        );
 
         await engine.destroy();
 

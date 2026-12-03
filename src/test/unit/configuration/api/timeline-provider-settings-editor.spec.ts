@@ -15,7 +15,7 @@ type TimelineProvidersSettingsEditorSuiteContext = {
   providersEditor: TimelineProvidersSettingsEditor;
 } & TestContext;
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 
 describe<TimelineProvidersSettingsEditorSuiteContext>('TimelineProvidersSettingsEditor', () => {
   beforeEach(context => {

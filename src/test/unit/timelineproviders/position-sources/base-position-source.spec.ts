@@ -1,5 +1,5 @@
 import {BasePositionSource} from '@timelineproviders/position-sources/base-position-source.ts';
-import type {TBoundary, TSourceState} from '@timelineproviders/types.ts';
+import type {TBoundary} from '@timelineproviders/types.ts';
 import {beforeEach, describe, expect, type TestContext, test, vi} from 'vitest';
 
 /**

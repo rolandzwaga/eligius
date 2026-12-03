@@ -49,7 +49,7 @@ export class NavigationController extends BaseController<INavigationControllerOp
   navLookup: Record<string, any> = {};
   navVidIdLookup: Record<string, any> = {};
   ctrlLookup: Record<string, LabelController> = {};
-  activeNavigationPoint: any | null = null;
+  activeNavigationPoint: any = null;
   labelControllers: LabelController[] = [];
   eventbus: IEventbus | null = null;
   services: IEngineServices | null = null;

@@ -7,17 +7,24 @@ export type MathFunctionKeys = {
   [K in keyof Math]: Math[K] extends (...args: any) => any ? K : never;
 }[keyof Math];
 
-export type MathNonFunctionKeys = {
-  [K in keyof Math]: Math[K] extends (...args: any) => any ? never : K;
-}[keyof Math];
+/** The names of the Math constants (`'PI'`, `'E'`, ...) */
+export type MathNonFunctionKeys = Extract<
+  {
+    [K in keyof Math]: Math[K] extends (...args: any) => any ? never : K;
+  }[keyof Math],
+  string
+>;
 
 export interface IMathOperationData {
   /**
+   * Numbers, property chains, or names of Math constants
+   * ({@link MathNonFunctionKeys}).
+   *
    * @type=ParameterType:array
    * @required
    * @erased
    */
-  args: (number | string | MathNonFunctionKeys)[];
+  args: (number | string)[];
   /**
    * @type=ParameterType:mathfunction
    * @required

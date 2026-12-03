@@ -21,7 +21,9 @@ describe('eligius and eligius/runtime', () => {
     const names = Object.keys(runtime);
     expect(names.length).toBeGreaterThan(100);
     for (const name of names) {
+      // oxlint-disable-next-line import/namespace -- compares every export by name
       expect(runtime[name as keyof typeof runtime], name).toBe(
+        // oxlint-disable-next-line import/namespace
         main[name as keyof typeof main]
       );
     }

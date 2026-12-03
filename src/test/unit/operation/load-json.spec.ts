@@ -119,7 +119,7 @@ describe<LoadJsonContext>('loadJSON', () => {
     // expect
     expect(error?.message).toMatch(/^loadJson: \/broken\.json /);
     // fetch's Response lives in another realm, so compare by name
-    expect((error?.cause as Error).name).toBe('SyntaxError');
+    expect((error!.cause as Error).name).toBe('SyntaxError');
   });
 
   test('given loadJson with cache true and a mutated json result, when loadJson is called again for the same url, then the second result is not affected by the mutation', async () => {

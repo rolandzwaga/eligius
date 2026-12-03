@@ -84,7 +84,7 @@ function generateConfigurationSchema() {
   };
 
   console.log(`  Source: ${config.path}`);
-  console.log(`  Type: ${config.type}`);
+  console.log(`  Type: ${String(config.type)}`);
 
   let generator: SchemaGenerator;
   try {

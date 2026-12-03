@@ -20,7 +20,7 @@ describe('math', () => {
 
     funcNames.forEach(functionName => {
       const argCount = (Math[functionName] as any).length;
-      const args = new Array(argCount).fill(0).map(x => Math.random());
+      const args = new Array(argCount).fill(0).map(() => Math.random());
       const operationData: IMathOperationData = {
         args,
         functionName,

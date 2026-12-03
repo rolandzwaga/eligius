@@ -20,7 +20,7 @@ type TimelineActionSuiteContext = {
   eventbus: IEventbus;
 } & TestContext;
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 
 describe<TimelineActionSuiteContext>('TimelineAction', () => {
   beforeEach(context => {
@@ -200,7 +200,7 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
     await action.start();
 
     // test
-    const result = await action.end({initialData: true});
+    await action.end({initialData: true});
 
     // expect
     expect(endOp.instance).toHaveBeenCalled();
@@ -398,8 +398,8 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
       );
 
       // test
-      action.start();
-      action.end();
+      void action.start();
+      void action.end();
 
       // expect
       expect(log).toEqual(['start', 'end']);

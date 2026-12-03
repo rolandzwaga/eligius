@@ -24,7 +24,7 @@ export interface IFindInArrayOperationData {
   /**
    * @output
    */
-  foundItem?: any | undefined;
+  foundItem?: any;
   /**
    * @output
    */
@@ -87,7 +87,7 @@ export const findInArray: TOperation<
     );
   }
 
-  let foundItem: any | undefined;
+  let foundItem: any;
   let foundIndex = -1;
 
   if (findPredicate) {

@@ -20,7 +20,7 @@ type EndableActionSuiteContext = {
   eventbus: IEventbus;
 } & TestContext;
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 
 describe<EndableActionSuiteContext>('EndableAction', () => {
   beforeEach(context => {

@@ -483,7 +483,7 @@ describe('EligiusEngine transport commands', () => {
       source.report(1);
       engine.pause();
 
-      engine.seek(5);
+      void engine.seek(5);
       await flush();
       const result = await Promise.race([
         engine.start(),

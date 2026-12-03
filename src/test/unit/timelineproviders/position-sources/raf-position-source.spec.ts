@@ -305,9 +305,7 @@ describe('RafPositionSource', () => {
 
   describe('boundary events and looping (T009)', () => {
     test<RafPositionSourceTestContext>('should emit end boundary when reaching duration', async ({
-      source,
       boundaryCallback,
-      capturedCallback,
     }) => {
       const shortSource = new RafPositionSource({duration: 3});
       shortSource.onBoundaryReached(boundaryCallback);
@@ -787,7 +785,6 @@ describe('RafPositionSource', () => {
 
     test<RafPositionSourceTestContext>('should emit activated after startTicking is called', async ({
       source,
-      activatedCallback,
       mockAnimationInterval,
     }) => {
       let activatedEmitted = false;

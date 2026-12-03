@@ -538,7 +538,7 @@ export class OperationEditor<
   ) {
     // Copy on write, the current object may still be referenced elsewhere
     return this.setOperationData({
-      ...(this.operationConfig.operationData ?? {}),
+      ...this.operationConfig.operationData,
       [key]: value,
     } as ExtractOperationDataType<O>);
   }

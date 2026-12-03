@@ -29,7 +29,7 @@ describe('setFormValue', () => {
     };
 
     // Act
-    const result = applyOperation(setFormValue, operationData, {
+    applyOperation(setFormValue, operationData, {
       currentIndex: 0,
       services: createMockServices(),
       eventbus: mockEventbus,
@@ -55,7 +55,7 @@ describe('setFormValue', () => {
     };
 
     // Act
-    const result = applyOperation(setFormValue, operationData, {
+    applyOperation(setFormValue, operationData, {
       currentIndex: 0,
       services: createMockServices(),
       eventbus: mockEventbus,
@@ -76,7 +76,7 @@ describe('setFormValue', () => {
     };
 
     // Act
-    const result = applyOperation(setFormValue, operationData, {
+    applyOperation(setFormValue, operationData, {
       currentIndex: 0,
       services: createMockServices(),
       eventbus: mockEventbus,
@@ -114,7 +114,7 @@ describe('setFormValue', () => {
     };
 
     // Act
-    const result = applyOperation(setFormValue, operationData, {
+    applyOperation(setFormValue, operationData, {
       currentIndex: 0,
       services: createMockServices(),
       eventbus: mockEventbus,
@@ -135,7 +135,7 @@ describe('setFormValue', () => {
     };
 
     // Act
-    const result = applyOperation(setFormValue, operationData, {
+    applyOperation(setFormValue, operationData, {
       currentIndex: 0,
       services: createMockServices(),
       eventbus: mockEventbus,

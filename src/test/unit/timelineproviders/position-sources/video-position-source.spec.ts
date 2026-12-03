@@ -136,7 +136,7 @@ describe('VideoPositionSource element creation', () => {
   test("given a container, when init() is called, then one video element whose id starts with 'video-' and whose class is 'eligius-video' is appended to the container and belongs to the container's document", () => {
     const source = new VideoPositionSource(config());
 
-    source.init();
+    void source.init();
 
     const video = getVideoElement(container());
     expect(video.parentElement).toBe(container());
@@ -148,7 +148,7 @@ describe('VideoPositionSource element creation', () => {
   test("given init() was called, when the video element is inspected, then preload is 'auto', playsInline is true and controls, autoplay, loop and muted are false", () => {
     const source = new VideoPositionSource(config());
 
-    source.init();
+    void source.init();
 
     const video = getVideoElement();
     expect(video.preload).toBe('auto');
@@ -162,7 +162,7 @@ describe('VideoPositionSource element creation', () => {
   test('given two sources, when init() is called, then the video has one source child per entry in order with their src and type attributes', () => {
     const source = new VideoPositionSource(config({sources: TWO}));
 
-    source.init();
+    void source.init();
 
     const sources = getSourceElements(getVideoElement());
     expect(
@@ -194,7 +194,7 @@ describe('VideoPositionSource element creation', () => {
       config({sources: [{src: 'video.mp4'} as VideoSource]})
     );
 
-    source.init();
+    void source.init();
 
     const [element] = getSourceElements(getVideoElement());
     expect(element.getAttribute('src')).toBe('video.mp4');
@@ -208,7 +208,7 @@ describe('VideoPositionSource element creation', () => {
     );
     const source = new VideoPositionSource(config({sources: TWO}));
 
-    source.init();
+    void source.init();
 
     const sources = getSourceElements(getVideoElement());
     expect(sources.map(element => element.getAttribute('src'))).toEqual([
@@ -219,7 +219,7 @@ describe('VideoPositionSource element creation', () => {
   test('given a poster, when init() is called, then the video has that poster attribute', () => {
     const source = new VideoPositionSource(config({poster: 'poster.jpg'}));
 
-    source.init();
+    void source.init();
 
     expect(getVideoElement().getAttribute('poster')).toBe('poster.jpg');
   });
@@ -227,7 +227,7 @@ describe('VideoPositionSource element creation', () => {
   test('given no poster, when init() is called, then the video has no poster attribute', () => {
     const source = new VideoPositionSource(config());
 
-    source.init();
+    void source.init();
 
     expect(getVideoElement().hasAttribute('poster')).toBe(false);
   });
@@ -239,7 +239,7 @@ describe('VideoPositionSource element creation', () => {
     });
     const source = new VideoPositionSource(config());
 
-    source.init();
+    void source.init();
 
     expect(seen).toEqual([[true, 1]]);
   });
@@ -249,7 +249,7 @@ describe('VideoPositionSource element creation', () => {
       '<div class="player" id="first"></div><div class="player" id="second"></div>';
     const source = new VideoPositionSource(config({selector: '.player'}));
 
-    source.init();
+    void source.init();
 
     expect(
       document.getElementById('first')?.querySelectorAll('video')
@@ -263,7 +263,7 @@ describe('VideoPositionSource element creation', () => {
     const source = new VideoPositionSource(config());
     source.loop = true;
 
-    source.init();
+    void source.init();
 
     expect(getVideoElement().loop).toBe(false);
   });

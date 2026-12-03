@@ -25,7 +25,7 @@ type LocaleLoaderTestContext = {
   mockFetch: MockFetch;
 } & TestContext;
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 
 // =============================================================================
 // US4 Tests (T055-T061): External Locale File Loading
@@ -539,6 +539,8 @@ describe<LocaleLoaderTestContext>('LocaleLoader', () => {
       const loading = loader.load('en-US' as TLanguageCode, {
         $ref: './en-US.json',
       });
+      // Awaited after the timers advance, so the timeout can fire
+      // oxlint-disable-next-line vitest/valid-expect
       const assertion = expect(loading).rejects.toThrow(
         "[LocaleLoader] Timed out loading locale file './en-US.json' after 5000 ms"
       );

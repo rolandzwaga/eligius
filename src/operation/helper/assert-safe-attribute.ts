@@ -41,6 +41,9 @@ export function assertSafeAttribute(
     URL_ATTRIBUTE_NAMES.has(attributeName) &&
     value !== undefined &&
     value !== null &&
+    // Stringified the way the DOM writes it, so a toString() returning a
+    // script URL is caught too
+    // oxlint-disable-next-line typescript/no-base-to-string
     SCRIPT_URL_PATTERN.test(withoutIgnoredUrlCharacters(String(value)))
   ) {
     throw new Error(

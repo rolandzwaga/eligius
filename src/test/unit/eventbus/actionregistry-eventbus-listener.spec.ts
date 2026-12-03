@@ -12,7 +12,7 @@ describe('ActionRegistryEventbusListener', () => {
     listener.registerAction(action as unknown as IAction, 'timeline-play');
 
     // test
-    listener.handleEvent('timeline-play', undefined, [1, 'two']);
+    void listener.handleEvent('timeline-play', undefined, [1, 'two']);
 
     // expect
     expect(action.start).toHaveBeenCalledTimes(1);
@@ -34,7 +34,7 @@ describe('ActionRegistryEventbusListener', () => {
     listener.registerAction(action2 as unknown as IAction, 'timeline-play');
 
     // test
-    listener.handleEvent('timeline-play', undefined, ['arg']);
+    void listener.handleEvent('timeline-play', undefined, ['arg']);
 
     // expect
     expect(action2.startOperationData).not.toBe(action1.startOperationData);
@@ -52,8 +52,8 @@ describe('ActionRegistryEventbusListener', () => {
     );
 
     // test
-    listener.handleEvent('timeline-play', undefined, []);
-    listener.handleEvent('timeline-play', 'topic', []);
+    void listener.handleEvent('timeline-play', undefined, []);
+    void listener.handleEvent('timeline-play', 'topic', []);
 
     // expect
     expect(action.start).toHaveBeenCalledTimes(1);

@@ -25,10 +25,7 @@ const MISSING: unique symbol = Symbol('missing');
  * Walks `path` from `root` over own properties only, so inherited members
  * such as `constructor` or `toString` never count as present.
  */
-function resolveOwnPath(
-  root: unknown,
-  path: readonly string[]
-): unknown | typeof MISSING {
+function resolveOwnPath(root: unknown, path: readonly string[]): unknown {
   let current = root;
   for (const segment of path) {
     if (

@@ -342,7 +342,7 @@ describe('customFunction this inside nested blocks', () => {
 
     // expect
     expect((blockScope as any).marker).toBe('set');
-    expect((blockScope?.parent as any).marker).toBeUndefined();
+    expect((blockScope!.parent as any).marker).toBeUndefined();
   });
 
   test('given a customFunction inside a when block, when it reads this.services, then it gets the action services through the block scope', async () => {

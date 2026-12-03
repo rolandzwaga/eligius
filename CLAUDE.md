@@ -1,6 +1,6 @@
 # Eligius Development Guidelines
 
-Last re-aligned with the codebase: 2026-11-01
+Last re-aligned with the codebase: 2026-12-03
 
 Eligius is a configuration-driven timeline engine for the browser. A JSON configuration describes timelines, actions, and operations; the engine executes those actions at the right timeline positions against the DOM.
 
@@ -11,7 +11,8 @@ All versions live in [package.json](package.json). Do not hardcode version numbe
 **Language and tooling** (devDependencies):
 - TypeScript, strict mode, `module: NodeNext`, `.ts` import specifiers throughout
 - Vitest (tests, jsdom environment, istanbul coverage)
-- Biome (lint and format)
+- Biome (format, import sorting, general lint)
+- Oxlint with oxlint-tsgolint (type-aware lint, see "Oxlint" below)
 - tsdown (ESM build)
 - TypeDoc (API docs)
 - tsx (runs the code generators in `src/tools/`)
@@ -117,7 +118,8 @@ npm run test:published           # build, then specs that import the built packa
 
 # Code quality
 npm run typecheck           # tsc --noEmit
-npm run lint                # biome lint --write
+npm run lint                # biome lint --write, then npm run oxlint (CI runs this)
+npm run oxlint              # oxlint only, type-aware, config in .oxlintrc.json
 npm run format              # biome format --write
 npm run fix                 # biome check --write (lint + format + import sort)
 
@@ -151,7 +153,17 @@ npm run generate-readmes
 - No bracket spacing: `{a, b}` not `{ a, b }`
 - Arrow parentheses as needed: `x => x` not `(x) => x`
 - Trailing commas ES5 style
-- Run `npm run fix` before committing. Spec files are excluded from linting.
+- Run `npm run fix` and `npm run lint` before committing. Biome does not lint spec files; Oxlint does.
+
+### Oxlint (.oxlintrc.json)
+
+Oxlint adds what Biome cannot do: type-aware rules (tsgolint backend, TypeScript 7 semantics; `npm run typecheck` stays on `tsc`). It runs the `correctness` category plus `no-misused-promises`, `only-throw-error`, `prefer-promise-reject-errors` and `switch-exhaustiveness-check`, with warnings denied and unused disable comments reported as errors.
+
+- A promise started on purpose without waiting (engine tick path, tests that check state mid-flight) gets `void`: `void this._runActionMethod(action, 'start');`. Otherwise `await` it.
+- Suppress with `// oxlint-disable-next-line <rule> -- <reason>`; `eslint-disable` comments are ignored.
+- Off on purpose: `unbound-method` (`BaseController.addListener` binds handlers), `unicorn/no-useless-spread` (`[...set]` snapshots callbacks before calling them), `unicorn/no-thenable` (Biome's `noThenProperty` covers it).
+- Spec, bench and `src/test/**` files skip rules that tests break on purpose (eval, `this` aliasing, string throws, async mocks where void is expected) and `await-thenable`: `applyOperation` is typed with the operation's data type, so awaiting an asynchronous operation's result looks like awaiting a non-promise.
+- `src/test/differential/reference-interpreter/` is a pinned copy and is not linted.
 
 ### Naming
 - Files: kebab-case (`timeline-action.ts`, `label-controller.ts`)

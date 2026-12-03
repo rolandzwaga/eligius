@@ -9,7 +9,7 @@ type TimelineActionEditorSuiteContext = {
   actionConfig: ITimelineActionConfiguration;
 } & TestContext;
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 describe<TimelineActionEditorSuiteContext>('TimelineActionEditor', () => {
   beforeEach(context => {
     withContext<TimelineActionEditorSuiteContext>(context);

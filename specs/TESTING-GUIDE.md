@@ -641,7 +641,7 @@ type MyTestContext = {
 } & TestContext;
 
 // Type assertion helper
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 
 // Use in describe block
 describe<MyTestContext>('MyController', () => {

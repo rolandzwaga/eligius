@@ -19,9 +19,11 @@ describe('resolvePropertyValues', () => {
     };
 
     // test
-    const resolved = resolvePropertyValues<
-      typeof operationData & typeof properties
-    >(operationData, operationScope, properties);
+    const resolved = resolvePropertyValues<any>(
+      operationData,
+      operationScope,
+      properties
+    );
 
     // expect
     expect(resolved.testValue1).toBe('test1');

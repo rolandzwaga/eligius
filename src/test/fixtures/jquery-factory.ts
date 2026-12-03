@@ -90,7 +90,7 @@ export class MockJQueryElement {
     return this;
   }
 
-  data(key: string, value?: any): this | any {
+  data(key: string, value?: any): any {
     if (value !== undefined) {
       this._data[key] = value;
       return this;

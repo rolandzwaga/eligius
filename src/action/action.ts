@@ -146,7 +146,7 @@ export class Action implements IAction {
   executeOperation(
     operations: IResolvedOperation[],
     operationIndex: number,
-    resolve: (value?: any | PromiseLike<any>) => void,
+    resolve: (value?: any) => void,
     reject: (reason?: any) => void,
     previousOperationData: TOperationData | undefined = {},
     scopeStack: IOperationScope[] = this._scopeStack

@@ -22,7 +22,7 @@ import {beforeEach, describe, expect, type TestContext, test, vi} from 'vitest';
 
 type ForEachLoopContext = {action: Action} & TestContext;
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 describe<ForEachLoopContext>('Start and end a for each loop', () => {
   beforeEach(context => {
     withContext<ForEachLoopContext>(context);

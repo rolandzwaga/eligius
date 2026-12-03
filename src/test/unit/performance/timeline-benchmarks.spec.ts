@@ -2,7 +2,6 @@ import type {
   IResolvedEngineConfiguration,
   IResolvedTimelineConfiguration,
 } from '@configuration/types.ts';
-import {LottieController} from '@controllers/lottie-controller.ts';
 import {Eventbus} from '@eventbus/index.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import $ from 'jquery';
@@ -212,7 +211,7 @@ describe<BenchmarkContext>('Timeline Performance Benchmarks', () => {
     for (let i = 0; i < 100; i++) {
       // Access timeline lookup through internal method (simulates timeline switching)
       const uri = `timeline-${i % 20}`;
-      engine.switchTimeline(uri);
+      void engine.switchTimeline(uri);
     }
     const endTime = performance.now();
 
@@ -410,7 +409,7 @@ describe<BenchmarkContext>('Timeline Performance Benchmarks', () => {
     // Simulate timeline switching (tests cache)
     for (let i = 0; i < 10; i++) {
       const uri = `timeline-${i % 5}`;
-      engine.switchTimeline(uri);
+      void engine.switchTimeline(uri);
     }
 
     const endTime = performance.now();

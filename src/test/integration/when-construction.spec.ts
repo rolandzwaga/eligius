@@ -8,7 +8,7 @@ import {beforeEach, describe, expect, type TestContext, test} from 'vitest';
 
 type WhenConstructionContext = {action: Action} & TestContext;
 
-function withContext<T>(ctx: unknown): asserts ctx is T {}
+function withContext<T>(_ctx: unknown): asserts _ctx is T {}
 describe<WhenConstructionContext>('whenConstruction', () => {
   beforeEach(context => {
     withContext<WhenConstructionContext>(context);
