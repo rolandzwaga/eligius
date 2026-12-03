@@ -3,6 +3,7 @@ import {ConfigurationFactory} from '@configuration/api/index.ts';
 import {LabelController} from '@controllers/label-controller.ts';
 import {deepCopy} from '@operation/helper/deep-copy.ts';
 import {mapArray} from '@operation/map-array.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {createMockEventbus} from '@test/fixtures/eventbus-factory.ts';
 import $ from 'jquery';
 import {describe, expect, test} from 'vitest';
@@ -97,7 +98,8 @@ describe('deepCopy', () => {
           instance: mapArray,
         },
       ],
-      createMockEventbus()
+      createMockEventbus(),
+      createMockServices()
     );
     const result = await action.start();
 

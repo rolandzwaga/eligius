@@ -17,6 +17,7 @@ import {
   type TOperationData,
   when,
 } from '@operation/index.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {beforeEach, describe, expect, type TestContext, test, vi} from 'vitest';
 
 type ForEachLoopContext = {action: Action} & TestContext;
@@ -28,7 +29,7 @@ describe<ForEachLoopContext>('Start and end a for each loop', () => {
     vi.stubGlobal('cancelAnimationFrame', () => {});
 
     const eventBus = new Eventbus();
-    context.action = new Action('test', [], eventBus);
+    context.action = new Action('test', [], eventBus, createMockServices());
   });
   test<ForEachLoopContext>('should loop the given operation 10 times', async context => {
     const {action} = context;

@@ -1,5 +1,6 @@
 import type {IEventbus} from '@eventbus/types.ts';
 import {type ISetFocusOperationData, setFocus} from '@operation/set-focus.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import $ from 'jquery';
 import {beforeEach, describe, expect, test} from 'vitest';
@@ -26,6 +27,7 @@ describe('setFocus', () => {
 
     applyOperation(setFocus, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -41,6 +43,7 @@ describe('setFocus', () => {
     expect(() => {
       applyOperation(setFocus, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });

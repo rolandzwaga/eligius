@@ -3,6 +3,7 @@ import {
   type IReplaceStringOperationData,
   replaceString,
 } from '@operation/replace-string.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {beforeEach, describe, expect, test} from 'vitest';
 
@@ -22,6 +23,7 @@ describe('replaceString', () => {
     };
     const result = applyOperation(replaceString, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -37,6 +39,7 @@ describe('replaceString', () => {
     };
     const result = applyOperation(replaceString, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -53,6 +56,7 @@ describe('replaceString', () => {
     expect(() => {
       applyOperation(replaceString, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -67,7 +71,12 @@ describe('replaceString', () => {
     return applyOperation(
       replaceString,
       {textContent, pattern, replacement, result: ''},
-      {currentIndex: 0, eventbus: mockEventbus, operations: []}
+      {
+        currentIndex: 0,
+        eventbus: mockEventbus,
+        services: createMockServices(),
+        operations: [],
+      }
     );
   }
 

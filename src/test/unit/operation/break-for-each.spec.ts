@@ -7,6 +7,7 @@ import {forEach} from '@operation/for-each.ts';
 import {otherwise} from '@operation/otherwise.ts';
 import type {IOperationScope, TOperation} from '@operation/types.ts';
 import {when} from '@operation/when.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {createMockEventbus} from '@test/fixtures/eventbus-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {describe, expect, test} from 'vitest';
@@ -48,7 +49,12 @@ function op(
 }
 
 async function runAction(operations: IResolvedOperation[]) {
-  const action = new Action('test', operations, createMockEventbus());
+  const action = new Action(
+    'test',
+    operations,
+    createMockEventbus(),
+    createMockServices()
+  );
   // start() runs on its own scope stack; capture the one it creates.
   const stacks: IOperationScope[][] = [];
   const create = (action as any)._createScopeStack.bind(action);

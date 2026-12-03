@@ -3,6 +3,7 @@ import {
   getTextContent,
   type IGetTextContentOperationData,
 } from '@operation/get-text-content.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import $ from 'jquery';
 import {beforeEach, describe, expect, test} from 'vitest';
@@ -30,6 +31,7 @@ describe('getTextContent', () => {
     // Act
     const result = applyOperation(getTextContent, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -49,6 +51,7 @@ describe('getTextContent', () => {
     // Act
     const result = applyOperation(getTextContent, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -69,6 +72,7 @@ describe('getTextContent', () => {
     // Act
     const result = applyOperation(getTextContent, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -86,6 +90,7 @@ describe('getTextContent', () => {
     expect(() => {
       applyOperation(getTextContent, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });

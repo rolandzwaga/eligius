@@ -6,6 +6,7 @@ import {
   type MathNonFunctionKeys,
   math,
 } from '@operation/math.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {describe, expect, test} from 'vitest';
 
@@ -93,7 +94,8 @@ describe('math input resolution', () => {
         },
       ],
       [],
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     // test

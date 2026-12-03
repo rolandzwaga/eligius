@@ -3,6 +3,7 @@ import {
   type ISplitStringOperationData,
   splitString,
 } from '@operation/split-string.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {beforeEach, describe, expect, test} from 'vitest';
 
@@ -21,6 +22,7 @@ describe('splitString', () => {
     };
     const result = applyOperation(splitString, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -36,6 +38,7 @@ describe('splitString', () => {
     };
     const result = applyOperation(splitString, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -51,6 +54,7 @@ describe('splitString', () => {
     expect(() => {
       applyOperation(splitString, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });

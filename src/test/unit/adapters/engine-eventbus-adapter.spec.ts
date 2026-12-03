@@ -176,10 +176,6 @@ describe<AdapterSuiteContext>('EngineEventbusAdapter', () => {
         expect.any(Function)
       );
       expect(eventbus.onRequest).toHaveBeenCalledWith(
-        'request-engine-root',
-        expect.any(Function)
-      );
-      expect(eventbus.onRequest).toHaveBeenCalledWith(
         'timeline-request-current-timeline',
         expect.any(Function)
       );
@@ -307,19 +303,6 @@ describe<AdapterSuiteContext>('EngineEventbusAdapter', () => {
       );
 
       expect(result).toBe(mockContainer);
-    });
-
-    test<AdapterSuiteContext>('request-engine-root should return engine.engineRoot', context => {
-      const {adapter, eventbus, engine} = context;
-      const mockRoot = {selector: '#root'} as unknown as JQuery<HTMLElement>;
-      (engine as any).engineRoot = mockRoot;
-      adapter.connect();
-
-      const result = eventbus.request<JQuery<HTMLElement>>(
-        'request-engine-root'
-      );
-
-      expect(result).toBe(mockRoot);
     });
 
     test<AdapterSuiteContext>('timeline-request-current-timeline should return engine.currentTimelineUri', context => {

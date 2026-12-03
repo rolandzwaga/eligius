@@ -3,6 +3,7 @@ import {
   findInArray,
   type IFindInArrayOperationData,
 } from '@operation/find-in-array.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {beforeEach, describe, expect, test} from 'vitest';
 
@@ -32,6 +33,7 @@ describe('findInArray', () => {
     // Act
     const result = applyOperation(findInArray, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -53,6 +55,7 @@ describe('findInArray', () => {
     // Act
     const result = applyOperation(findInArray, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -75,6 +78,7 @@ describe('findInArray', () => {
     // Act
     const result = applyOperation(findInArray, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -101,6 +105,7 @@ describe('findInArray', () => {
     // Act
     const result = applyOperation(findInArray, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -124,6 +129,7 @@ describe('findInArray', () => {
     expect(() => {
       applyOperation(findInArray, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -142,6 +148,7 @@ describe('findInArray', () => {
     expect(() => {
       applyOperation(findInArray, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -162,6 +169,7 @@ describe('findInArray', () => {
     // Act
     applyOperation(findInArray, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });

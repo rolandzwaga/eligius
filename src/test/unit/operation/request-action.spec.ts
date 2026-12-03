@@ -1,18 +1,16 @@
+import type {IAction} from '@action/types.ts';
 import {requestAction} from '@operation/request-action.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {describe, expect, test} from 'vitest';
+import type {IEngineServices} from '@/engine-services.ts';
 
-class MockEventbus {
-  mockAction: any = {};
-  requestedTopic: string = '';
-  requestedArg: string = '';
-
-  request(topic: string, arg: string) {
-    this.requestedTopic = topic;
-    this.requestedArg = arg;
-    return this.mockAction;
-  }
-}
+const scopeFor = (services: IEngineServices) => ({
+  currentIndex: -1,
+  services,
+  eventbus: {} as any,
+  operations: [],
+});
 
 describe('requestAction', () => {
   test('should request the specified action', () => {
@@ -20,19 +18,19 @@ describe('requestAction', () => {
     const operationData = {
       systemName: 'testActionName',
     } as any;
-    const eventbus = new MockEventbus();
+    const action = {name: 'testActionName'} as IAction;
+    const services = createMockServices({actions: {testActionName: action}});
 
     // test
-    const newData: any = applyOperation(requestAction, operationData, {
-      currentIndex: -1,
-      eventbus: eventbus as any,
-      operations: [],
-    });
+    const newData: any = applyOperation(
+      requestAction,
+      operationData,
+      scopeFor(services)
+    );
 
     // expect
-    expect(eventbus.requestedTopic).toBe('request-action');
-    expect(eventbus.requestedArg).toBe('testActionName');
-    expect(newData.actionInstance).toBe(eventbus.mockAction);
+    expect(services.getAction).toHaveBeenCalledWith('testActionName');
+    expect(newData.actionInstance).toBe(action);
   });
 
   test('should remove the systemName from the operation data', () => {
@@ -40,14 +38,16 @@ describe('requestAction', () => {
     const operationData = {
       systemName: 'testActionName',
     } as any;
-    const eventbus = new MockEventbus();
+    const services = createMockServices({
+      actions: {testActionName: {} as IAction},
+    });
 
     // test
-    const newData: any = applyOperation(requestAction, operationData, {
-      currentIndex: -1,
-      eventbus: eventbus as any,
-      operations: [],
-    });
+    const newData: any = applyOperation(
+      requestAction,
+      operationData,
+      scopeFor(services)
+    );
 
     // expect
     expect('systemName' in newData).toBe(false);
@@ -55,25 +55,26 @@ describe('requestAction', () => {
 });
 
 describe('requestAction with an unknown name', () => {
-  const scopeWith = (request: (...args: any[]) => any) => ({
-    currentIndex: -1,
-    eventbus: {request} as any,
-    operations: [],
-  });
+  test('given getAction answers null, when requestAction runs, then it throws naming the operation and the systemName', () => {
+    const services = createMockServices();
+    services.getAction.mockImplementation(() => null as any);
 
-  test('given the request-action responder answers null, when requestAction runs, then it throws naming the operation and the systemName', () => {
     expect(() =>
       applyOperation(
         requestAction,
         {systemName: 'ShowPanle'},
-        scopeWith(() => null)
+        scopeFor(services)
       )
     ).toThrow("requestAction: no action registered for systemName 'ShowPanle'");
   });
 
-  test('given the request-action responder throws a did you mean hint, when requestAction runs, then the hint is kept and the original error is the cause', () => {
+  test('given getAction throws a did you mean hint, when requestAction runs, then the hint is kept and the original error is the cause', () => {
     // given
     const hint = new Error("Did you mean 'ShowPanel'?");
+    const services = createMockServices();
+    services.getAction.mockImplementation(() => {
+      throw hint;
+    });
 
     // test
     let error: any;
@@ -81,9 +82,7 @@ describe('requestAction with an unknown name', () => {
       applyOperation(
         requestAction,
         {systemName: 'ShowPanle'},
-        scopeWith(() => {
-          throw hint;
-        })
+        scopeFor(services)
       );
     } catch (e) {
       error = e;

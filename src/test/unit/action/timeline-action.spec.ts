@@ -1,6 +1,7 @@
 import {TimelineAction} from '@action/timeline-action.ts';
 import type {IResolvedOperation} from '@configuration/types.ts';
 import {Eventbus, type IEventbus} from '@eventbus/index.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {beforeEach, describe, expect, type TestContext, test, vi} from 'vitest';
 
 function createMockOperation(
@@ -40,7 +41,8 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
       startOps,
       endOps,
       duration,
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     // expect
@@ -61,7 +63,8 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
       startOps,
       endOps,
       duration,
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     expect(action.active).toBe(false);
@@ -85,7 +88,8 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
       startOps,
       endOps,
       duration,
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     // test
@@ -108,7 +112,8 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
       startOps,
       endOps,
       duration,
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     // First call - should execute
@@ -135,7 +140,8 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
       startOps,
       endOps,
       duration,
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     await action.start();
@@ -161,7 +167,8 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
       startOps,
       endOps,
       duration,
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     const initData = {customData: 'test'};
@@ -186,7 +193,8 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
       startOps,
       endOps,
       duration,
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     await action.start();
@@ -207,7 +215,8 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
       [createMockOperation('start-1')],
       [endOp],
       {start: 2, end: 5},
-      context.eventbus
+      context.eventbus,
+      createMockServices()
     );
     await action.start();
     await action.end({});
@@ -227,7 +236,8 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
       [createMockOperation('start-1')],
       [endOp],
       {start: 2, end: 5},
-      context.eventbus
+      context.eventbus,
+      createMockServices()
     );
 
     // test
@@ -245,7 +255,8 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
       [startOp],
       [],
       {start: 5, end: 10},
-      context.eventbus
+      context.eventbus,
+      createMockServices()
     );
 
     // test
@@ -265,7 +276,8 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
       [startOp],
       [],
       {start: 5, end: 10},
-      context.eventbus
+      context.eventbus,
+      createMockServices()
     );
     await action.start();
     await action.end({});
@@ -309,7 +321,8 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
           }),
         ],
         {start: 1, end: 1.1},
-        context.eventbus
+        context.eventbus,
+        createMockServices()
       );
 
       // test
@@ -344,7 +357,8 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
           }),
         ],
         {start: 0, end: 10},
-        context.eventbus
+        context.eventbus,
+        createMockServices()
       );
       await action.start();
 
@@ -379,7 +393,8 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
           }),
         ],
         {start: 0, end: 1},
-        context.eventbus
+        context.eventbus,
+        createMockServices()
       );
 
       // test
@@ -403,7 +418,8 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
           }),
         ],
         {start: 0, end: 1},
-        context.eventbus
+        context.eventbus,
+        createMockServices()
       );
 
       // test
@@ -425,7 +441,8 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
         [op('wait', startOp)],
         [],
         {start: 0, end: 1},
-        context.eventbus
+        context.eventbus,
+        createMockServices()
       );
 
       // test

@@ -3,6 +3,7 @@ import {
   announceToScreenReader,
   type IAnnounceToScreenReaderOperationData,
 } from '@operation/announce-to-screen-reader.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 
@@ -23,7 +24,12 @@ describe('announceToScreenReader', () => {
     return applyOperation(
       announceToScreenReader,
       {message, priority},
-      {currentIndex: 0, eventbus: mockEventbus, operations: []}
+      {
+        currentIndex: 0,
+        eventbus: mockEventbus,
+        services: createMockServices(),
+        operations: [],
+      }
     );
   }
 
@@ -108,6 +114,7 @@ describe('announceToScreenReader', () => {
     expect(() => {
       applyOperation(announceToScreenReader, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -122,6 +129,7 @@ describe('announceToScreenReader', () => {
 
     applyOperation(announceToScreenReader, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });

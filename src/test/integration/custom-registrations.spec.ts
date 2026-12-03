@@ -6,6 +6,7 @@ import type {IOperationScope, TOperation} from '@operation/types.ts';
 import $ from 'jquery';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {EngineFactory} from '@/engine-factory.ts';
+import {EngineServices} from '@/engine-services.ts';
 import type {IEngineFactoryResult} from '@/types.ts';
 
 /**
@@ -184,18 +185,15 @@ describe('Custom registrations through EngineFactory (integration)', () => {
     );
   });
 
-  test('given registered json entries with falsy values, when getImport requests them through the factory, then 0, empty string and false are returned instead of failing', () => {
-    const eventbus = new Eventbus();
-    const factory = new EngineFactory(
+  test('given registered json entries with falsy values, when the engine services import them, then 0, empty string and false are returned instead of failing', () => {
+    const services = new EngineServices(
       new EligiusResourceImporter({json: {zero: 0, empty: '', off: false}}),
-      window,
-      {eventbus}
+      new Eventbus()
     );
 
-    expect(eventbus.request('request-function', 'zero')).toBe(0);
-    expect(eventbus.request('request-function', 'empty')).toBe('');
-    expect(eventbus.request('request-function', 'off')).toBe(false);
-    expect(() => eventbus.request('request-function', 'missing')).toThrow();
-    factory.destroy();
+    expect(services.getImport('zero')).toBe(0);
+    expect(services.getImport('empty')).toBe('');
+    expect(services.getImport('off')).toBe(false);
+    expect(() => services.getImport('missing')).toThrow();
   });
 });

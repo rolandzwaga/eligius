@@ -4,6 +4,7 @@ import type {IEventbus} from '@eventbus/types.ts';
 import type {ILocaleManager} from '@locale/types.ts';
 import {attachControllerToElement} from '@operation/helper/attach-controller-to-element.ts';
 import {removeControllerFromElement} from '@operation/remove-controller-from-element.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {createMockEventbus} from '@test/fixtures/eventbus-factory.ts';
 import type {
   IContainerProvider,
@@ -719,7 +720,6 @@ describe('EligiusEngine', () => {
       const registered = (eventbus.on as Mock).mock.calls.map(call => call[0]);
       expect(registered).toEqual(
         expect.arrayContaining([
-          'request-engine-root',
           'request-current-timeline-position',
           'request-timeline-cleanup',
           'timeline-request-current-timeline',
@@ -949,19 +949,6 @@ describe('EligiusEngine', () => {
       context.eventbus.broadcast('timeline-seek-request', [50.7]);
 
       expect(context.mockPositionSource.seek).toHaveBeenCalledWith(50.7);
-    });
-  });
-
-  describe('eventbus: request-engine-root', () => {
-    test<EligiusEngineSuiteContext>('should call callback with container element', async context => {
-      await context.engine.init();
-      const callback = vi.fn();
-
-      context.eventbus.broadcast('request-engine-root', [callback]);
-
-      expect(callback).toHaveBeenCalled();
-      const result = callback.mock.calls[0][0];
-      expect(result.is('.test-container')).toBe(true);
     });
   });
 
@@ -1824,7 +1811,8 @@ describe('EligiusEngine', () => {
             ]
           : [],
         {start, end},
-        createMockEventbus()
+        createMockEventbus(),
+        createMockServices()
       );
     }
 
@@ -2021,7 +2009,8 @@ describe('EligiusEngine', () => {
               },
             },
           ],
-          createMockEventbus()
+          createMockEventbus(),
+          createMockServices()
         ),
       ];
       const engine = createEngineWith(context, source, []);
@@ -2176,7 +2165,8 @@ describe('EligiusEngine', () => {
           [operation(`${name}-start`, failingPhase === 'start' ? fail : pass)],
           [operation(`${name}-end`, failingPhase === 'end' ? fail : pass)],
           {start, end},
-          createMockEventbus()
+          createMockEventbus(),
+          createMockServices()
         );
         action.id = `${name}-id`;
         return action;
@@ -2215,7 +2205,8 @@ describe('EligiusEngine', () => {
             ),
           ],
           {start, end},
-          createMockEventbus()
+          createMockEventbus(),
+          createMockServices()
         );
         return {action, release: () => release()};
       }
@@ -2626,7 +2617,8 @@ describe('EligiusEngine', () => {
                 return data;
               }),
             ],
-            createMockEventbus()
+            createMockEventbus(),
+            createMockServices()
           ),
         ];
         const engine = createEngineWith(

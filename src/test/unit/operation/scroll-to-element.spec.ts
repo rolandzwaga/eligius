@@ -3,6 +3,7 @@ import {
   type IScrollToElementOperationData,
   scrollToElement,
 } from '@operation/scroll-to-element.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import $ from 'jquery';
 import {beforeEach, describe, expect, test} from 'vitest';
@@ -42,6 +43,7 @@ describe('scrollToElement', () => {
     // Act
     applyOperation(scrollToElement, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -69,6 +71,7 @@ describe('scrollToElement', () => {
     // Act
     applyOperation(scrollToElement, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -88,6 +91,7 @@ describe('scrollToElement', () => {
     expect(() => {
       applyOperation(scrollToElement, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -110,6 +114,7 @@ describe('scrollToElement', () => {
     // Act
     applyOperation(scrollToElement, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });

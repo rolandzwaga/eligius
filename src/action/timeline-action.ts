@@ -3,6 +3,7 @@ import type {ITimelineAction} from '@action/types.ts';
 import type {IResolvedOperation} from '@configuration/types.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import type {TOperationData} from '@operation/types.ts';
+import type {IEngineServices} from '@/engine-services.ts';
 import type {IStrictDuration} from '../types.ts';
 
 type TRun = () => Promise<TOperationData>;
@@ -34,9 +35,10 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
     startOperations: IResolvedOperation[],
     endOperations: IResolvedOperation[],
     public duration: IStrictDuration,
-    eventBus: IEventbus
+    eventBus: IEventbus,
+    services: IEngineServices
   ) {
-    super(name, startOperations, endOperations, eventBus);
+    super(name, startOperations, endOperations, eventBus, services);
   }
 
   /**

@@ -3,6 +3,7 @@ import {
   formatDate,
   type IFormatDateOperationData,
 } from '@operation/format-date.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {beforeEach, describe, expect, test} from 'vitest';
 
@@ -22,6 +23,7 @@ describe('formatDate', () => {
 
     const result = applyOperation(formatDate, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -38,6 +40,7 @@ describe('formatDate', () => {
 
     const result = applyOperation(formatDate, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -55,6 +58,7 @@ describe('formatDate', () => {
     expect(() => {
       applyOperation(formatDate, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -71,6 +75,7 @@ describe('formatDate', () => {
     expect(() => {
       applyOperation(formatDate, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -86,6 +91,7 @@ describe('formatDate', () => {
 
     applyOperation(formatDate, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -102,6 +108,7 @@ describe('formatDate', () => {
 
     const result = applyOperation(formatDate, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -117,7 +124,12 @@ describe('formatDate', () => {
         format: 'HH:mm-HH:mm DD/MM/YYYY ss',
         formattedDate: '',
       },
-      {currentIndex: 0, eventbus: mockEventbus, operations: []}
+      {
+        currentIndex: 0,
+        eventbus: mockEventbus,
+        services: createMockServices(),
+        operations: [],
+      }
     );
 
     expect(result.formattedDate).toBe('14:05-14:05 05/01/2024 09');

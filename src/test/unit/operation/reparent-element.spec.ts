@@ -1,6 +1,6 @@
-import {Eventbus} from '@eventbus/eventbus.ts';
 import {reparentElement} from '@operation/reparent-element.ts';
 import type {IOperationScope} from '@operation/types.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation, createDefaultScope} from '@util/apply-operation.ts';
 import $ from 'jquery';
 import {beforeEach, describe, expect, test, vi} from 'vitest';
@@ -16,9 +16,10 @@ describe('reparentElement', () => {
         <div class="slot"></div><div class="slot"></div><div class="slot"></div>
       </div>
       <div id="outside" class="panel"></div>`;
-    const eventbus = new Eventbus();
-    eventbus.onRequest('request-engine-root', () => $('#root'));
-    scope = {...createDefaultScope(), eventbus};
+    scope = {
+      ...createDefaultScope(),
+      services: createMockServices({engineRoot: $('#root')}),
+    };
   });
 
   test('given a selector matching one element, when reparentElement runs, then the element moves there and newParentSelector is erased', () => {
@@ -150,9 +151,12 @@ describe('reparentElement', () => {
     ).toThrow('reparentElement: newParentSelector is required');
   });
 
-  test('given no engine root, when reparentElement runs, then it throws', () => {
+  test('given an empty engine root, when reparentElement runs, then it throws', () => {
     // given
-    const noRootScope = {...createDefaultScope(), eventbus: new Eventbus()};
+    const noRootScope = {
+      ...createDefaultScope(),
+      services: createMockServices({engineRoot: $('#missing-root')}),
+    };
 
     // test & expect
     expect(() =>

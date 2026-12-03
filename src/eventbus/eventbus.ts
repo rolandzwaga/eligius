@@ -40,8 +40,8 @@ const onceOriginals = new WeakMap<TEventHandler, TEventHandler>();
  *
  * @example Request/Response pattern
  * ```ts
- * eventbus.onRequest('request-instance', (name) => new MyClass(name));
- * const instance = eventbus.request<MyClass>('request-instance', 'test');
+ * eventbus.onRequest('request-translation', (key) => translations[key]);
+ * const label = eventbus.request<string>('request-translation', 'nav.home');
  * ```
  *
  * Broadcasts isolate errors: a handler, listener or interceptor that throws, or

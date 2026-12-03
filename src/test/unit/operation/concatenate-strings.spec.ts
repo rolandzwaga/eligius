@@ -3,6 +3,7 @@ import {
   concatenateStrings,
   type IConcatenateStringsOperationData,
 } from '@operation/concatenate-strings.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {beforeEach, describe, expect, test} from 'vitest';
 
@@ -20,6 +21,7 @@ describe('concatenateStrings', () => {
     };
     const result = applyOperation(concatenateStrings, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -34,6 +36,7 @@ describe('concatenateStrings', () => {
     };
     const result = applyOperation(concatenateStrings, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -48,6 +51,7 @@ describe('concatenateStrings', () => {
     expect(() => {
       applyOperation(concatenateStrings, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -62,6 +66,7 @@ describe('concatenateStrings', () => {
     };
     applyOperation(concatenateStrings, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });

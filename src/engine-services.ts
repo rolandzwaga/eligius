@@ -1,0 +1,192 @@
+import type {IAction} from '@action/types.ts';
+import type {IEventbus} from '@eventbus/types.ts';
+import {findClosestNames, formatDidYouMean} from '@util/find-closest-names.ts';
+import type {IEligiusEngine, ISimpleResourceImporter} from './types.ts';
+
+/**
+ * Engine internals that actions, operations and controllers look up by name.
+ *
+ * Every engine has its own services object. Operations reach it as
+ * `this.services` (see `IOperationScope`), controllers receive it in
+ * `attach(eventbus, services)`. Because it belongs to one engine, a lookup
+ * always answers for that engine, also when several engines share an
+ * eventbus.
+ */
+export interface IEngineServices {
+  /**
+   * Returns the configured action (from `actions` or `eventActions`) with
+   * this name.
+   *
+   * @param systemName - The action name
+   * @returns The action
+   * @throws Error for an unknown name, with a "did you mean" hint
+   */
+  getAction(systemName: string): IAction;
+  /**
+   * Returns what the resource importer provides under this name: a custom
+   * function, registered JSON or template, or any built-in export.
+   *
+   * @param systemName - The registered name
+   * @returns The registered entry; registered JSON may be `0`, `''` or `false`
+   * @throws Error when nothing is registered under the name (the importer's
+   * "did you mean" hint is kept)
+   */
+  getImport(systemName: string): unknown;
+  /**
+   * Creates a new instance of the class the resource importer provides under
+   * this name (a controller, for example), constructed with the engine's
+   * eventbus.
+   *
+   * @param systemName - The registered class name
+   * @returns The new instance
+   * @throws Error when nothing is registered under the name, or when it is not
+   * a class
+   */
+  createInstance<T = unknown>(systemName: string): T;
+  /**
+   * Returns the engine's root element (its container selector). From
+   * `engine.init()` until `engine.destroy()` this is the same jQuery instance.
+   *
+   * @returns The engine root
+   */
+  getEngineRoot(): JQuery<HTMLElement>;
+}
+
+/**
+ * The services of one engine, created by `EngineFactory.createEngine`.
+ *
+ * The configuration resolver hands it to every action it creates, before the
+ * action lookup and the engine exist; the factory supplies both once they do
+ * ({@link setActions}, {@link setEngine}). After {@link dispose} every lookup
+ * throws, so a destroyed engine's actions cannot reach its resources.
+ */
+export class EngineServices implements IEngineServices {
+  private _actions: Record<string, IAction> | undefined;
+  private _engine: Pick<IEligiusEngine, 'engineRoot'> | undefined;
+  private _disposed = false;
+
+  /**
+   * @param importer - Provides the registered functions, classes and data
+   * @param eventbus - The engine's eventbus, passed to created instances
+   */
+  constructor(
+    private readonly importer: ISimpleResourceImporter,
+    private readonly eventbus: IEventbus
+  ) {}
+
+  /**
+   * Supplies the resolved actions that {@link getAction} looks up.
+   *
+   * @param actions - The action lookup, by name
+   */
+  setActions(actions: Record<string, IAction>): void {
+    this._actions = actions;
+  }
+
+  /**
+   * Supplies the engine whose root {@link getEngineRoot} returns.
+   *
+   * @param engine - The engine these services belong to
+   */
+  setEngine(engine: Pick<IEligiusEngine, 'engineRoot'>): void {
+    this._engine = engine;
+  }
+
+  /**
+   * Releases the actions and the engine. Every lookup throws afterwards.
+   */
+  dispose(): void {
+    this._disposed = true;
+    this._actions = undefined;
+    this._engine = undefined;
+  }
+
+  getAction(systemName: string): IAction {
+    const actions = this._require(this._actions, 'the actions are');
+    if (Object.hasOwn(actions, systemName)) {
+      return actions[systemName];
+    }
+    throw new Error(unknownActionMessage(systemName, Object.keys(actions)));
+  }
+
+  getImport(systemName: string): unknown {
+    this._assertLive();
+    return importSystemEntry(this.importer, systemName);
+  }
+
+  createInstance<T = unknown>(systemName: string): T {
+    const ctor = this.getImport(systemName) as new (eventbus: IEventbus) => T;
+    return new ctor(this.eventbus);
+  }
+
+  getEngineRoot(): JQuery<HTMLElement> {
+    return this._require(this._engine, 'the engine is').engineRoot;
+  }
+
+  private _assertLive(): void {
+    if (this._disposed) {
+      throw new Error('EngineServices: the engine was destroyed');
+    }
+  }
+
+  private _require<T>(value: T | undefined, what: string): T {
+    this._assertLive();
+    if (value === undefined) {
+      throw new Error(
+        `EngineServices: ${what} not available yet; EngineFactory supplies it once the engine is created`
+      );
+    }
+    return value;
+  }
+}
+
+/**
+ * Creates services for a context that has no engine, such as linting or a
+ * scope made by `createDefaultScope`. Every lookup throws an error naming
+ * that context.
+ *
+ * @param context - Who created the services, for the error message
+ * @returns Services whose every lookup throws
+ */
+export function createUnavailableServices(context: string): IEngineServices {
+  const unavailable = (): never => {
+    throw new Error(
+      `${context}: engine services are not available here (no engine)`
+    );
+  };
+  return {
+    getAction: unavailable,
+    getImport: unavailable,
+    createInstance: unavailable,
+    getEngineRoot: unavailable,
+  };
+}
+
+/**
+ * Returns the entry the importer provides under `systemName`.
+ *
+ * @param importer - The resource importer
+ * @param systemName - The registered name
+ * @returns The entry; registered JSON and templates may be `0`, `''` or `false`
+ * @throws Error when the importer throws or provides nothing under the name
+ */
+export function importSystemEntry(
+  importer: ISimpleResourceImporter,
+  systemName: string
+): any {
+  const module = importer.import(systemName);
+  const entry = module?.[systemName];
+  if (entry === undefined) {
+    throw new Error(
+      `Failed to import '${systemName}': module does not export '${systemName}'`
+    );
+  }
+  return entry;
+}
+
+function unknownActionMessage(name: string, knownNames: string[]): string {
+  const suggestion = formatDidYouMean(findClosestNames(name, knownNames));
+  return `Unknown action '${name}'. ${
+    suggestion || 'Check the action name in the configuration.'
+  }`;
+}

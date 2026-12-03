@@ -3,6 +3,7 @@ import {
   compareDate,
   type ICompareDateOperationData,
 } from '@operation/compare-date.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {beforeEach, describe, expect, test} from 'vitest';
 
@@ -25,6 +26,7 @@ describe('compareDate', () => {
 
     const result = applyOperation(compareDate, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -47,6 +49,7 @@ describe('compareDate', () => {
 
     const result = applyOperation(compareDate, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -70,6 +73,7 @@ describe('compareDate', () => {
 
     const result = applyOperation(compareDate, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -93,6 +97,7 @@ describe('compareDate', () => {
     expect(() => {
       applyOperation(compareDate, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -111,6 +116,7 @@ describe('compareDate', () => {
 
     applyOperation(compareDate, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -131,6 +137,7 @@ describe('compareDate', () => {
 
     const result = applyOperation(compareDate, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -152,6 +159,7 @@ describe('compareDate', () => {
     expect(() => {
       applyOperation(compareDate, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });

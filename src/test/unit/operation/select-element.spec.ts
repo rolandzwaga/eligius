@@ -3,6 +3,7 @@ import {
   type ISelectElementOperationData,
   selectElement,
 } from '@operation/select-element.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {describe, expect, test, vi} from 'vitest';
 
@@ -12,17 +13,7 @@ function createMockElement(selectedElement: any) {
   };
 }
 
-function createMockEventbusWithRoot(rootElement: any) {
-  return {
-    broadcast: vi.fn(),
-    request: vi.fn((eventName: string) => {
-      if (eventName === 'request-engine-root') {
-        return rootElement;
-      }
-      return undefined;
-    }),
-  };
-}
+const eventbus = {} as IEventbus;
 
 describe('selectElement', () => {
   test('should select the element based on the specified selector', () => {
@@ -31,9 +22,6 @@ describe('selectElement', () => {
       length: 1,
     };
     const mockElement = createMockElement(selectedElement);
-    const eventbus = createMockEventbusWithRoot(
-      mockElement
-    ) as any as IEventbus;
     const operationData = {
       selector: '.testClass',
     } as any as ISelectElementOperationData;
@@ -41,6 +29,7 @@ describe('selectElement', () => {
     // test
     const newData = applyOperation(selectElement, operationData, {
       currentIndex: -1,
+      services: createMockServices({engineRoot: mockElement as any}),
       eventbus,
       operations: [],
     }) as ISelectElementOperationData;
@@ -56,9 +45,6 @@ describe('selectElement', () => {
       length: 1,
     };
     const mockElement = createMockElement(selectedElement);
-    const eventbus = createMockEventbusWithRoot(
-      mockElement
-    ) as any as IEventbus;
     const operationData = {
       selector: '$operationdata.customSelector',
       customSelector: '.testClass',
@@ -67,6 +53,7 @@ describe('selectElement', () => {
     // test
     const newData = applyOperation(selectElement, operationData, {
       currentIndex: -1,
+      services: createMockServices({engineRoot: mockElement as any}),
       eventbus,
       operations: [],
     }) as ISelectElementOperationData;
@@ -146,22 +133,14 @@ describe('selectElement', () => {
 });
 
 describe('selectElement without an engine root', () => {
-  test('given request-engine-root answers undefined (no live engine), when selectElement runs, then it does not throw, selects nothing and removes its own properties', () => {
-    const eventbus = createMockEventbusWithRoot(undefined) as any as IEventbus;
+  test('given services without an engine, when selectElement runs without useSelectedElementAsRoot, then it throws instead of selecting nothing', () => {
     const operationData = {
       selector: '.title',
       useSelectedElementAsRoot: false,
     } as any as ISelectElementOperationData;
 
-    const newData = applyOperation(selectElement, operationData, {
-      currentIndex: -1,
-      eventbus,
-      operations: [],
-    }) as ISelectElementOperationData;
-
-    expect(eventbus.request).toHaveBeenCalledWith('request-engine-root');
-    expect(newData.selectedElement).toBeUndefined();
-    expect(newData).not.toHaveProperty('selector');
-    expect(newData).not.toHaveProperty('useSelectedElementAsRoot');
+    expect(() => applyOperation(selectElement, operationData)).toThrow(
+      'createDefaultScope: engine services are not available here (no engine)'
+    );
   });
 });

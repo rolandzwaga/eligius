@@ -1,5 +1,6 @@
 import type {IOperationScope, TOperationData} from '@operation/index.ts';
 import {type ILogOperationData, log} from '@operation/log.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {
   afterAll,
@@ -41,6 +42,7 @@ describe<LogSuiteContext>('log', () => {
     // given
     const scope: IOperationScope = {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: {} as any,
       operations: [],
     };
@@ -61,6 +63,7 @@ describe<LogSuiteContext>('log', () => {
     // given
     const scope: IOperationScope = {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: {} as any,
       operations: [],
     };
@@ -77,6 +80,7 @@ describe<LogSuiteContext>('log', () => {
     // given
     const scope: IOperationScope = {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: {} as any,
       operations: [],
     };

@@ -1,9 +1,11 @@
 import {KeyboardController} from '@controllers/keyboard-controller.ts';
 import {Eventbus} from '@eventbus/index.ts';
 import {createMockAction} from '@test/fixtures/action-factory.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import hotkeys from 'hotkeys-js';
 import $ from 'jquery';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import type {IEngineServices} from '@/engine-services.ts';
 
 /**
  * KeyboardController with the real hotkeys-js: key presses are real keydown
@@ -44,10 +46,28 @@ describe('KeyboardController', () => {
   let eventbus: Eventbus;
   let controllers: KeyboardController[];
 
+  /** The services each test eventbus stands for (one engine per bus) */
+  const busServices = new Map<Eventbus, IEngineServices>();
+
+  function servicesFor(
+    getAction: (name: string) => unknown,
+    getRoot: () => JQuery<HTMLElement>
+  ): IEngineServices {
+    const services = createMockServices();
+    services.getAction.mockImplementation(name => getAction(name) as any);
+    services.getEngineRoot.mockImplementation(getRoot);
+    return services;
+  }
+
   function createEventbus() {
     const bus = new Eventbus();
-    bus.onRequest('request-action', (name: string) => actions[name] as any);
-    bus.onRequest('request-engine-root', () => root);
+    busServices.set(
+      bus,
+      servicesFor(
+        name => actions[name],
+        () => root
+      )
+    );
     return bus;
   }
 
@@ -63,7 +83,7 @@ describe('KeyboardController', () => {
       actions: ['a'],
       ...operationData,
     });
-    controller.attach(bus);
+    controller.attach(bus, busServices.get(bus)!);
     controllers.push(controller);
     return controller;
   }
@@ -274,8 +294,13 @@ describe('KeyboardController', () => {
       ).appendTo(document.body);
       const second = createMockAction('second');
       const eventbus2 = new Eventbus();
-      eventbus2.onRequest('request-action', () => second as any);
-      eventbus2.onRequest('request-engine-root', () => root2);
+      busServices.set(
+        eventbus2,
+        servicesFor(
+          () => second,
+          () => root2
+        )
+      );
       attach({keys: 'a'});
       attach({keys: 'a', selectedElement: root2}, eventbus2);
 
@@ -375,7 +400,7 @@ describe('KeyboardController', () => {
       const controller = attach({keys: 'a'});
       controller.detach(eventbus);
 
-      controller.attach(eventbus);
+      controller.attach(eventbus, busServices.get(eventbus)!);
       press('a');
       await flush();
 
@@ -453,9 +478,9 @@ describe('KeyboardController', () => {
       const controller = new KeyboardController();
       controller.init({selectedElement: root, keys: 'a', actions: ['nope']});
 
-      expect(() => controller.attach(eventbus)).toThrow(
-        'KeyboardController: unknown action "nope" for key "a"'
-      );
+      expect(() =>
+        controller.attach(eventbus, busServices.get(eventbus)!)
+      ).toThrow('KeyboardController: unknown action "nope" for key "a"');
       expect(hotkeys.getAllKeyCodes()).toEqual([]);
     });
   });

@@ -3,6 +3,7 @@ import {
   type IValidateFormOperationData,
   validateForm,
 } from '@operation/validate-form.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import $ from 'jquery';
 import {beforeEach, describe, expect, test} from 'vitest';
@@ -35,6 +36,7 @@ describe('validateForm', () => {
     // Act
     const result = applyOperation(validateForm, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -62,6 +64,7 @@ describe('validateForm', () => {
     // Act
     const result = applyOperation(validateForm, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -92,6 +95,7 @@ describe('validateForm', () => {
     // Act
     const result = applyOperation(validateForm, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -124,6 +128,7 @@ describe('validateForm', () => {
     // Act
     const result = applyOperation(validateForm, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -141,6 +146,7 @@ describe('validateForm', () => {
     expect(() => {
       applyOperation(validateForm, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -162,6 +168,7 @@ describe('validateForm', () => {
     // Act
     applyOperation(validateForm, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -179,7 +186,12 @@ describe('validateForm', () => {
       return applyOperation(
         validateForm,
         {selectedElement: $('#testForm'), validationRules},
-        {currentIndex: 0, eventbus: mockEventbus, operations: []}
+        {
+          currentIndex: 0,
+          eventbus: mockEventbus,
+          services: createMockServices(),
+          operations: [],
+        }
       );
     }
 

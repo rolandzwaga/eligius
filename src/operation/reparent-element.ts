@@ -50,7 +50,7 @@ export const reparentElement: TOperation<
     );
   }
 
-  const root = this.eventbus.request<JQuery>('request-engine-root');
+  const root = this.services.getEngineRoot();
   if (!root?.length) {
     throw new Error('reparentElement: the engine root is not available');
   }

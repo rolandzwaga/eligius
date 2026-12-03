@@ -6,6 +6,7 @@ import type {
   TEventbusRemover,
 } from '@eventbus/types.js';
 import type {TOperationData} from '@operation/types.js';
+import type {IEngineServices} from '@/engine-services.ts';
 
 /**
  * Abstract base class for controllers providing standardized event listener management
@@ -96,5 +97,8 @@ export abstract class BaseController<T extends TOperationData>
 
   // Abstract methods (must be implemented by subclasses)
   public abstract init(operationData: T): void;
-  public abstract attach(eventbus: IEventbus): Promise<any> | void;
+  public abstract attach(
+    eventbus: IEventbus,
+    services: IEngineServices
+  ): Promise<any> | void;
 }

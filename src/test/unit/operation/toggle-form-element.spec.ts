@@ -3,6 +3,7 @@ import {
   type IToggleFormElementOperationData,
   toggleFormElement,
 } from '@operation/toggle-form-element.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import $ from 'jquery';
 import {beforeEach, describe, expect, test} from 'vitest';
@@ -30,6 +31,7 @@ describe('toggleFormElement', () => {
     // Act
     applyOperation(toggleFormElement, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -50,6 +52,7 @@ describe('toggleFormElement', () => {
     // Act
     applyOperation(toggleFormElement, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -70,6 +73,7 @@ describe('toggleFormElement', () => {
     // Act
     applyOperation(toggleFormElement, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -91,6 +95,7 @@ describe('toggleFormElement', () => {
     // Act
     applyOperation(toggleFormElement, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -109,6 +114,7 @@ describe('toggleFormElement', () => {
     expect(() => {
       applyOperation(toggleFormElement, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -127,6 +133,7 @@ describe('toggleFormElement', () => {
     // Act
     applyOperation(toggleFormElement, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });

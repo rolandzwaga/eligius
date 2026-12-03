@@ -6,6 +6,7 @@ import {addClass} from '@operation/add-class.ts';
 import type {TOperationData} from '@operation/index.ts';
 import {selectElement} from '@operation/select-element.ts';
 import {startAction} from '@operation/start-action.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import $ from 'jquery';
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
@@ -98,7 +99,6 @@ describe('startAction with real actions', () => {
   beforeEach(() => {
     document.body.innerHTML = '<div id="a"></div><div id="b"></div>';
     eventbus = new Eventbus();
-    eventbus.onRequest('request-engine-root', () => $('body'));
   });
 
   afterEach(() => {
@@ -121,7 +121,8 @@ describe('startAction with real actions', () => {
         op('selectElement', selectElement, {selector: '#b'}),
         op('addClass', addClass, {className: 'hl'}),
       ],
-      eventbus
+      eventbus,
+      createMockServices({engineRoot: $('body')})
     );
     const caller = new Action(
       'Caller',
@@ -130,7 +131,8 @@ describe('startAction with real actions', () => {
         op('startAction', startAction),
         op('addClass', addClass, {className: 'done'}),
       ],
-      eventbus
+      eventbus,
+      createMockServices({engineRoot: $('body')})
     );
 
     // test
@@ -153,7 +155,8 @@ describe('startAction with real actions', () => {
           return data;
         }),
       ],
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     // test

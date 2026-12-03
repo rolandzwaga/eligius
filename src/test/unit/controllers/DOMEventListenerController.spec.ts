@@ -1,15 +1,17 @@
 import {DOMEventListenerController} from '@controllers/dom-event-listener-controller.ts';
 import {Eventbus, type IEventbus} from '@eventbus/index.ts';
 import {createMockAction} from '@test/fixtures/action-factory.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import $ from 'jquery';
 import {beforeEach, describe, expect, type TestContext, test, vi} from 'vitest';
 
-function createMockEventbusWithActionCallback() {
-  return {
-    request: vi.fn((_topic: string, actionName: string) => {
-      return createMockAction(actionName);
-    }),
-  };
+/** Services whose getAction returns a new mock action for every name */
+function createServicesWithActionCallback() {
+  const services = createMockServices();
+  services.getAction.mockImplementation((actionName: string) =>
+    createMockAction(actionName)
+  );
+  return services;
 }
 
 function createMockElement(tagName = 'select') {
@@ -37,6 +39,7 @@ function createMockElement(tagName = 'select') {
 type DOMEventListenerControllerSuiteContext = {
   controller: DOMEventListenerController;
   eventbus: IEventbus;
+  services: ReturnType<typeof createMockServices>;
   selectedElement: ReturnType<typeof createMockElement>;
   operationData: any;
 } & TestContext;
@@ -47,8 +50,9 @@ describe<DOMEventListenerControllerSuiteContext>('DOMEventListenerController', (
     withContext<DOMEventListenerControllerSuiteContext>(context);
 
     context.controller = new DOMEventListenerController();
-    context.eventbus =
-      createMockEventbusWithActionCallback() as unknown as IEventbus;
+    // No reportError, so failures are logged with console.error
+    context.eventbus = {} as IEventbus;
+    context.services = createServicesWithActionCallback();
     context.selectedElement = createMockElement();
     context.operationData = {
       selectedElement: context.selectedElement,
@@ -88,7 +92,7 @@ describe<DOMEventListenerControllerSuiteContext>('DOMEventListenerController', (
     controller.init(operationData);
 
     // test
-    controller.attach(eventbus);
+    controller.attach(eventbus, context.services);
 
     // expect
     expect(controller.actionInstanceInfos?.length).toBe(2);
@@ -107,7 +111,7 @@ describe<DOMEventListenerControllerSuiteContext>('DOMEventListenerController', (
     const {controller, operationData, eventbus} = context;
 
     controller.init(operationData);
-    controller.attach(eventbus);
+    controller.attach(eventbus, context.services);
     const handler = operationData.selectedElement.eventHandler;
 
     // test
@@ -140,8 +144,8 @@ describe<DOMEventListenerControllerSuiteContext>('DOMEventListenerController', (
     const second = new DOMEventListenerController();
     first.init({selectedElement: button, eventName: 'click', actions: ['a1']});
     second.init({selectedElement: button, eventName: 'click', actions: ['a2']});
-    first.attach(eventbus);
-    second.attach(eventbus);
+    first.attach(eventbus, context.services);
+    second.attach(eventbus, context.services);
 
     first.detach(eventbus);
     button.trigger('click');
@@ -162,10 +166,10 @@ describe<DOMEventListenerControllerSuiteContext>('DOMEventListenerController', (
       eventName: 'click',
       actions: ['a1'],
     });
-    controller.attach(eventbus);
+    controller.attach(eventbus, context.services);
     controller.detach(eventbus);
 
-    controller.attach(eventbus);
+    controller.attach(eventbus, context.services);
     button.trigger('click');
 
     const action = controller.actionInstanceInfos?.[0]
@@ -187,7 +191,7 @@ describe<DOMEventListenerControllerSuiteContext>('DOMEventListenerController', (
       eventName: 'click',
       actions: ['a', 'b'],
     });
-    controller.attach(eventbus);
+    controller.attach(eventbus, context.services);
     const [infoA, infoB] = controller.actionInstanceInfos ?? [];
     const actionA = infoA.action as unknown as ReturnType<
       typeof createMockAction
@@ -225,7 +229,7 @@ describe<DOMEventListenerControllerSuiteContext>('DOMEventListenerController', (
     const failing = createMockAction('a');
     const failure = new Error('boom');
     failing.start.mockRejectedValueOnce(failure);
-    eventbus.onRequest('request-action', () => failing as any);
+    const services = createMockServices({actions: {a: failing as any}});
     const reportError = vi.spyOn(eventbus, 'reportError');
     const button = $('<button/>').appendTo(document.body);
     const controller = new DOMEventListenerController();
@@ -234,7 +238,7 @@ describe<DOMEventListenerControllerSuiteContext>('DOMEventListenerController', (
       eventName: 'click',
       actions: ['a'],
     });
-    controller.attach(eventbus);
+    controller.attach(eventbus, services);
 
     try {
       button.trigger('click');
@@ -262,13 +266,13 @@ describe<DOMEventListenerControllerSuiteContext>('DOMEventListenerController', (
     }
   });
 
-  test('given request-action throws a did-you-mean hint, when attach is called, then the error names the controller, the action, the event and keeps the hint', () => {
+  test('given getAction throws a did-you-mean hint, when attach is called, then the error names the controller, the action, the event and keeps the hint', () => {
     const hint = new Error("Unknown action 'Shwo'. Did you mean 'Show'?");
-    const eventbus = {
-      request: vi.fn(() => {
-        throw hint;
-      }),
-    } as unknown as IEventbus;
+    const eventbus = {} as IEventbus;
+    const services = createMockServices();
+    services.getAction.mockImplementation(() => {
+      throw hint;
+    });
     const controller = new DOMEventListenerController();
     controller.init({
       selectedElement: createMockElement() as any,
@@ -278,7 +282,7 @@ describe<DOMEventListenerControllerSuiteContext>('DOMEventListenerController', (
 
     let error: any;
     try {
-      controller.attach(eventbus);
+      controller.attach(eventbus, services);
     } catch (thrown) {
       error = thrown;
     }
@@ -301,7 +305,7 @@ describe<DOMEventListenerControllerSuiteContext>('DOMEventListenerController', (
       eventName: 'click',
       actions: ['a', 'end:b'],
     });
-    controller.attach(eventbus);
+    controller.attach(eventbus, context.services);
     const actionB = controller.actionInstanceInfos?.[1]
       .action as unknown as ReturnType<typeof createMockAction>;
     actionB.end.mockRejectedValueOnce(new Error('end failed'));
@@ -317,20 +321,20 @@ describe<DOMEventListenerControllerSuiteContext>('DOMEventListenerController', (
     button.remove();
   });
 
-  test<DOMEventListenerControllerSuiteContext>('given an action name that request-action does not know, when attach is called, then it throws an error naming the controller, the action and the event', context => {
+  test<DOMEventListenerControllerSuiteContext>('given an action name that getAction does not know, when attach is called, then it throws an error naming the controller, the action and the event', context => {
     const {operationData} = context;
-    const eventbus = {
-      request: vi.fn((_topic: string, name: string) =>
-        name === 'actionName2' ? undefined : createMockAction(name)
-      ),
-    } as unknown as IEventbus;
+    const eventbus = {} as IEventbus;
+    const services = createMockServices();
+    services.getAction.mockImplementation((name: string) =>
+      name === 'actionName2' ? (undefined as any) : createMockAction(name)
+    );
     const controller = new DOMEventListenerController();
     controller.init({
       ...operationData,
       actions: ['actionName1', 'end:actionName2'],
     });
 
-    expect(() => controller.attach(eventbus)).toThrow(
+    expect(() => controller.attach(eventbus, services)).toThrow(
       'DOMEventListenerController: unknown action "actionName2" for DOM event "test"'
     );
     expect(operationData.selectedElement.on).not.toHaveBeenCalled();
@@ -347,7 +351,7 @@ describe<DOMEventListenerControllerSuiteContext>('DOMEventListenerController', (
       },
     };
     controller.init(operationData);
-    controller.attach(eventbus as any);
+    controller.attach(eventbus, context.services);
 
     // test
     operationData.selectedElement.eventHandler(event);
@@ -393,7 +397,7 @@ describe<DOMEventListenerControllerSuiteContext>('DOMEventListenerController', (
       },
     };
     controller.init(operationData);
-    controller.attach(eventbus as any);
+    controller.attach(eventbus, context.services);
 
     // test
     inputElement.eventHandler(event);
@@ -429,7 +433,7 @@ describe<DOMEventListenerControllerSuiteContext>('DOMEventListenerController', (
       eventName: 'keydown',
       actions: ['a'],
     });
-    controller.attach(eventbus);
+    controller.attach(eventbus, context.services);
 
     input[0].dispatchEvent(
       new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})
@@ -455,7 +459,7 @@ describe<DOMEventListenerControllerSuiteContext>('DOMEventListenerController', (
       eventName: 'click',
       actions: ['a'],
     });
-    controller.attach(eventbus);
+    controller.attach(eventbus, context.services);
 
     button[0].click();
 

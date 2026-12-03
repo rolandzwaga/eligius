@@ -1,5 +1,29 @@
 # Change Log
 
+## 4.3.0
+
+This minor release breaks the public API on purpose: Eligian is its only consumer.
+
+### Breaking
+
+- Node 24 or newer is required (`engines.node` is `>=24`).
+
+- Operations and controllers no longer look up actions, registered imports, classes and the engine root over the eventbus. Every engine has its own `IEngineServices` (`getAction`, `getImport`, `createInstance`, `getEngineRoot`), available to operations as `this.services` and to controllers as the second argument of `attach`.
+- The `request-action`, `request-instance`, `request-function` and `request-engine-root` events are removed, with their responders in `EngineFactory` and `EngineEventbusAdapter` and the engine's callback form of `request-engine-root`. Migration: use `result.services` from `createEngine` (or `this.services` inside an operation) instead of `eventbus.request(...)`.
+- `IOperationScope` has a required `services` property. Code that builds a scope by hand must supply one; `createDefaultScope()` supplies services whose every lookup throws.
+- `IController.attach(eventbus)` is now `attach(eventbus, services)`. Controllers that don't need `services` can leave the parameter out.
+- The constructors of `Action`, `EndableAction` and `TimelineAction` take `services` after `eventbus`. `ConfigurationResolver` takes `services` after `eventbus`.
+- `EngineFactory.createEngine` no longer accepts a custom resolver as its second argument; a resolver cannot receive the services of an engine that does not exist yet.
+- `selectElement` throws when there is no engine root (for example after the engine was destroyed) instead of selecting nothing.
+
+### Added
+
+- `IEngineFactoryResult.services`: the engine's services, for attaching a controller by hand. Type `IEngineServices` is exported from `eligius` and `eligius/runtime`.
+
+### Fixed
+
+- With several engines on one shared eventbus, `requestAction`, `DOMEventListenerController` and `KeyboardController` could get another engine's action with the same name (the newest engine's), and `selectElement`, `reparentElement` and `KeyboardController` searched the first engine's root. Each engine now looks up its own actions and root.
+
 ## 4.2.0
 
 ### Added

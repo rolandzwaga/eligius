@@ -1,5 +1,6 @@
 import type {IResolvedOperation} from '@configuration/types.ts';
 import type {IEventbus} from '@eventbus/index.ts';
+import type {IEngineServices} from '@/engine-services.ts';
 
 export type TOperationData = Record<string, any>;
 
@@ -34,6 +35,11 @@ export interface IOperationScope {
    * The eventbus instance shared amongst actions and operations
    */
   eventbus: IEventbus;
+  /**
+   * The services of the engine this operation runs in: looks up actions,
+   * registered imports and classes, and the engine root
+   */
+  services: IEngineServices;
   /**
    * The list of operations that is currently being executed
    */

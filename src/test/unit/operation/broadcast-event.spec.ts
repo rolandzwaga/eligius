@@ -1,4 +1,5 @@
 import {broadcastEvent} from '@operation/broadcast-event.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 
@@ -26,6 +27,7 @@ describe('broadcastEvent', () => {
     // test
     const resultOperationData = applyOperation(broadcastEvent, operationData, {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: mockEventbus as any,
       operations: [],
     });
@@ -48,6 +50,7 @@ describe('broadcastEvent', () => {
     // test
     const resultOperationData = applyOperation(broadcastEvent, operationData, {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: mockEventbus as any,
       operations: [],
     });
@@ -75,6 +78,7 @@ describe('broadcastEvent', () => {
     // test
     const resultOperationData = applyOperation(broadcastEvent, operationData, {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: mockEventbus as any,
       operations: [],
     });
@@ -104,6 +108,7 @@ describe('broadcastEvent', () => {
     // test
     const resultOperationData = applyOperation(broadcastEvent, operationData, {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: mockEventbus as any,
       operations: [],
     });
@@ -133,6 +138,7 @@ describe('broadcastEvent', () => {
     // test
     const resultOperationData = applyOperation(broadcastEvent, operationData, {
       currentIndex: -1,
+      services: createMockServices(),
       eventbus: mockEventbus as any,
       operations: [],
     });

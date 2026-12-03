@@ -3,6 +3,7 @@ import {
   type IIsElementInViewportOperationData,
   isElementInViewport,
 } from '@operation/is-element-in-viewport.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import $ from 'jquery';
 import {beforeEach, describe, expect, test} from 'vitest';
@@ -53,6 +54,7 @@ describe('isElementInViewport', () => {
     // Act
     const result = applyOperation(isElementInViewport, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -83,6 +85,7 @@ describe('isElementInViewport', () => {
     // Act
     const result = applyOperation(isElementInViewport, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -113,6 +116,7 @@ describe('isElementInViewport', () => {
     // Act
     const result = applyOperation(isElementInViewport, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -132,6 +136,7 @@ describe('isElementInViewport', () => {
     expect(() => {
       applyOperation(isElementInViewport, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });

@@ -1361,10 +1361,6 @@ export class EligiusEngine implements IEligiusEngine {
    */
   private _addEventbusListeners() {
     this._addEventListener(
-      'request-engine-root',
-      this._handleRequestEngineRoot.bind(this)
-    );
-    this._addEventListener(
       'request-current-timeline-position',
       this._handleRequestTimelinePosition.bind(this)
     );
@@ -1488,12 +1484,6 @@ export class EligiusEngine implements IEligiusEngine {
       ...endMethods.sort(sortActionMethodsHighestStartPositionFirst),
       ...startMethods,
     ];
-  }
-
-  private _handleRequestEngineRoot(
-    resultCallback: TResultCallback<JQuery<HTMLElement>>
-  ) {
-    resultCallback(this.engineRoot);
   }
 
   private _getActiveActions(allActions: ITimelineAction[]) {

@@ -53,7 +53,7 @@ eligius/
       helper/               # Operation helper utilities
       metadata/             # GENERATED operation metadata (gitignored except types.ts)
     test/
-      fixtures/             # action-factory, eventbus-factory, jquery-factory, video-element-factory
+      fixtures/             # action-factory, engine-services-factory, eventbus-factory, jquery-factory, video-element-factory
       dist/                 # Specs against the built package (npm run test:published only)
       integration/
       unit/                 # Mirrors src/ layout
@@ -67,6 +67,7 @@ eligius/
       guards/               # Type guards
     eligius-engine.ts       # EligiusEngine
     engine-factory.ts       # EngineFactory
+    engine-services.ts      # IEngineServices / EngineServices (per-engine lookups)
     index.ts                # Public API entry (dist/index.mjs)
     metadata.ts             # Metadata-only entry (dist/metadata.mjs, no DOM deps)
     configuration-api.ts    # Fluent ConfigurationFactory entry (dist/configuration-api.mjs, no DOM deps)
@@ -215,7 +216,7 @@ Never use `../../..` paths across modules.
 - Environment is jsdom with `globals: true`. `pool: 'vmThreads'` gives each file its own VM context. Mock globals with `vi.stubGlobal`, never assign to `window` or `global`.
 - `clearMocks`, `restoreMocks`, `unstubEnvs`, `unstubGlobals` are all on, so mocks reset between tests automatically.
 - Mock peer dependencies. `src/test/setup.ts` already mocks `lottie-web` globally.
-- Use the fixtures in `src/test/fixtures/` (`action-factory`, `eventbus-factory`, `jquery-factory`, `video-element-factory`) instead of hand-rolling mocks.
+- Use the fixtures in `src/test/fixtures/` (`action-factory`, `engine-services-factory`, `eventbus-factory`, `jquery-factory`, `video-element-factory`) instead of hand-rolling mocks. `createMockServices({actions, imports, engineRoot})` stands in for `this.services` in operation and controller specs.
 - Media elements: jsdom does not implement `play`/`pause`/`load` and never fires media events; use `src/test/fixtures/video-element-factory.ts` (prototype stubs, event helpers, listener tracker).
 - Prefer Given-When-Then test names: `test('given paused timeline, when start called, then playState is playing')`.
 - Coverage reports come from `npm run test:coverage -- --run`. Coverage excludes `src/tools`, `src/test`, generated `metadata/` dirs, `types.ts`, and `index.ts` files.
@@ -228,7 +229,8 @@ Never use `../../..` paths across modules.
 import {EngineFactory, EligiusResourceImporter} from 'eligius';
 
 const factory = new EngineFactory(new EligiusResourceImporter(), window);
-const {engine, localeManager, eventbus, destroy} = factory.createEngine(config);
+const {engine, localeManager, eventbus, services, destroy} =
+  factory.createEngine(config);
 
 await engine.init();
 await engine.start();
@@ -259,6 +261,10 @@ A timeline may override its type's settings with `positionSource` / `containerPr
 Timeline `type` is `'animation'` or `'mediaplayer'`. Position is reported in seconds with fractional values. Actions are dispatched by range: an update from the last position to the new one starts and ends every action whose boundary it crosses (backward jumps reconcile like a seek). `RafPositionSource` ticks every 100 ms by default. Transport commands (`init`, `start`, `seek`, `switchTimeline`, `stop`) run through one queue in call order, and nothing resumes after `destroy()`. Each factory-created engine has its own eventbus unless `options.eventbus` is passed.
 
 Requirements for new position sources: extend `BasePositionSource`, keep state transitions synchronous, make seeking idempotent, release all resources in `destroy()`.
+
+### Engine services
+
+Every engine has its own `IEngineServices` (`src/engine-services.ts`): `getAction(name)` (throws with a "did you mean" hint), `getImport(name)` (whatever the resource importer provides), `createInstance(name)` (a new instance of a registered class, constructed with the engine's eventbus) and `getEngineRoot()`. `EngineFactory.createEngine` creates an `EngineServices`, passes it to `ConfigurationResolver` (which hands it to every action it constructs), supplies the action lookup and the engine once they exist, and disposes it when the engine is destroyed (every lookup throws afterwards). Operations reach it as `this.services`, controllers as the second argument of `attach(eventbus, services)`, host code as `IEngineFactoryResult.services`. These lookups never go through the eventbus, so they answer for the right engine also when several engines share one. `createUnavailableServices(context)` gives services whose every lookup throws (used by the linter and `createDefaultScope`).
 
 ### Actions
 
@@ -310,7 +316,7 @@ export const addClass: TOperation<
 - `@type=ParameterType:<name>`: editor hint for the parameter type
 - `@category <Name>` on the operation itself (DOM, Data, Control, Controller, Form, Text, Utility, ...)
 
-**`IOperationScope`** (`this` inside an operation) carries `eventbus`, `operations`, `currentIndex`, loop bookkeeping (`loopIndex`, `loopLength`, `loopStartIndex`, `loopEndIndex`, `newIndex`), `whenEvaluation`, `variables`, `currentItem`, `owner`, and `parent`. `when` accepts comparisons combined with `&&`, `||`, `!` and parentheses (`src/operation/helper/parse-expression.ts`, operands from `parse-operand.ts`); unknown operands throw. Control-flow operations (`when`, `otherwise`, `endWhen`, `forEach`, `endForEach`, `breakForEach`, `continueForEach`, `startAction`, `endAction`) manipulate this scope.
+**`IOperationScope`** (`this` inside an operation) carries `eventbus`, `services` (see Engine services), `operations`, `currentIndex`, loop bookkeeping (`loopIndex`, `loopLength`, `loopStartIndex`, `loopEndIndex`, `newIndex`), `whenEvaluation`, `variables`, `currentItem`, `owner`, and `parent`. `when` accepts comparisons combined with `&&`, `||`, `!` and parentheses (`src/operation/helper/parse-expression.ts`, operands from `parse-operand.ts`); unknown operands throw. Control-flow operations (`when`, `otherwise`, `endWhen`, `forEach`, `endForEach`, `breakForEach`, `continueForEach`, `startAction`, `endAction`) manipulate this scope.
 
 **Adding an operation**:
 1. Check `src/operation/` for an existing operation that already does it.
@@ -336,10 +342,12 @@ Controllers are stateful components attached to DOM elements via the `addControl
 interface IController<T extends TOperationData> {
   name: string;
   init(operationData: T): void;
-  attach(eventbus: IEventbus): Promise<any> | void;
+  attach(eventbus: IEventbus, services: IEngineServices): Promise<any> | void;
   detach(eventbus: IEventbus): void;
 }
 ```
+
+Controllers that look up actions, classes or the engine root use `services`; the others can leave the parameter out.
 
 Extend `BaseController`, which provides `addListener` and `attachMultiple` and removes all listeners in `detach`. Available controllers: `DOMEventListenerController`, `KeyboardController` (document-level keys, wins over the play toggle and KeyboardStepSource on a shared key), `LabelController`, `LottieController`, `MutationObserverController`, `NavigationController`, `ProgressbarController`, `RoutingController`, `SubtitlesController`. Register new controllers in `src/controllers/index.ts` and run `npm run ctrls-metadata`.
 

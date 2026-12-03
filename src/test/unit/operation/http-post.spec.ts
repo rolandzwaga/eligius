@@ -1,5 +1,6 @@
 import type {IEventbus} from '@eventbus/types.ts';
 import {httpPost, type IHttpPostOperationData} from '@operation/http-post.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 
@@ -38,6 +39,7 @@ describe('httpPost', () => {
     // Act
     const result = await applyOperation(httpPost, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -70,6 +72,7 @@ describe('httpPost', () => {
     try {
       await applyOperation(httpPost, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -94,6 +97,7 @@ describe('httpPost', () => {
     try {
       await applyOperation(httpPost, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -127,6 +131,7 @@ describe('httpPost', () => {
     // Act
     await applyOperation(httpPost, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -157,6 +162,7 @@ describe('httpPost', () => {
     // test
     const result = await applyOperation(httpPost, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -182,6 +188,7 @@ describe('httpPost', () => {
     // test
     const result = await applyOperation(httpPost, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -212,6 +219,7 @@ describe('httpPost', () => {
     await expect(
       applyOperation(httpPost, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       })
@@ -234,6 +242,7 @@ describe('httpPost', () => {
     try {
       await applyOperation(httpPost, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -264,6 +273,7 @@ describe('httpPost', () => {
     try {
       await applyOperation(httpPost, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -291,7 +301,12 @@ describe('httpPost', () => {
           response: null,
           status: 0,
         },
-        {currentIndex: 0, eventbus: mockEventbus, operations: []}
+        {
+          currentIndex: 0,
+          eventbus: mockEventbus,
+          services: createMockServices(),
+          operations: [],
+        }
       );
       const init = fetchMock.mock.calls[0][1] as RequestInit;
       return {headers: new Headers(init.headers), body: init.body, init};

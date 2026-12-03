@@ -6,6 +6,7 @@ import {RoutingController} from '@controllers/routing-controller.ts';
 import {SubtitlesController} from '@controllers/subtitles-controller.ts';
 import {Eventbus} from '@eventbus/index.ts';
 import type {IEventbus} from '@eventbus/types.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {createMockJQueryElement} from '@test/fixtures/jquery-factory.ts';
 import $ from 'jquery';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
@@ -278,9 +279,17 @@ describe<MemoryTestContext>('Memory Leak Detection', () => {
       }
     );
 
+    // Every menu entry gets a stub label controller
+    const services = createMockServices();
+    services.createInstance.mockImplementation(() => ({
+      init() {},
+      attach() {},
+      detach() {},
+    }));
+
     // test: Perform 1000 attach/detach cycles
     for (let i = 0; i < 1000; i++) {
-      controller.attach(context.eventbus);
+      controller.attach(context.eventbus, services);
 
       const removersBefore = (controller as any).eventListeners.length;
       controller.detach(context.eventbus);

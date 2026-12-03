@@ -19,6 +19,7 @@ import {
   throwError,
   throwString,
 } from '@test/differential/interpreters.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import $ from 'jquery';
 import {describe, expect, test} from 'vitest';
 
@@ -498,7 +499,8 @@ describe('quirks: controllers and timeline actions', () => {
       [{id: 's', systemName: 'slow', operationData: {}, instance: slow}],
       [{id: 'e', systemName: 'endOp', operationData: {}, instance: endOp}],
       {start: 0, end: 1},
-      createEventbus()
+      createEventbus(),
+      createMockServices()
     );
     const first = action.start({a: 1});
     const second = await action.start({a: 2});

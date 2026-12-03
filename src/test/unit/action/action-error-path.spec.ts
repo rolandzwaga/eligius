@@ -6,6 +6,7 @@ import {endAction} from '@operation/end-action.ts';
 import {endForEach} from '@operation/end-for-each.ts';
 import {forEach} from '@operation/for-each.ts';
 import {startAction} from '@operation/start-action.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 
 /**
@@ -45,7 +46,8 @@ describe('operation error path', () => {
     const action = new Action(
       'direct',
       [op('selectElement', pass), op('getControllerInstance', failing('Nope'))],
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     const error: any = await action.start().catch(e => e);
@@ -62,7 +64,8 @@ describe('operation error path', () => {
     const inner = new Action(
       'inner',
       [op('getControllerInstance', failing('NoSuchController'))],
-      eventbus
+      eventbus,
+      createMockServices()
     );
     const outer = new Action(
       'outer',
@@ -71,7 +74,8 @@ describe('operation error path', () => {
         op('requestAction', request(inner)),
         op('startAction', startAction),
       ],
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     const error: any = await outer.start().catch(e => e);
@@ -90,12 +94,14 @@ describe('operation error path', () => {
     const inner = new Action(
       'inner',
       [op('selectElement', pass), op('boom', failing('deep'))],
-      eventbus
+      eventbus,
+      createMockServices()
     );
     const middle = new Action(
       'middle',
       [op('requestAction', request(inner)), op('startAction', startAction)],
-      eventbus
+      eventbus,
+      createMockServices()
     );
     const outer = new Action(
       'outer',
@@ -105,7 +111,8 @@ describe('operation error path', () => {
         op('requestAction', request(middle)),
         op('startAction', startAction),
       ],
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     const error: any = await outer.start().catch(e => e);
@@ -126,12 +133,14 @@ describe('operation error path', () => {
         op('selectElement', pass),
         op('load', () => Promise.reject(new Error('async boom'))),
       ],
-      eventbus
+      eventbus,
+      createMockServices()
     );
     const outer = new Action(
       'outer',
       [op('requestAction', request(inner)), op('startAction', startAction)],
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     const error: any = await outer.start().catch(e => e);
@@ -152,7 +161,8 @@ describe('operation error path', () => {
         op('selectElement', pass),
         op('boom', failing('after await')),
       ],
-      eventbus
+      eventbus,
+      createMockServices()
     );
     const outer = new Action(
       'outer',
@@ -161,7 +171,8 @@ describe('operation error path', () => {
         op('requestAction', request(inner)),
         op('startAction', startAction),
       ],
-      eventbus
+      eventbus,
+      createMockServices()
     );
 
     const error: any = await outer.start().catch(e => e);
@@ -178,13 +189,15 @@ describe('operation error path', () => {
       'inner',
       [op('selectElement', pass)],
       [op('selectElement', pass), op('removeElement', failing('gone'))],
-      eventbus
+      eventbus,
+      createMockServices()
     );
     const outer = new EndableAction(
       'outer',
       [op('requestAction', request(inner)), op('startAction', startAction)],
       [op('requestAction', request(inner)), op('endAction', endAction)],
-      eventbus
+      eventbus,
+      createMockServices()
     );
     await outer.start();
 
@@ -212,7 +225,8 @@ describe('operation error path', () => {
         }),
         op('endForEach', endForEach),
       ],
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     const error: any = await action.start().catch(e => e);
@@ -229,7 +243,8 @@ describe('operation error path', () => {
           throw 'plain string';
         }),
       ],
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     const error: any = await action.start().catch(e => e);
@@ -248,7 +263,8 @@ describe('operation error path', () => {
           throw reused;
         }),
       ],
-      new Eventbus()
+      new Eventbus(),
+      createMockServices()
     );
 
     const first: any = await action.start().catch(e => e);

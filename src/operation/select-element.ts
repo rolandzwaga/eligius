@@ -67,10 +67,10 @@ export const selectElement: TOperation<
     return operationData;
   }
 
-  const root = this.eventbus.request<JQuery>('request-engine-root');
-  if (root) {
-    operationData.selectedElement = findElementBySelector(root, selector);
-  }
+  operationData.selectedElement = findElementBySelector(
+    this.services.getEngineRoot(),
+    selector
+  );
 
   return operationData;
 };

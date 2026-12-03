@@ -1,10 +1,18 @@
 import type {IEventbus} from '@eventbus/types.ts';
 import type {TOperationData} from '@operation/types.ts';
+import type {IEngineServices} from '@/engine-services.ts';
 
 export interface IController<T extends TOperationData> {
   name: string;
   init(operationData: T): void;
-  attach(eventbus: IEventbus): Promise<any> | void;
+  /**
+   * Starts the controller.
+   *
+   * @param eventbus - The engine's eventbus
+   * @param services - The engine's services, for looking up actions, classes
+   * and the engine root
+   */
+  attach(eventbus: IEventbus, services: IEngineServices): Promise<any> | void;
   detach(eventbus: IEventbus): void;
 }
 

@@ -16,6 +16,7 @@ import {
 } from '@operation/set-variable.ts';
 import type {IOperationScope, TOperationData} from '@operation/types.ts';
 import {when} from '@operation/when.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {describe, expect, test} from 'vitest';
 
@@ -87,7 +88,12 @@ describe('setVariable inside when and forEach blocks', () => {
   }
 
   function run(operations: IResolvedOperation[]) {
-    return new Action('test', operations, new Eventbus()).start();
+    return new Action(
+      'test',
+      operations,
+      new Eventbus(),
+      createMockServices()
+    ).start();
   }
 
   function recordWhen(results: boolean[]) {

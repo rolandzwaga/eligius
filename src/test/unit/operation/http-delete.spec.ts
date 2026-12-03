@@ -3,6 +3,7 @@ import {
   httpDelete,
   type IHttpDeleteOperationData,
 } from '@operation/http-delete.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 
@@ -39,6 +40,7 @@ describe('httpDelete', () => {
     // Act
     const result = await applyOperation(httpDelete, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -71,6 +73,7 @@ describe('httpDelete', () => {
     // Act
     const result = await applyOperation(httpDelete, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -102,6 +105,7 @@ describe('httpDelete', () => {
     try {
       await applyOperation(httpDelete, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -126,6 +130,7 @@ describe('httpDelete', () => {
     try {
       await applyOperation(httpDelete, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -158,6 +163,7 @@ describe('httpDelete', () => {
     // Act
     await applyOperation(httpDelete, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -187,6 +193,7 @@ describe('httpDelete', () => {
     await expect(
       applyOperation(httpDelete, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       })
@@ -211,6 +218,7 @@ describe('httpDelete', () => {
     try {
       await applyOperation(httpDelete, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -243,6 +251,7 @@ describe('httpDelete', () => {
     // test
     const result = await applyOperation(httpDelete, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });

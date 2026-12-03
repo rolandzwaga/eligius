@@ -2,6 +2,7 @@ import {ConfigurationResolver} from '@configuration/configuration-resolver.ts';
 import {ActionRegistryEventbusListener} from '@eventbus/actionregistry-eventbus-listener.ts';
 import {Eventbus} from '@eventbus/eventbus.ts';
 import {EligiusResourceImporter} from '@importer/eligius-resource-importer.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {
   endableAction,
   op,
@@ -17,6 +18,7 @@ function resolve(
   return new ConfigurationResolver(
     new EligiusResourceImporter(),
     new Eventbus(),
+    createMockServices(),
     onWarning ? {onWarning} : undefined
   ).process(configuration, new ActionRegistryEventbusListener());
 }

@@ -1,6 +1,6 @@
 import {internalResolve} from '@operation/helper/internal-resolve.ts';
+import {lookupNamedEntry} from '@operation/helper/lookup-named-entry.ts';
 import {removeProperties} from '@operation/helper/remove-operation-properties.ts';
-import {requestRegisteredEntry} from '@operation/helper/request-registered-entry.ts';
 import type {IOperationScope, TOperation} from '@operation/types.ts';
 import {isFunction} from '@util/guards/is-function.ts';
 import {isPromise} from '@util/guards/is-promise.ts';
@@ -18,8 +18,8 @@ export interface ICustomFunctionOperationData {
  * This operation retrieves a custom function defined by the given system name
  * and invokes it with the current operation data and eventbus.
  *
- * The function is looked up with the `request-function` event, which the
- * `EngineFactory` answers from its resource importer. Register the function
+ * The function is looked up with `this.services.getImport`, which answers from
+ * the engine's resource importer. Register the function
  * with the `EligiusResourceImporter` constructor:
  * `new EligiusResourceImporter({functions: {myFunction}})`.
  *
@@ -45,10 +45,10 @@ export const customFunction: TOperation<
 
   removeProperties(operationData, 'systemName');
 
-  const func = requestRegisteredEntry(
-    this.eventbus,
+  const func = lookupNamedEntry(
     'customFunction',
     systemName,
+    name => this.services.getImport(name),
     'function'
   );
 

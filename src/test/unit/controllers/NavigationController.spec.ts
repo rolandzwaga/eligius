@@ -1,6 +1,7 @@
 import {NavigationController} from '@controllers/navigation-controller.js';
 import {RoutingController} from '@controllers/routing-controller.js';
 import type {IEventbus} from '@eventbus/types.js';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {createMockEventbus} from '@test/fixtures/eventbus-factory.js';
 import {createMockJQueryElement} from '@test/fixtures/jquery-factory.js';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
@@ -47,6 +48,7 @@ vi.mock('jquery', () => {
 describe('NavigationController', () => {
   let controller: NavigationController;
   let mockEventbus: IEventbus;
+  let mockServices: ReturnType<typeof createMockServices>;
   let mockContainer: any;
 
   const createNavigationData = () => ({
@@ -90,6 +92,13 @@ describe('NavigationController', () => {
     setUrl('/');
     controller = new NavigationController();
     mockEventbus = createMockEventbus();
+    mockServices = createMockServices();
+    // Every menu entry gets a label controller
+    mockServices.createInstance.mockImplementation(() => ({
+      init: vi.fn(),
+      attach: vi.fn(),
+      detach: vi.fn(),
+    }));
     mockContainer = createMockJQueryElement();
   });
 
@@ -135,7 +144,7 @@ describe('NavigationController', () => {
       };
 
       controller.init(operationData);
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       expect(mockEventbus.on).toHaveBeenCalledWith(
         'navigate-to-video-url',
@@ -156,7 +165,7 @@ describe('NavigationController', () => {
     });
 
     it('should not attach if container is missing', () => {
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       expect(mockEventbus.on).not.toHaveBeenCalled();
     });
@@ -171,7 +180,7 @@ describe('NavigationController', () => {
       const appendSpy = vi.spyOn(mockContainer, 'append');
 
       controller.init(operationData);
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       // Verify append was called (HTML structure was built)
       expect(appendSpy).toHaveBeenCalled();
@@ -186,7 +195,7 @@ describe('NavigationController', () => {
       };
 
       controller.init(operationData);
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       expect(mockEventbus.on).toHaveBeenCalled();
 
@@ -209,18 +218,10 @@ describe('NavigationController', () => {
         json: createNavigationData(),
       };
 
-      // Mock request to return the label controller when 'request-instance' is called
-      (mockEventbus.request as any).mockImplementation(
-        (topic: string, _arg: string) => {
-          if (topic === 'request-instance') {
-            return mockLabelController;
-          }
-          return undefined;
-        }
-      );
+      mockServices.createInstance.mockImplementation(() => mockLabelController);
 
       controller.init(operationData);
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       expect(controller.labelControllers.length).toBeGreaterThan(0);
 
@@ -237,7 +238,7 @@ describe('NavigationController', () => {
       };
 
       controller.init(operationData);
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       controller.detach(mockEventbus);
 
@@ -246,16 +247,11 @@ describe('NavigationController', () => {
     });
 
     it('given an attached NavigationController that rendered its menu, when detach is called, then the generated ul is removed and the label controller lookup is cleared', () => {
-      (mockEventbus.request as any).mockImplementation((topic: string) =>
-        topic === 'request-instance'
-          ? {init: vi.fn(), attach: vi.fn(), detach: vi.fn()}
-          : undefined
-      );
       controller.init({
         selectedElement: mockContainer,
         json: createNavigationData(),
       });
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       const menu = createdElements.find(element => element._tagName === 'ul');
       expect(Object.keys(controller.ctrlLookup)).not.toHaveLength(0);
@@ -272,11 +268,11 @@ describe('NavigationController', () => {
         selectedElement: mockContainer,
         json: createNavigationData(),
       });
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
       controller.detach(mockEventbus);
       (mockEventbus.on as any).mockClear();
 
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       expect(mockEventbus.on).toHaveBeenCalledWith(
         'video-complete',
@@ -293,7 +289,7 @@ describe('NavigationController', () => {
           selectedElement: mockContainer,
           json: createNavigationData(),
         });
-        controller.attach(mockEventbus);
+        controller.attach(mockEventbus, mockServices);
 
         controller.detach(mockEventbus);
 
@@ -312,7 +308,7 @@ describe('NavigationController', () => {
         json: createNavigationData(),
       });
 
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       expect(controller.activeNavigationPoint).toBe(controller.navLookup.nav2);
       expect(findAnchor('nav_1').hasClass('current-menu-item')).toBe(true);
@@ -326,7 +322,7 @@ describe('NavigationController', () => {
         json: createNavigationData(),
       });
 
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       expect(findAnchor('nav_0').hasClass('current-menu-item')).toBe(true);
       const resultCallback = vi.fn();
@@ -344,7 +340,7 @@ describe('NavigationController', () => {
         json: createNavigationData(),
       });
 
-      expect(() => controller.attach(mockEventbus)).not.toThrow();
+      expect(() => controller.attach(mockEventbus, mockServices)).not.toThrow();
       expect(controller.activeNavigationPoint).toBe(controller.navLookup.nav1);
       expect(findAnchor('nav_0').hasClass('current-menu-item')).toBe(true);
     });
@@ -354,7 +350,7 @@ describe('NavigationController', () => {
         selectedElement: mockContainer,
         json: createNavigationData(),
       });
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       mockEventbus.broadcast('highlight-navigation', [1]);
 
@@ -370,7 +366,7 @@ describe('NavigationController', () => {
       json.navigationData[0].videoUrlIndex = payload as any;
       controller.init({selectedElement: mockContainer, json});
 
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       expect(
         jQuerySelectors.some(selector => selector.includes('onmouseover'))
@@ -390,7 +386,7 @@ describe('NavigationController', () => {
         selectedElement: mockContainer,
         json: createNavigationData(),
       });
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
       (mockEventbus.broadcast as any).mockClear();
       const event = {preventDefault: vi.fn()};
 
@@ -406,7 +402,7 @@ describe('NavigationController', () => {
         selectedElement: mockContainer,
         json: createNavigationData(),
       });
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
       (mockEventbus.broadcast as any).mockClear();
 
       findAnchor('nav_1').trigger('mouseup');
@@ -419,7 +415,7 @@ describe('NavigationController', () => {
         selectedElement: mockContainer,
         json: createNavigationData(),
       });
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
       (mockEventbus.broadcast as any).mockClear();
       const space = {key: ' ', preventDefault: vi.fn()};
       const other = {key: 'a', preventDefault: vi.fn()};
@@ -438,7 +434,7 @@ describe('NavigationController', () => {
         json: createNavigationData(),
       });
 
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       expect(findAnchor('nav_0').attr('href')).toBe('#/nav1');
       expect(findAnchor('nav_1').attr('href')).toBe('#/nav2');
@@ -449,7 +445,7 @@ describe('NavigationController', () => {
         selectedElement: mockContainer,
         json: createNavigationData(),
       });
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       mockEventbus.broadcast('highlight-navigation', [1]);
 
@@ -486,7 +482,7 @@ describe('NavigationController', () => {
 
       controller.init({selectedElement: mockContainer, json});
 
-      expect(() => controller.attach(mockEventbus)).not.toThrow();
+      expect(() => controller.attach(mockEventbus, mockServices)).not.toThrow();
       expect(findAnchor('nav_1')).toBeDefined();
     });
 
@@ -496,7 +492,7 @@ describe('NavigationController', () => {
         json: createNestedData(),
       });
 
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       expect(findAnchor('nav_2')).toBeDefined();
       expect(controller.navLookup.b.children).toEqual([controller.navLookup.c]);
@@ -567,7 +563,7 @@ describe('NavigationController', () => {
         selectedElement: mockContainer,
         json: createTimelineNavigationData(),
       });
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
       (mockEventbus.broadcast as any).mockClear();
 
       findAnchor('nav_1').trigger('click');
@@ -587,7 +583,7 @@ describe('NavigationController', () => {
         selectedElement: mockContainer,
         json: createTimelineNavigationData(),
       });
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       mockEventbus.broadcast('timeline-complete', []);
 
@@ -607,7 +603,7 @@ describe('NavigationController', () => {
         selectedElement: mockContainer,
         json: createTimelineNavigationData(),
       });
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       mockEventbus.broadcast('timeline-complete', []);
 
@@ -618,7 +614,7 @@ describe('NavigationController', () => {
       const json = createNavigationData();
       json.navigationData[0].autoNext = true;
       controller.init({selectedElement: mockContainer, json});
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       mockEventbus.broadcast('timeline-complete', []);
 
@@ -630,7 +626,7 @@ describe('NavigationController', () => {
         selectedElement: mockContainer,
         json: createTimelineNavigationData(),
       });
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       mockEventbus.broadcast('timeline-current-timeline-change', ['chapter-1']);
 
@@ -648,7 +644,7 @@ describe('NavigationController', () => {
       };
 
       controller.init(operationData);
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       // Trigger navigate-to-video-url event
       mockEventbus.broadcast('navigate-to-video-url', [1, 0]);
@@ -673,7 +669,7 @@ describe('NavigationController', () => {
 
       // Mock request-translation to return the expected title
       mockEventbus.onRequest('request-translation', () => 'Test Label');
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       const resultCallback = vi.fn();
       mockEventbus.broadcast('request-current-navigation', [resultCallback]);
@@ -691,7 +687,7 @@ describe('NavigationController', () => {
       };
 
       controller.init(operationData);
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       // nav2 (index 1) has autoNext: true and next reference to nav3
       mockEventbus.broadcast('video-complete', [1]);
@@ -706,7 +702,7 @@ describe('NavigationController', () => {
       const json = createNavigationData();
       json.navigationData[0].autoNext = true;
       controller.init({selectedElement: mockContainer, json});
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       mockEventbus.broadcast('video-complete', [0]);
 
@@ -728,7 +724,7 @@ describe('NavigationController', () => {
       };
 
       controller.init(operationData);
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       // nav1 (index 0) has autoNext: false
       mockEventbus.broadcast('video-complete', [0]);
@@ -743,7 +739,7 @@ describe('NavigationController', () => {
       const json = createNavigationData();
       json.navigationData[2].autoNext = true;
       controller.init({selectedElement: mockContainer, json});
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       expect(() => mockEventbus.broadcast('video-complete', [2])).not.toThrow();
       expect(mockEventbus.broadcast).toHaveBeenCalledWith(
@@ -757,7 +753,7 @@ describe('NavigationController', () => {
         selectedElement: mockContainer,
         json: createNavigationData(),
       });
-      controller.attach(mockEventbus);
+      controller.attach(mockEventbus, mockServices);
 
       expect(() =>
         mockEventbus.broadcast('video-complete', [99])

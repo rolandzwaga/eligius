@@ -1,5 +1,6 @@
 import type {IEventbus} from '@eventbus/types.ts';
 import {type IMapArrayOperationData, mapArray} from '@operation/map-array.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation} from '@util/apply-operation.ts';
 import {beforeEach, describe, expect, test} from 'vitest';
 
@@ -23,6 +24,7 @@ describe('mapArray', () => {
     // Act
     const result = applyOperation(mapArray, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -45,6 +47,7 @@ describe('mapArray', () => {
     // Act
     const result = applyOperation(mapArray, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -64,6 +67,7 @@ describe('mapArray', () => {
     // Act
     const result = applyOperation(mapArray, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });
@@ -84,6 +88,7 @@ describe('mapArray', () => {
     expect(() => {
       applyOperation(mapArray, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -102,6 +107,7 @@ describe('mapArray', () => {
     expect(() => {
       applyOperation(mapArray, operationData, {
         currentIndex: 0,
+        services: createMockServices(),
         eventbus: mockEventbus,
         operations: [],
       });
@@ -119,6 +125,7 @@ describe('mapArray', () => {
     // Act
     applyOperation(mapArray, operationData, {
       currentIndex: 0,
+      services: createMockServices(),
       eventbus: mockEventbus,
       operations: [],
     });

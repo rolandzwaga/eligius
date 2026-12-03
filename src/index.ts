@@ -27,5 +27,6 @@ export * from '@timelineproviders/types.ts';
 export * from '@util/typed-event-emitter.ts';
 export {EligiusEngine, EngineActionError} from './eligius-engine.ts';
 export {EngineFactory} from './engine-factory.ts';
+export type {IEngineServices} from './engine-services.ts';
 export * from './locale/index.ts';
 export * from './types.ts';
