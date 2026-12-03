@@ -57,7 +57,14 @@
     "jsonschema"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "npm",
+      "version": "12.2.3",
+      "onFail": "error"
+    }
   },
   "scripts": {
     "typecheck": "tsc --pretty --noEmit",

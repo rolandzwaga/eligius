@@ -29,7 +29,7 @@ All versions live in [package.json](package.json). Do not hardcode version numbe
 
 Never import lottie-web statically outside type imports; that would make it required again.
 
-**Node**: `engines.node` in `package.json` is the minimum. CI runs on the version pinned in `.github/workflows/ci-build.yml`.
+**Node and npm**: `engines.node` in `package.json` is the minimum Node for consumers. CI runs on the Node version in `.nvmrc`. The npm version is pinned exactly in `devEngines.packageManager` (npm refuses `install`, `ci` and `run` with any other version, `EBADDEVENGINES`); both workflows install that version after setup-node, which does not do it on its own.
 
 ## Project Structure
 
@@ -93,10 +93,10 @@ Generated files are gitignored and recreated by `npm run metadata` and `npm run 
 
 ### Running npm via the Bash tool
 
-Git Bash passes Unix-style paths that make Vitest fail with "No test suite found in file". Run npm scripts through PowerShell:
+Git Bash passes Unix-style paths that make Vitest fail with "No test suite found in file". Run npm scripts through PowerShell, and call `npm.cmd`, not `npm`: PowerShell resolves `npm` to `npm.ps1`, which swallows the `--` separator, and npm 12 rejects the stray flag (`EUNKNOWNCONFIG`):
 
 ```bash
-powershell.exe -Command "cd 'f:\projects\eligius\eligius' ; npm test -- --run"
+powershell.exe -Command "cd 'f:\projects\eligius\eligius' ; npm.cmd test -- --run"
 ```
 
 ## Commands
