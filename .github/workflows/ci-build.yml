@@ -33,18 +33,28 @@ jobs:
           FORCE_COLOR: 0
         with:
           node-version-file: .nvmrc
-          # Push builds use the npm cache. Release builds (called by
-          # publish.yml with upload-artifact) install fresh, so a poisoned
-          # cache can never end up in the published package. Both lines are
-          # needed: devEngines.packageManager in package.json makes setup-node
-          # turn caching on by itself when `cache` is empty.
-          cache: ${{ !inputs.upload-artifact && 'npm' || '' }}
-          package-manager-cache: ${{ !inputs.upload-artifact }}
+          # No caching here: setup-node looks up the cache directory with
+          # Node's bundled npm, which refuses to run in this repo because of
+          # devEngines.packageManager (onFail: error). The npm cache is
+          # restored below, once the pinned npm is installed.
+          package-manager-cache: false
 
       # setup-node does not install the npm version from package.json, so
-      # install the one pinned in devEngines.packageManager.version.
+      # install the one pinned in devEngines.packageManager.version. A global
+      # install skips the devEngines check, so the bundled npm can do this.
       - name: Install pinned npm
         run: npm install -g "npm@$(node -p "require('./package.json').devEngines.packageManager.version")"
+
+      # Push builds use the npm cache. Release builds (called by publish.yml
+      # with upload-artifact) install fresh, so a poisoned cache can never end
+      # up in the published package.
+      - name: Restore npm cache
+        if: ${{ !inputs.upload-artifact }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
 
       - name: Install dependencies
         run: npm ci
