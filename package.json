@@ -90,7 +90,7 @@
     "fix": "biome check --write ."
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
+    "@biomejs/biome": "2.6.10",
     "@rollup/plugin-alias": "6.0.1",
     "@types/fs-extra": "11.0.4",
     "@types/jquery": "4.0.1",
@@ -110,7 +110,7 @@
     "rimraf": "6.1.4",
     "ts-json-schema-generator": "2.10.0",
     "ts-morph": "28.0.0",
-    "tsdown": "0.23.7",
+    "tsdown": "0.23.8",
     "tsx": "4.23.15",
     "typedoc": "0.28.20",
     "typegraph-mcp": "^0.9.56",
