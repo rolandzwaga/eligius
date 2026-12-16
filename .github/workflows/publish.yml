@@ -42,7 +42,7 @@ jobs:
       # Configures the npmjs registry. OIDC trusted publishing needs
       # npm >= 11.5.1; the pinned npm installed below covers that.
       - name: Use Node from .nvmrc
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           registry-url: 'https://registry.npmjs.org'
@@ -63,6 +63,6 @@ jobs:
       # No token: trusted publishing uses the OIDC id-token granted above.
       # Provenance is generated automatically.
       - name: Publish
-        uses: JS-DevTools/npm-publish@0fd2f4369c5d6bcfcde6091a7c527d810b9b5c3f # v4.1.5
+        uses: JS-DevTools/npm-publish@adb65b3e0d15329b47ad3b279d8b5afd05ef77ad # v4.1.6
         with:
           strategy: all
