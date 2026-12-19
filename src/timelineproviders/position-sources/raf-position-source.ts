@@ -1,5 +1,8 @@
 import {BasePositionSource} from '@timelineproviders/position-sources/base-position-source.ts';
-import type {ISeekable} from '@timelineproviders/types.ts';
+import type {
+  IFramePositionSource,
+  ISeekable,
+} from '@timelineproviders/types.ts';
 import {animationInterval} from '@util/animation-interval.ts';
 
 /**
@@ -36,7 +39,11 @@ const DEFAULT_TICK_INTERVAL = 100;
  * interval (default: 100 ms). Position values are elapsed seconds, quantised
  * to the tick interval.
  *
- * Implements both `IPositionSource` (via `BasePositionSource`) and `ISeekable`.
+ * Implements `IPositionSource` (via `BasePositionSource`), `ISeekable` and
+ * `IFramePositionSource`: `getFramePosition(frameTime)` reports the
+ * unquantised position between ticks for code that draws every frame.
+ * `suspend()` latches that unquantised position (whole milliseconds, below
+ * the duration) without emitting it, so a pause holds the exact paused time.
  *
  * @example
  * ```typescript
@@ -59,7 +66,10 @@ const DEFAULT_TICK_INTERVAL = 100;
  * await source.seek(30);
  * ```
  */
-export class RafPositionSource extends BasePositionSource implements ISeekable {
+export class RafPositionSource
+  extends BasePositionSource
+  implements ISeekable, IFramePositionSource
+{
   // ─────────────────────────────────────────────────────────────────────────
   // State
   // ─────────────────────────────────────────────────────────────────────────
@@ -78,6 +88,12 @@ export class RafPositionSource extends BasePositionSource implements ISeekable {
    * loop wrap.
    */
   private _sessionElapsedOffset = 0;
+  /**
+   * Absolute timestamp (in milliseconds, on the animation frame time scale)
+   * at which the current ticking session started: the start animationInterval
+   * returned, or performance.now() when it returned none.
+   */
+  private _sessionStartTime = 0;
 
   // ─────────────────────────────────────────────────────────────────────────
   // Constructor
@@ -107,12 +123,20 @@ export class RafPositionSource extends BasePositionSource implements ISeekable {
   }
 
   protected startTicking(): void {
-    // Emit initial position immediately
-    this.setPosition(this.getPosition());
+    // Anchor the session before emitting the initial position: a position
+    // callback may pause (or seek, or stop) the source synchronously, and the
+    // pause latch must measure against this session, not the previous one.
+    // A nested transition aborts or replaces this session itself.
     this._startSession();
+    this.setPosition(this.getPosition());
   }
 
   protected stopTicking(): void {
+    // suspend() sets the state before calling this; deactivate() and destroy()
+    // call it while still active, and must not latch.
+    if (this.state === 'suspended') {
+      this._latchPausePosition();
+    }
     this._abortTicking();
   }
 
@@ -142,11 +166,31 @@ export class RafPositionSource extends BasePositionSource implements ISeekable {
     // While ticking, restart the session so the clock is anchored to the new
     // position instead of the next tick overwriting it.
     if (this.state === 'active') {
-      this._abortTicking();
       this._startSession();
     }
 
     return clampedPosition;
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // IFramePositionSource Implementation
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Get the unquantised position at an animation frame time.
+   *
+   * While active, the position follows the session clock continuously
+   * instead of the tick grid, never below the last reported position and
+   * never above the duration. Otherwise it is `getPosition()`.
+   *
+   * @param frameTime - Animation frame timestamp in milliseconds
+   * @returns Position in seconds at `frameTime`
+   */
+  getFramePosition(frameTime: number): number {
+    if (this.state !== 'active') {
+      return this.getPosition();
+    }
+    return this._continuousPosition(frameTime);
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -157,18 +201,60 @@ export class RafPositionSource extends BasePositionSource implements ISeekable {
    * Start a ticking session anchored at the current position.
    */
   private _startSession(): void {
+    // Never leave an earlier session's interval running alongside this one
+    this._abortTicking();
     this._sessionStartPosition = this.getPosition();
     this._sessionElapsedOffset = 0;
 
     // Create new abort controller for this ticking session
     this._abortController = new AbortController();
 
-    // Start the animation interval
-    animationInterval(
+    // Start the animation interval and anchor the frame position to the
+    // timestamp its elapsed times are measured from
+    const start = animationInterval(
       this._tickInterval,
       this._abortController.signal,
       this._onTick.bind(this)
     );
+    this._sessionStartTime = start ?? performance.now();
+  }
+
+  /**
+   * Position at an absolute frame time, extrapolated from the session anchor
+   * and clamped to [last reported position, duration].
+   *
+   * There is deliberately no upper clamp at the next tick: a frame callback
+   * usually runs before the tick's own animation frame in the same display
+   * frame, and such a clamp would freeze one frame per tick.
+   *
+   * @param frameTime - Animation frame timestamp in milliseconds
+   * @returns Position in seconds
+   */
+  private _continuousPosition(frameTime: number): number {
+    const elapsed =
+      frameTime - this._sessionStartTime - this._sessionElapsedOffset;
+    const position = this._sessionStartPosition + elapsed / 1000;
+    return Math.min(Math.max(position, this.getPosition()), this.getDuration());
+  }
+
+  /**
+   * Latch the exact pause position: the session clock position now, rounded
+   * to whole milliseconds and kept below the duration, so pausing never
+   * completes the timeline without an 'end' boundary. It never moves the
+   * position backward, and leaves it alone when the clock has not advanced
+   * past it (so a sub-millisecond seek position is not rounded). Not emitted,
+   * because the source is no longer active.
+   */
+  private _latchPausePosition(): void {
+    const continuous = this._continuousPosition(performance.now());
+    if (continuous <= this.getPosition()) {
+      return;
+    }
+    const positionMs = Math.round(continuous * 1000);
+    const latched = Math.min(positionMs / 1000, this.getDuration() - 0.001);
+    if (latched > this.getPosition()) {
+      this.setPosition(latched);
+    }
   }
 
   /**

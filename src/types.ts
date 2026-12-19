@@ -93,6 +93,132 @@ export interface IEngineEventSubscriptionOptions {
 }
 
 /**
+ * Why a frame was delivered.
+ *
+ * - `frame`: a regular frame while playing
+ * - `start`: the first frame after an activation (start, resume, switch activation)
+ * - `pause`, `seek`, `switch`, `stop`: the frame that follows that transport transition
+ * - `loop`: a clocked position source wrapped to the start
+ * - `complete`: a clocked position source ended without looping; the position is the duration
+ * - `gap`: the wall-clock gap between two frames exceeded the maximum frame delta
+ *   (hidden tab, long task)
+ * - `subscribe`: the first frame for a new subscriber while nothing plays
+ * - `invalidate`: a frame requested explicitly while nothing plays
+ */
+export type TFrameCause =
+  | 'frame'
+  | 'start'
+  | 'pause'
+  | 'seek'
+  | 'switch'
+  | 'stop'
+  | 'loop'
+  | 'complete'
+  | 'gap'
+  | 'subscribe'
+  | 'invalidate';
+
+/**
+ * Describes one display frame.
+ *
+ * The engine reuses one object for every frame, so it is only valid during
+ * the handler call. Copy the values you need to keep.
+ */
+export interface IFrameInfo {
+  /**
+   * The animation frame timestamp in milliseconds (`performance.now` timebase).
+   */
+  readonly time: number;
+  /**
+   * The timeline position in seconds, continuous between position source ticks.
+   */
+  readonly position: number;
+  /**
+   * Wall-clock seconds since the previous frame, capped at the maximum frame
+   * delta. 0 for every cause except `frame`.
+   */
+  readonly deltaTime: number;
+  /**
+   * The position minus the position of the previously delivered frame.
+   * 0 when {@link IFrameInfo.jump} is true.
+   */
+  readonly positionDelta: number;
+  /**
+   * The duration of the active timeline in seconds.
+   */
+  readonly duration: number;
+  /**
+   * True while the active position source is playing.
+   */
+  readonly playing: boolean;
+  /**
+   * Why this frame was delivered.
+   */
+  readonly cause: TFrameCause;
+  /**
+   * True when the position did not move continuously since the previous
+   * frame: a seek, switch, stop, loop, gap, or a start at a new position.
+   * Time-integrated state (particles, physics) should be reset.
+   */
+  readonly jump: boolean;
+  /**
+   * The URI of the active timeline.
+   */
+  readonly timelineUri: string;
+  /**
+   * Returns the progress 0..1 of the timeline action with the given name at
+   * {@link IFrameInfo.position}.
+   *
+   * @param actionName - The name of a timeline action
+   * @returns The progress, or `undefined` when the current timeline has no
+   * timeline action with that name
+   */
+  progress(actionName: string): number | undefined;
+}
+
+/**
+ * A synchronous handler that is called once per delivered frame.
+ */
+export type TFrameHandler = (frame: IFrameInfo) => void;
+
+/**
+ * Options for a frame subscription.
+ */
+export interface IFrameSubscriptionOptions {
+  /**
+   * The phase in which the handler runs. In every frame the `update` handlers
+   * run first, then the `render` handlers, then the `overlay` handlers.
+   *
+   * Defaults to `'render'`.
+   */
+  phase?: 'update' | 'render' | 'overlay';
+  /**
+   * Skip `frame` frames whose position did not change.
+   */
+  onlyOnChange?: boolean;
+}
+
+/**
+ * Schedules frame callbacks. It abstracts `requestAnimationFrame` and
+ * `cancelAnimationFrame`, so tests can inject a manual scheduler.
+ */
+export interface IFrameScheduler {
+  /**
+   * Schedules `callback` for the next frame.
+   *
+   * @param callback - Receives the frame timestamp in milliseconds
+   * @returns A handle for {@link IFrameScheduler.cancelFrame}
+   */
+  requestFrame(callback: (time: number) => void): number;
+  /**
+   * Cancels a callback scheduled with {@link IFrameScheduler.requestFrame}.
+   *
+   * @param handle - The handle returned by `requestFrame`
+   */
+  cancelFrame(handle: number): void;
+}
+
+/**
  * Options for {@link EligiusEngine}.
  */
 export interface IEligiusEngineOptions {
@@ -370,7 +496,19 @@ export interface IEligiusEngine {
   start(): Promise<void>;
 
   /**
-   * Pause playback
+   * Pause playback. Emits `pause` when the timeline was playing.
+   *
+   * The engine pauses at the exact paused position: clocked sources (RAF,
+   * video) move to the exact paused time on suspend, instead of the last
+   * position update. When the position moved, the engine dispatches up to
+   * it before pausing: the start and end operations of the actions whose
+   * start or end lies between the last update and the paused position run
+   * synchronously at pause time (wall-clock operations such as `animate`
+   * therefore begin during the pause), and `time` is emitted with the
+   * paused position before `pause`. When the position did not move, no
+   * `time` is emitted. While paused, `position`, the `time` listeners and
+   * the started actions agree, and resuming from the same position starts
+   * or ends nothing again.
    */
   pause(): void;
 

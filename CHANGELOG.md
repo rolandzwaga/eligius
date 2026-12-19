@@ -1,5 +1,28 @@
 # Change Log
 
+## Unreleased (4.4.0)
+
+### Added
+
+- `getActionProgress(range, position, timelineDuration)`: the normalised progress (0..1) of a timeline action's range at a timeline position, exported from `eligius` and `eligius/runtime`. It depends only on the position, so it is correct while scrubbing and after a backward seek. The progress is exactly 1 at and after the end of the range, a zero-length range is 1 from its start on, and an open range (negative end) ends at the timeline duration (0 when that duration is not finite).
+- Frame types `TFrameCause`, `IFrameInfo`, `TFrameHandler`, `IFrameSubscriptionOptions` and `IFrameScheduler`, exported from `eligius` and `eligius/runtime`. They describe the display-rate frames of the upcoming engine frame clock; nothing delivers frames yet.
+- `IFramePositionSource` and the type guard `isFramePositionSource(source)`, exported from `eligius` and `eligius/runtime`. A clocked position source implements `getFramePosition(frameTime)` to report its position at an animation frame timestamp, between its own position updates. `RafPositionSource` implements it: while active it returns the unquantised session clock position (never below the last reported tick, never above the duration) instead of the 100 ms tick grid, and `getPosition()` otherwise. Ticks and action dispatch are unchanged.
+- `VideoPositionSource` implements `IFramePositionSource`: while active, `getFramePosition()` returns `video.currentTime`, which advances between `timeupdate` events (roughly every 250 ms). While the media is seeking or its current time is not finite, and when the source is not active, it returns `getPosition()`.
+
+### Changed
+
+- Pausing a `RafPositionSource` timeline is exact: `engine.position` after `pause()` is the exact paused time (rounded to whole milliseconds), no longer the last 100 ms tick. `suspend()` latches that position without emitting it, never moves the position backward and keeps it below the duration, so a pause cannot complete the timeline. Resuming continues from the latched position. `deactivate()` and `destroy()` do not latch.
+- Pausing a `VideoPositionSource` timeline is exact as well: `suspend()` keeps the media time the video paused at (`video.currentTime`, when finite) as the position, without emitting it, instead of the time of the last `timeupdate`.
+- `VideoPositionSource.activate()` emits the position it holds synchronously before it calls `play()`, as `RafPositionSource` does. On a resume the engine therefore sees the unchanged paused position, and the first `timeupdate` after it is dispatched as an interval from the paused position, so short and zero-length actions between the pause and that `timeupdate` are no longer skipped. When a position callback pauses or stops the source during that emit, `play()` is not called.
+- `IPositionSource.suspend()` documents that a clocked source may move its position to the exact paused time without emitting it, and that the engine dispatches up to `getPosition()` right after `suspend()`.
+- When a `VideoPositionSource` media ends naturally, the source first reports the media duration as its position (when the duration is finite and the last reported position is below it), then emits the `'end'` boundary, as `RafPositionSource` already did. Actions between the last `timeupdate` and the end of the media are now started or ended, and actions ending at the duration are ended, before the timeline completes. With `loop`, the duration is reported before the `'end'` and `'start'` boundaries.
+- `engine.pause()` dispatches up to the paused position: when the source moved to a new position on suspend (the exact pause of RAF and video), the engine emits `'time'` with that position before `'pause'` (and so broadcasts `timeline-time` before `timeline-pause`). The start operations of actions whose start lies between the last tick and the paused position, including zero-length actions, run at pause time, and the end operations of actions ending in that interval run then too. While paused, `engine.position`, `timeline-time` listeners and the started actions agree, and resuming from the same position starts or ends nothing a second time. Wall-clock operations such as `animate` or `animateWithClass` in those start operations therefore begin during the pause. A pause that does not move the position emits no `'time'`.
+
+### Fixed
+
+- `RafPositionSource`: a pause from inside the first position emitted by `activate()` (for example a timeline action at 0 whose start operations broadcast `timeline-pause-request`) latched against the previous session's clock (page uptime on the first start), so the engine paused far ahead of the real position and dispatched every action up to it. The session is now anchored before that position is emitted.
+- `RafPositionSource`: the same nested pause left a ticking interval running that was never aborted, not even by `destroy()`. After a resume it ticked alongside the new session, so positions jumped back and forth and actions were ended and restarted on every tick. Starting a session now aborts any earlier one.
+
 ## 4.3.0
 
 This minor release breaks the public API on purpose: Eligian is its only consumer.

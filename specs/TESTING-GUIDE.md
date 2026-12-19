@@ -15,6 +15,7 @@ Comprehensive documentation for writing and maintaining tests in the Eligius pro
    - [Module Mocking with vi.mock()](#module-mocking-with-vimock)
    - [Advanced: vi.hoisted() Pattern](#advanced-vihoisted-pattern)
    - [Native media elements (HTMLMediaElement) in jsdom](#native-media-elements-htmlmediaelement-in-jsdom)
+   - [Display frames (frame scheduler)](#display-frames-frame-scheduler)
 5. [Timer Mocking](#timer-mocking)
    - [Using Fake Timers](#using-fake-timers)
    - [Timer API Reference](#timer-api-reference)
@@ -453,6 +454,35 @@ test('given a pending init, when the last source fails, then init() rejects', as
 - Install the stubs in every describe that creates an element, including tests that only call `destroy()`, so no "Not implemented" line reaches the output. Do not stub the prototype globally in `src/test/setup.ts`: it would hide jsdom gaps from other specs.
 
 See `src/test/unit/timelineproviders/position-sources/video-position-source.spec.ts` for the full set.
+
+### Display frames (frame scheduler)
+
+Code that draws at display rate (the `FrameClock` in `src/util/frame-clock.ts`, and the engine frame API built on it) takes its animation frames from an `IFrameScheduler` (`requestFrame`/`cancelFrame`) instead of calling `requestAnimationFrame` itself. Pass a manual scheduler from `src/test/fixtures/frame-scheduler-factory.ts`, so no global is stubbed and every frame runs exactly when the test says:
+
+```typescript
+import {
+  createFrameRecorder,
+  createManualFrameScheduler,
+} from '@test/fixtures/frame-scheduler-factory.ts';
+
+const manual = createManualFrameScheduler();
+const clock = new FrameClock(host, manual.scheduler, {maxFrameDelta: 0.1});
+const recorder = createFrameRecorder();
+clock.subscribe(recorder.handler);
+
+// nothing plays, so the subscriber gets one frame showing the resting position
+manual.flush(1000); // runs the callbacks queued before this call, at time 1000
+
+expect(recorder.frames).toHaveLength(1);
+expect(recorder.frames[0]).toMatchObject({cause: 'subscribe', deltaTime: 0});
+expect(manual.pending()).toBe(0);
+```
+
+- `flush(time)` runs every callback queued before the call with `time` as the frame timestamp and returns how many ran; callbacks queued during the flush wait for the next one. `pending()` counts the queued callbacks, `cancelled` lists the handles passed to `cancelFrame`.
+- The engine reuses one `IFrameInfo` object for every frame, so never keep the frame a handler received. `createFrameRecorder()` returns a `handler` that copies each frame into `frames` (without `progress`, which reads the live position).
+- Do not stub `requestAnimationFrame` with `vi.stubGlobal` for frame specs; the manual scheduler replaces it.
+
+See `src/test/unit/util/frame-clock.spec.ts` for the full set.
 
 ---
 

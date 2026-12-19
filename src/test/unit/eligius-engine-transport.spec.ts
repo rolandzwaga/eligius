@@ -734,6 +734,115 @@ describe('EligiusEngine transport commands', () => {
       expect(pause).not.toHaveBeenCalled();
     });
 
+    /**
+     * A manual source that, like RafPositionSource and VideoPositionSource,
+     * moves its position to the exact paused time on suspend without
+     * emitting it.
+     */
+    function createLatchingSource(latch: number): ManualSource {
+      const source = createManualPositionSource();
+      const suspend = source.suspend;
+      source.suspend = vi.fn(() => {
+        suspend();
+        // Not emitted: the source is suspended by now.
+        source.report(latch);
+      });
+      return source;
+    }
+
+    test('given a playing engine whose source latches 3.04 on suspend after a last tick of 3.0, when pause() is called, then time 3.04 is emitted before pause', async () => {
+      const source = createLatchingSource(3.04);
+      const engine = createEngine([{uri: 't1', source}]);
+      const events: string[] = [];
+      await engine.init();
+      await engine.start();
+      source.report(3);
+      engine.on('time', position => events.push(`time ${position}`));
+      engine.on('pause', () => events.push('pause'));
+
+      engine.pause();
+
+      expect(events).toEqual(['time 3.04', 'pause']);
+      expect(engine.position).toBe(3.04);
+    });
+
+    test('given a zero-length action at 3.02, when pause() latches 3.04, then the action is started before pause', async () => {
+      const log: string[] = [];
+      const source = createLatchingSource(3.04);
+      const zero = recordingAction(log, 'Z', 3.02, 3.02);
+      const engine = createEngine([{uri: 't1', source, actions: [zero]}]);
+      await engine.init();
+      await engine.start();
+      source.report(3);
+      engine.on('pause', () => log.push('pause'));
+
+      engine.pause();
+      await flush();
+
+      expect(log).toEqual(['Z-start', 'Z-end', 'pause']);
+      expect(zero.active).toBe(false);
+    });
+
+    test('given an action starting at 3.02, when pause() latches 3.04, then the action is active while paused', async () => {
+      const log: string[] = [];
+      const source = createLatchingSource(3.04);
+      const action = recordingAction(log, 'A', 3.02, 5);
+      const engine = createEngine([{uri: 't1', source, actions: [action]}]);
+      await engine.init();
+      await engine.start();
+      source.report(3);
+
+      engine.pause();
+      await flush();
+
+      expect(log).toEqual(['A-start']);
+      expect(action.active).toBe(true);
+      expect(engine.playState).toBe('paused');
+    });
+
+    test('given a paused engine latched at 3.04, when start() resumes and the source re-emits 3.04, then no action is started or ended a second time', async () => {
+      const log: string[] = [];
+      const source = createLatchingSource(3.04);
+      const zero = recordingAction(log, 'Z', 3.02, 3.02);
+      const action = recordingAction(log, 'A', 3.02, 5);
+      const engine = createEngine([
+        {uri: 't1', source, actions: [zero, action]},
+      ]);
+      await engine.init();
+      await engine.start();
+      source.report(3);
+      engine.pause();
+      await flush();
+      expect(log).toEqual(['Z-start', 'Z-end', 'A-start']);
+      const times: number[] = [];
+      engine.on('time', position => times.push(position));
+
+      await engine.start();
+      await flush();
+
+      expect(source.activate).toHaveBeenCalledTimes(2);
+      expect(log).toEqual(['Z-start', 'Z-end', 'A-start']);
+      expect(action.active).toBe(true);
+      expect(times).toEqual([]);
+    });
+
+    test('given a source that does not latch (position unchanged), when pause() is called, then no time event is emitted', async () => {
+      const source = createManualPositionSource();
+      const engine = createEngine([{uri: 't1', source}]);
+      await engine.init();
+      await engine.start();
+      source.report(3);
+      const time = vi.fn();
+      const pause = vi.fn();
+      engine.on('time', time);
+      engine.on('pause', pause);
+
+      engine.pause();
+
+      expect(time).not.toHaveBeenCalled();
+      expect(pause).toHaveBeenCalledTimes(1);
+    });
+
     test('given a playing engine, when start() is called again, then start is emitted once', async () => {
       const engine = createEngine([
         {uri: 't1', source: createManualPositionSource()},

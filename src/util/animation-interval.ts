@@ -21,17 +21,24 @@
  * throws does not stop the interval: the next frame is still scheduled and
  * the error is rethrown to the frame's caller.
  *
+ * The start timestamp is returned so the caller can anchor its own clock to
+ * it: an absolute time on the same scale as animation frame timestamps
+ * (`document.timeline.currentTime`, or `performance.now()` without it).
+ * Elapsed time passed to `callback` is measured from this value.
+ *
  * @param ms - Interval length in milliseconds
  * @param signal - Aborting this signal stops the interval
  * @param callback - Receives elapsed milliseconds since start
+ * @returns The start timestamp in milliseconds, or `undefined` when the
+ * signal was already aborted and nothing was scheduled
  */
 export function animationInterval(
   ms: number,
   signal: AbortSignal,
   callback: (elapsed: number) => void
-): void {
+): number | undefined {
   if (signal.aborted) {
-    return;
+    return undefined;
   }
 
   // Prefer currentTime, as it'll better sync animations queued in the
@@ -91,4 +98,6 @@ export function animationInterval(
   );
 
   scheduleFrame(start);
+
+  return start;
 }

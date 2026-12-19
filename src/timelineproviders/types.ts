@@ -98,10 +98,18 @@ export interface IPositionSource {
   activate(): Promise<void>;
 
   /**
-   * Suspend the position source, preserving current position.
+   * Suspend the position source, keeping its position for later resumption.
    *
-   * Transitions state from `active` to `suspended`.
-   * Position updates stop but position is preserved for later resumption.
+   * Transitions state from `active` to `suspended`, and position updates
+   * stop. A clocked source may move its position forward to the exact paused
+   * time during `suspend()` (as `RafPositionSource` and
+   * `VideoPositionSource` do) instead of keeping the last emitted position.
+   * That position is not emitted: a source never emits while suspended. The
+   * engine reads `getPosition()` right after `suspend()` and dispatches the
+   * timeline actions up to it, so `engine.position` and the started actions
+   * reflect the exact paused time. On the next `activate()` a source should
+   * emit the position it holds before any new one, so the engine sees the
+   * unchanged position and starts or ends nothing again.
    */
   suspend(): void;
 
@@ -211,6 +219,61 @@ export function isSeekable(
   source: IPositionSource
 ): source is IPositionSource & ISeekable {
   return 'seek' in source && typeof (source as ISeekable).seek === 'function';
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// IFramePositionSource
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Interface for clocked position sources that can report their position at an
+ * arbitrary animation frame time, between their own position updates.
+ *
+ * A source's `onPosition` updates drive action dispatch and may be coarse
+ * (`RafPositionSource` ticks every 100 ms by default). Code that draws every
+ * display frame reads `getFramePosition(frameTime)` instead, which follows
+ * the source's clock continuously. Sources without a clock of their own
+ * (scroll, keyboard) do not implement it; callers fall back to
+ * `getPosition()`.
+ *
+ * @example
+ * ```typescript
+ * requestAnimationFrame(time => {
+ *   const position = isFramePositionSource(source)
+ *     ? source.getFramePosition(time)
+ *     : source.getPosition();
+ *   render(position);
+ * });
+ * ```
+ */
+export interface IFramePositionSource {
+  /**
+   * Get the position at an animation frame time.
+   *
+   * While the source is not active this returns `getPosition()`. While it is
+   * active the result is never below `getPosition()` and never above
+   * `getDuration()`.
+   *
+   * @param frameTime - Animation frame timestamp in milliseconds, on the
+   * `requestAnimationFrame` / `performance.now()` time scale
+   * @returns Position in seconds (or source-specific units) at `frameTime`
+   */
+  getFramePosition(frameTime: number): number;
+}
+
+/**
+ * Type guard to check if a position source reports frame positions.
+ *
+ * @param source - Position source to check
+ * @returns `true` if source implements IFramePositionSource
+ */
+export function isFramePositionSource(
+  source: IPositionSource
+): source is IPositionSource & IFramePositionSource {
+  return (
+    'getFramePosition' in source &&
+    typeof (source as IFramePositionSource).getFramePosition === 'function'
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

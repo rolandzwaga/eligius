@@ -14,7 +14,11 @@ import {
   type VideoPositionSourceConfig,
   type VideoSource,
 } from '@timelineproviders/position-sources/video-position-source.ts';
-import {isSeekable, type TBoundary} from '@timelineproviders/types.ts';
+import {
+  isFramePositionSource,
+  isSeekable,
+  type TBoundary,
+} from '@timelineproviders/types.ts';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1084,6 +1088,218 @@ describe('VideoPositionSource end of media', () => {
     emitMediaEvent(video, 'ended');
 
     expect(onBoundary).not.toHaveBeenCalled();
+  });
+
+  test('given a playing non-looping video whose last timeupdate was 9.8 of 10, when ended fires, then position 10 is emitted before the end boundary', async () => {
+    const {source, video} = await activeSource({duration: 10});
+    video.currentTime = 9.8;
+    emitMediaEvent(video, 'timeupdate');
+    const events: string[] = [];
+    source.onPosition(position => events.push(`position ${position}`));
+    source.onBoundaryReached(boundary => events.push(`boundary ${boundary}`));
+
+    emitMediaEvent(video, 'ended');
+
+    expect(events).toEqual(['position 10', 'boundary end']);
+    expect(source.state).toBe('inactive');
+  });
+
+  test('given a video at the duration already reported, when ended fires, then no position is emitted again before the end boundary', async () => {
+    const {source, video} = await activeSource({duration: 10});
+    video.currentTime = 10;
+    emitMediaEvent(video, 'timeupdate');
+    const events: string[] = [];
+    source.onPosition(position => events.push(`position ${position}`));
+    source.onBoundaryReached(boundary => events.push(`boundary ${boundary}`));
+
+    emitMediaEvent(video, 'ended');
+
+    expect(events).toEqual(['boundary end']);
+  });
+
+  test('given unbounded media (duration Infinity), when ended fires, then no position is emitted before the end boundary', async () => {
+    const {source, video} = await activeSource({duration: Infinity});
+    video.currentTime = 9.8;
+    emitMediaEvent(video, 'timeupdate');
+    const events: string[] = [];
+    source.onPosition(position => events.push(`position ${position}`));
+    source.onBoundaryReached(boundary => events.push(`boundary ${boundary}`));
+
+    emitMediaEvent(video, 'ended');
+
+    expect(events).toEqual(['boundary end']);
+  });
+
+  test('given a looping video whose last timeupdate was 9.8 of 10, when ended fires, then position 10, the end boundary, position 0 and the start boundary follow in order', async () => {
+    const {source, video} = await activeSource({duration: 10});
+    source.loop = true;
+    video.currentTime = 9.8;
+    emitMediaEvent(video, 'timeupdate');
+    const events: string[] = [];
+    source.onPosition(position => events.push(`position ${position}`));
+    source.onBoundaryReached(boundary => events.push(`boundary ${boundary}`));
+
+    emitMediaEvent(video, 'ended');
+
+    expect(events).toEqual([
+      'position 10',
+      'boundary end',
+      'position 0',
+      'boundary start',
+    ]);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Frame position and exact pause
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('VideoPositionSource frame position', () => {
+  test('given a source, then isFramePositionSource recognises it', () => {
+    expect(isFramePositionSource(new VideoPositionSource(config()))).toBe(true);
+  });
+
+  test('given an active source with video.currentTime 3.21 and last timeupdate 3.0, then getFramePosition returns 3.21', async () => {
+    const {source, video} = await activeSource();
+    video.currentTime = 3;
+    emitMediaEvent(video, 'timeupdate');
+    video.currentTime = 3.21;
+
+    expect(source.getPosition()).toBe(3);
+    expect(source.getFramePosition(1234)).toBe(3.21);
+  });
+
+  test('given video.seeking is true, then getFramePosition returns getPosition()', async () => {
+    const {source, video} = await activeSource();
+    video.currentTime = 3;
+    emitMediaEvent(video, 'timeupdate');
+    video.currentTime = 30;
+    Object.defineProperty(video, 'seeking', {configurable: true, value: true});
+
+    expect(source.getFramePosition(1234)).toBe(3);
+  });
+
+  test('given currentTime is NaN, then getFramePosition returns getPosition()', async () => {
+    const {source, video} = await activeSource();
+    video.currentTime = 3;
+    emitMediaEvent(video, 'timeupdate');
+    setMediaProperty(video, 'currentTime', Number.NaN);
+
+    expect(source.getFramePosition(1234)).toBe(3);
+  });
+
+  test('given a suspended source, then getFramePosition returns getPosition() and not the media time', async () => {
+    const {source, video} = await activeSource();
+    video.currentTime = 4;
+    source.suspend();
+    video.currentTime = 7;
+
+    expect(source.getFramePosition(1234)).toBe(4);
+  });
+
+  test('given an uninitialised source, then getFramePosition returns 0', () => {
+    const source = new VideoPositionSource(config());
+
+    expect(source.getFramePosition(1234)).toBe(0);
+  });
+});
+
+describe('VideoPositionSource exact pause', () => {
+  test('given a playing video with currentTime 5.37 and last timeupdate 5.2, when suspend(), then getPosition() is 5.37 and no position callback fires', async () => {
+    const {source, video} = await activeSource();
+    video.currentTime = 5.2;
+    emitMediaEvent(video, 'timeupdate');
+    video.currentTime = 5.37;
+    const onPosition = vi.fn();
+    source.onPosition(onPosition);
+
+    source.suspend();
+
+    expect(source.getPosition()).toBe(5.37);
+    expect(onPosition).not.toHaveBeenCalled();
+  });
+
+  test('given a suspended source latched at 5.37, when activate() is awaited and timeupdate fires at 5.37, then the position callback receives 5.37 on resume and on the timeupdate', async () => {
+    const {source, video} = await activeSource();
+    video.currentTime = 5.37;
+    source.suspend();
+    const positions: number[] = [];
+    source.onPosition(position => positions.push(position));
+
+    await source.activate();
+    emitMediaEvent(video, 'timeupdate');
+
+    expect(positions).toEqual([5.37, 5.37]);
+  });
+
+  test('given a suspended source latched at 3.04, when activate() is called, then 3.04 is emitted synchronously, before play() resolves', async () => {
+    const {source, video} = await activeSource();
+    video.currentTime = 3.04;
+    source.suspend();
+    const play = deferred<void>();
+    media.play.mockReturnValueOnce(play.promise);
+    const positions: number[] = [];
+    source.onPosition(position => positions.push(position));
+
+    const activation = source.activate();
+
+    expect(positions).toEqual([3.04]);
+    play.resolve();
+    await activation;
+    expect(source.state).toBe('active');
+  });
+
+  test('given a position callback that suspends on the resume emit, when activate() is awaited, then play() is not called and the source stays suspended', async () => {
+    const {source, video} = await activeSource();
+    video.currentTime = 3.04;
+    source.suspend();
+    source.onPosition(() => source.suspend());
+    media.play.mockClear();
+
+    await source.activate();
+
+    expect(media.play).not.toHaveBeenCalled();
+    expect(source.state).toBe('suspended');
+    expect(source.getPosition()).toBe(3.04);
+  });
+
+  test('given currentTime is NaN, when suspend(), then the last reported position is kept', async () => {
+    const {source, video} = await activeSource();
+    video.currentTime = 5.2;
+    emitMediaEvent(video, 'timeupdate');
+    setMediaProperty(video, 'currentTime', Number.NaN);
+
+    source.suspend();
+
+    expect(source.getPosition()).toBe(5.2);
+  });
+
+  test('given an active source, when deactivate(), then getPosition() is 0 and nothing is emitted', async () => {
+    const {source, video} = await activeSource();
+    video.currentTime = 5.2;
+    emitMediaEvent(video, 'timeupdate');
+    video.currentTime = 5.37;
+    const onPosition = vi.fn();
+    const onBoundary = vi.fn();
+    source.onPosition(onPosition);
+    source.onBoundaryReached(onBoundary);
+
+    source.deactivate();
+
+    expect(source.getPosition()).toBe(0);
+    expect(onPosition).not.toHaveBeenCalled();
+    expect(onBoundary).not.toHaveBeenCalled();
+  });
+
+  test('given an active source, when destroy(), then no position callback fires', async () => {
+    const {source, video} = await activeSource();
+    video.currentTime = 5.37;
+    const onPosition = vi.fn();
+    source.onPosition(onPosition);
+
+    source.destroy();
+
+    expect(onPosition).not.toHaveBeenCalled();
   });
 });
 

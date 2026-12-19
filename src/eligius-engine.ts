@@ -576,6 +576,13 @@ export class EligiusEngine implements IEligiusEngine {
   /**
    * Pause playback. Emits `pause` when the timeline was playing. A `start()`
    * that has not activated the timeline yet is cancelled.
+   *
+   * Clocked sources (RAF, video) move to the exact paused time on suspend
+   * without emitting it. The engine then dispatches up to that position, so
+   * the actions whose start or end lies between the last tick and the paused
+   * time are started or ended now, and emits `time` before `pause`. While
+   * paused, `position`, the `time` listeners and the started actions agree,
+   * and resuming from the same position starts or ends nothing again.
    */
   pause(): void {
     const source = this._activePositionSource;
@@ -588,6 +595,7 @@ export class EligiusEngine implements IEligiusEngine {
       return;
     }
     source.suspend();
+    this._onTimeHandler(source.getPosition());
     this._emitter.emit('pause');
   }
 

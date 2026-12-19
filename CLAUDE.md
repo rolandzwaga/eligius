@@ -54,7 +54,7 @@ eligius/
       helper/               # Operation helper utilities
       metadata/             # GENERATED operation metadata (gitignored except types.ts)
     test/
-      fixtures/             # action-factory, engine-services-factory, eventbus-factory, jquery-factory, video-element-factory
+      fixtures/             # action-factory, engine-services-factory, eventbus-factory, frame-scheduler-factory, jquery-factory, video-element-factory
       dist/                 # Specs against the built package (npm run test:published only)
       integration/
       unit/                 # Mirrors src/ layout
@@ -228,7 +228,8 @@ Never use `../../..` paths across modules.
 - Environment is jsdom with `globals: true`. `pool: 'vmThreads'` gives each file its own VM context. Mock globals with `vi.stubGlobal`, never assign to `window` or `global`.
 - `clearMocks`, `restoreMocks`, `unstubEnvs`, `unstubGlobals` are all on, so mocks reset between tests automatically.
 - Mock peer dependencies. `src/test/setup.ts` already mocks `lottie-web` globally.
-- Use the fixtures in `src/test/fixtures/` (`action-factory`, `engine-services-factory`, `eventbus-factory`, `jquery-factory`, `video-element-factory`) instead of hand-rolling mocks. `createMockServices({actions, imports, engineRoot})` stands in for `this.services` in operation and controller specs.
+- Use the fixtures in `src/test/fixtures/` (`action-factory`, `engine-services-factory`, `eventbus-factory`, `frame-scheduler-factory`, `jquery-factory`, `video-element-factory`) instead of hand-rolling mocks. `createMockServices({actions, imports, engineRoot})` stands in for `this.services` in operation and controller specs.
+- Frames: pass `createManualFrameScheduler()` (`src/test/fixtures/frame-scheduler-factory.ts`) as the `IFrameScheduler` and drive frames with `flush(time)`; never stub `requestAnimationFrame` for frame clock specs. `createFrameRecorder()` copies each frame, because the engine reuses one `IFrameInfo` object.
 - Media elements: jsdom does not implement `play`/`pause`/`load` and never fires media events; use `src/test/fixtures/video-element-factory.ts` (prototype stubs, event helpers, listener tracker).
 - Prefer Given-When-Then test names: `test('given paused timeline, when start called, then playState is playing')`.
 - Coverage reports come from `npm run test:coverage -- --run`. Coverage excludes `src/tools`, `src/test`, generated `metadata/` dirs, `types.ts`, and `index.ts` files.
