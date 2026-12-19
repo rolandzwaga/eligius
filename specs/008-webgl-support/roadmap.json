@@ -1,0 +1,602 @@
+{
+  "phases": [
+    {
+      "number": 1,
+      "name": "Frame clock and action progress (F1 + F2)",
+      "goal": "Hosts and controllers draw at display rate in sync with every transport transition and read the progress of any timeline action. Usable without phases 2 and 3.",
+      "estimate": "6.5 days for one developer with an AI assistant",
+      "increments": [
+        {
+          "id": "1.1",
+          "name": "getActionProgress pure function",
+          "description": "Create src/action/action-progress.ts exporting getActionProgress(range: IStrictDuration, position: number, timelineDuration: number): number. Rules: a NaN position gives 0; position < start gives 0; a zero-length range (end === start) gives 1 from start on; an open end (end < 0) ends at timelineDuration, and gives 0 when timelineDuration is not finite or not greater than start; otherwise clamp((position - start) / (end - start), 0, 1), so position >= end gives exactly 1 although ranges are half-open. Pure, imports only types. Export it from src/action/index.ts, which src/index.ts and src/runtime.ts already re-export.",
+          "files": [
+            "src/action/action-progress.ts",
+            "src/action/index.ts",
+            "src/test/unit/action/action-progress.spec.ts"
+          ],
+          "tests": [
+            "action-progress.spec.ts: given range [2,4], when position is 3, then progress is 0.5",
+            "given range [2,4], when position is 1, then 0; when position is 4 or 10, then 1",
+            "given zero-length range [2,2], when position is 1.99, then 0; when position is 2, then 1",
+            "given open range [2,-1] and timeline duration 10, when position is 6, then 0.5",
+            "given open range [2,-1] and timeline duration Infinity, when position is 6, then 0",
+            "given a NaN position, then 0"
+          ],
+          "exit_criteria": "Spec green; npm run typecheck, npm run lint and npm test -- --run green."
+        },
+        {
+          "id": "1.2",
+          "name": "Frame types and FrameClock core",
+          "description": "Add to src/types.ts: TFrameCause, IFrameInfo, TFrameHandler, IFrameSubscriptionOptions and IFrameScheduler exactly as in the roadmap API design. Create src/util/frame-clock.ts (internal, not exported; imports only types, no jquery, lottie-web or engine) with IFrameClockHost and class FrameClock(host, scheduler, {maxFrameDelta}). This increment covers: subscribe(handler, options) returning an idempotent remover; one subscriber array per phase (update, render, overlay), replaced on change (copy-on-write); setRunning(running); destroy(). At most one pending frame handle. A frame is requested only while subscribers exist and the clock is running. Per frame: read host.readPosition(time), fill ONE reused IFrameInfo object (its progress method is bound once in the constructor and calls host.progress(name, frame.position)), set cause 'frame', deltaTime 0 on the first frame of a run and min(raw seconds, maxFrameDelta) afterwards, and call the handlers. Each handler runs in try/catch; a throwing handler is removed and reported once with console.error. The next frame is requested in a finally block. When running and host.isPlaying() is false, the frame is delivered and the clock stops requesting. Removing the last subscriber cancels the pending frame. After destroy() no handler is ever called. Add src/test/fixtures/frame-scheduler-factory.ts: createManualFrameScheduler() returning {scheduler, pending(), flush(time), cancelled} (callbacks queued during a flush wait for the next flush) and createFrameRecorder() (a handler that copies each frame into an array).",
+          "files": [
+            "src/types.ts",
+            "src/util/frame-clock.ts",
+            "src/test/fixtures/frame-scheduler-factory.ts",
+            "src/test/unit/util/frame-clock.spec.ts"
+          ],
+          "tests": [
+            "frame-clock.spec.ts: given no subscribers, when setRunning(true), then no frame is requested",
+            "given one subscriber and a running clock, when three frames are flushed 16 ms apart, then the handler receives three frames with cause 'frame' and deltaTime 0, 0.016 and 0.016",
+            "given two flushed frames, then the handler received the same frame object both times",
+            "given two handlers where the first throws, when two frames are flushed, then the second runs twice, the first runs once and console.error is called once",
+            "given handler A removes handler B during a frame, then B is not called in that frame",
+            "given the last subscriber is removed, then the pending frame is cancelled",
+            "given a running clock whose host stops playing, when a frame is flushed, then that frame is delivered with playing false and no further frame is requested",
+            "given destroy(), when a stale frame callback fires, then no handler is called"
+          ],
+          "exit_criteria": "frame-clock.spec green; FrameClock imports nothing but types; all gates green."
+        },
+        {
+          "id": "1.3",
+          "name": "FrameClock causes, holds and change flags",
+          "description": "Extend FrameClock. request(cause) schedules a frame when none is pending. Coalescing: the transport causes start, pause, seek, switch, stop and loop replace each other (last wins); subscribe and invalidate are only kept when nothing else is pending. A subscribe() while not running requests 'subscribe'. Per frame, in order: (1) position = host.readPosition(time); undefined means hold: no handler runs, the pending cause is kept, and the next frame is requested only while running. (2) cause = the pending cause, else 'complete' when running and not host.isPlaying(), else 'gap' when the raw wall delta exceeds maxFrameDelta, else 'frame'. (3) jump = cause is seek, switch, stop, loop or gap, or cause is start and the position differs from the last delivered position. (4) deltaTime = 0 for every cause except 'frame'. (5) positionDelta = 0 when jump or on the first delivered frame, else position minus the last delivered position. (6) update handlers run before render handlers, and render handlers before overlay handlers. (7) a handler subscribed with onlyOnChange is skipped when cause is 'frame', positionDelta is 0 and it has already received a frame.",
+          "files": [
+            "src/util/frame-clock.ts",
+            "src/test/unit/util/frame-clock.spec.ts"
+          ],
+          "tests": [
+            "given an idle clock with a subscriber, when request('seek') then request('pause') happen before one flush, then exactly one frame with cause 'pause' is delivered and nothing more is requested",
+            "given a pending 'stop', when request('invalidate') follows, then the delivered cause is 'stop'",
+            "given an idle clock, when a handler subscribes, then one frame with cause 'subscribe' is delivered",
+            "given readPosition returns undefined on a running clock, when a frame is flushed, then no handler runs and another frame is requested",
+            "given readPosition returns undefined on an idle clock with a pending 'seek', when a frame is flushed, then nothing more is requested and the 'seek' cause is delivered on the next request",
+            "given a running clock with maxFrameDelta 0.1, when 500 ms pass between frames, then the frame has cause 'gap', jump true and deltaTime 0",
+            "given a running clock whose host stops playing with no pending cause, then the last frame has cause 'complete' and jump false",
+            "given a 'seek' frame, then deltaTime is 0, jump is true and positionDelta is 0",
+            "given update, render and overlay handlers subscribed in reverse order, when a frame is flushed, then they run update, render, overlay",
+            "given an onlyOnChange handler and two frames at the same position, then it is called for the first frame only"
+          ],
+          "exit_criteria": "All gates green."
+        },
+        {
+          "id": "1.4",
+          "name": "Continuous RAF position",
+          "description": "animationInterval (src/util/animation-interval.ts, internal, not exported from index.ts) returns the start timestamp it uses, or undefined when the signal is already aborted. Add IFramePositionSource {getFramePosition(frameTime: number): number} and isFramePositionSource(source) (same pattern as isSeekable) to src/timelineproviders/types.ts. RafPositionSource implements it: _startSession stores _sessionStartTime = the returned start ?? performance.now(); a private _continuousPosition(t) = sessionStartPosition + (t - sessionStartTime - sessionElapsedOffset) / 1000, clamped to [getPosition(), getDuration()]; getFramePosition(t) returns it while active and getPosition() otherwise. There is deliberately NO upper clamp at lastReported + tickInterval: the frame clock's rAF usually runs before the tick's rAF in the same frame, and that clamp would freeze one frame per tick (10 Hz judder). The tick grid, dispatch and every existing test stay unchanged.",
+          "files": [
+            "src/util/animation-interval.ts",
+            "src/timelineproviders/types.ts",
+            "src/timelineproviders/position-sources/raf-position-source.ts",
+            "src/test/unit/util/animation-interval.spec.ts",
+            "src/test/unit/timelineproviders/types.spec.ts",
+            "src/test/unit/timelineproviders/position-sources/raf-position-source.spec.ts"
+          ],
+          "tests": [
+            "animation-interval.spec.ts: given performance.now is 50000 and no document.timeline, when animationInterval starts, then it returns 50000",
+            "animation-interval.spec.ts: given an aborted signal, then it returns undefined",
+            "types.spec.ts: given a RafPositionSource, then isFramePositionSource is true; given a plain IPositionSource object, then false",
+            "raf-position-source.spec.ts: given an active source anchored at t0 with ticks up to 1.0 s, when getFramePosition(t0 + 1050), then it returns 1.05",
+            "given the last reported tick is 1.0 and the next tick is late, when getFramePosition(t0 + 1130), then it returns 1.13",
+            "given duration 60, when getFramePosition is read past 60 s, then it returns 60",
+            "given a looping source that wrapped at 60, when getFramePosition is read 50 ms after the wrap grid point, then it returns 0.05",
+            "given an active source, when seek(30) and getFramePosition(newAnchor + 20), then it returns 30.02",
+            "given a suspended source, then getFramePosition equals getPosition()",
+            "given animationInterval returns undefined, when the session starts, then the anchor is performance.now()"
+          ],
+          "exit_criteria": "Existing RAF and animationInterval specs unchanged and green; all gates green."
+        },
+        {
+          "id": "1.5",
+          "name": "Exact pause in RafPositionSource",
+          "description": "In RafPositionSource.stopTicking, when this.state === 'suspended' (suspend() sets the state before calling stopTicking, base-position-source.ts:181-190; deactivate() and destroy() call it while the state is still 'active', base-position-source.ts:194-205), compute _continuousPosition(performance.now()), round it to whole milliseconds, clamp it to [getPosition(), getDuration() - 0.001] and call setPosition with it before aborting. It is not emitted because the source is not active. The latch never reaches the duration, so pausing can never complete the timeline without an 'end' boundary. Add a CHANGELOG Unreleased entry: engine.position after pause() is the exact paused time, no longer the last 100 ms tick.",
+          "files": [
+            "src/timelineproviders/position-sources/raf-position-source.ts",
+            "src/test/unit/timelineproviders/position-sources/raf-position-source.spec.ts",
+            "CHANGELOG.md"
+          ],
+          "tests": [
+            "raf-position-source.spec.ts: given an active source whose last tick was 2.0 and performance.now 40 ms later, when suspend(), then getPosition() is 2.04 and no position callback fires",
+            "given a source latched at 2.04, when activated again and 1000 ms elapse, then the reported position is 3.04",
+            "given an active source, when deactivate(), then getPosition() is 0 and no position callback fires",
+            "given an active source, when destroy(), then no position callback fires",
+            "given no wall time passes between the last tick and suspend, then the position equals the last tick",
+            "given duration 10 and a continuous position of 10.05, when suspend(), then getPosition() is 9.999"
+          ],
+          "exit_criteria": "All specs green, including the existing suspend and resume tests; all gates green."
+        },
+        {
+          "id": "1.6",
+          "name": "Video frame position, exact pause and natural-end position",
+          "description": "VideoPositionSource implements IFramePositionSource: getFramePosition returns video.currentTime while the source is active, the element is not seeking and currentTime is finite, else getPosition(). stopTicking: after video.pause(), when this.state === 'suspended' and currentTime is finite, setPosition(video.currentTime) (not emitted). _handleEnded (video-position-source.ts:695-705): before emitBoundary('end'), when the duration is finite and greater than getPosition(), call setPosition(duration) like RafPositionSource does (raf-position-source.ts:207-211), so actions between the last timeupdate and the end are dispatched and actions ending at the duration are ended. CHANGELOG entries for both behaviour changes.",
+          "files": [
+            "src/timelineproviders/position-sources/video-position-source.ts",
+            "src/test/unit/timelineproviders/position-sources/video-position-source.spec.ts",
+            "CHANGELOG.md"
+          ],
+          "tests": [
+            "video-position-source.spec.ts: given an active source with video.currentTime 3.21 and last timeupdate 3.0, then getFramePosition returns 3.21",
+            "given video.seeking is true, then getFramePosition returns getPosition()",
+            "given currentTime is NaN, then getFramePosition returns getPosition()",
+            "given a playing video with currentTime 5.37 and last timeupdate 5.2, when suspend(), then getPosition() is 5.37 and no position callback fires",
+            "given an active source, when deactivate(), then getPosition() is 0 and nothing is emitted",
+            "given a playing non-looping video whose last timeupdate was 9.8 of 10, when 'ended' fires, then position 10 is emitted before the 'end' boundary"
+          ],
+          "exit_criteria": "Video and engine specs green; all gates green."
+        },
+        {
+          "id": "1.7",
+          "name": "Engine dispatches up to the pause position",
+          "description": "EligiusEngine.pause() (eligius-engine.ts:579-591): after source.suspend(), call this._onTimeHandler(source.getPosition()) and then emit 'pause'. Effects: actions in (last tick, paused position] are started or ended at pause time (including zero-length actions, which a reconcile can never start because coversPosition is half-open), 'time' is emitted before 'pause', engine.position, timeline-time listeners and the started actions agree while paused, and on resume the source re-emits the same position so the reconcile in _onTimeHandler (eligius-engine.ts:1593-1600) is a no-op. Update the transport and engine specs that assert event order on pause. CHANGELOG: pause emits 'time' before 'pause'; start operations of actions crossed by the latch run at pause time.",
+          "files": [
+            "src/eligius-engine.ts",
+            "src/test/unit/eligius-engine-transport.spec.ts",
+            "src/test/unit/eligius-engine.spec.ts",
+            "CHANGELOG.md"
+          ],
+          "tests": [
+            "eligius-engine-transport.spec.ts: given a playing engine whose source latches 3.04 on suspend after a last tick of 3.0, when pause() is called, then 'time' 3.04 is emitted before 'pause'",
+            "given a zero-length action at 3.02, when pause() latches 3.04, then the action is started before 'pause'",
+            "given a paused engine latched at 3.04, when start() resumes and the source re-emits 3.04, then no action is started or ended a second time",
+            "given a source that does not latch (position unchanged), when pause() is called, then no 'time' event is emitted"
+          ],
+          "exit_criteria": "Transport, engine, adapter and integration specs green; all gates green."
+        },
+        {
+          "id": "1.8",
+          "name": "Engine onFrame: play, pause, stop, destroy",
+          "description": "Add onFrame(handler, options?) => () => void and requestFrame(): void to IEligiusEngine, and frameScheduler?: IFrameScheduler and maxFrameDelta?: number (seconds, default 0.1, validated as a positive finite number like maxCatchUp) to IEligiusEngineOptions. EligiusEngine creates its FrameClock lazily on the first onFrame call; the default scheduler wraps globalThis.requestAnimationFrame and cancelAnimationFrame and is resolved only then, so constructing an engine in Node never touches them. Host: readPosition returns undefined without an active source, else source.getFramePosition(time) for an IFramePositionSource and source.getPosition() otherwise; isPlaying is source.state === 'active'; duration and timelineUri read the active source and URI; progress returns undefined until increment 1.11. Seams: the onActivated callback of the active source (_onFirstFrameCallback) calls setRunning(true) and request('start'); pause() requests 'pause' after emitting 'pause'; stop() requests 'stop'; _destroy() calls clock.destroy() right after _destroyed = true (eligius-engine.ts:1208); requestFrame() requests 'invalidate'. After destroy, onFrame returns a no-op remover and requestFrame does nothing. Update the typed IEligiusEngine doubles: createMockEngine in src/test/unit/adapters/engine-input-adapter.spec.ts:97 and createRejectingEngine in src/test/unit/adapters/engine-eventbus-adapter.spec.ts:532 (the others use 'as unknown as IEligiusEngine'). CHANGELOG: IEligiusEngine.onFrame and requestFrame are required for custom engine classes.",
+          "files": [
+            "src/types.ts",
+            "src/eligius-engine.ts",
+            "src/test/unit/eligius-engine-frame.spec.ts",
+            "src/test/unit/adapters/engine-input-adapter.spec.ts",
+            "src/test/unit/adapters/engine-eventbus-adapter.spec.ts",
+            "CHANGELOG.md"
+          ],
+          "tests": [
+            "eligius-engine-frame.spec.ts: given an engine with a subscriber, when start() resolves and the source fires onActivated, then the next frame has cause 'start', playing true and deltaTime 0",
+            "given a playing engine whose source implements getFramePosition, when frames are flushed, then frame.position equals getFramePosition(frameTime)",
+            "given a source without getFramePosition, then frame.position equals getPosition()",
+            "given a playing engine, when pause() is called, then the next frame has cause 'pause', playing false and position equal to engine.position, and no further frame is requested",
+            "given a playing engine, when stop() is called, then one frame with cause 'stop', position 0 and playing false is delivered",
+            "given a paused engine, when requestFrame() is called, then one frame with cause 'invalidate' at engine.position is delivered",
+            "given a pending frame, when destroy() is called, then the frame is cancelled and no handler runs again",
+            "given no subscribers, when the engine plays, then the scheduler's requestFrame is never called",
+            "given a rejected activation (autoplay blocked), then no 'start' frame is delivered",
+            "given maxFrameDelta 0, when the engine is constructed, then it throws naming options.maxFrameDelta",
+            "given a destroyed engine, when onFrame is called, then it returns a function and the handler is never called"
+          ],
+          "exit_criteria": "New spec green; all existing engine, adapter and integration specs green; typecheck, lint and oxlint green."
+        },
+        {
+          "id": "1.9",
+          "name": "Seek and switch holds",
+          "description": "Frames are held (readPosition returns undefined) for the whole of a seek and of a timeline switch, not only while _seekDepth > 0, because seekComplete waits for the end operations of the actions the seek ended (eligius-engine.ts:657-668) while a RAF source is already re-anchored at the target. Add _pendingSeeks: incremented in seek() after validation, just before the step is scheduled, and decremented in a finally attached to the scheduled promise, so it settles however the step ends (completed, superseded, destroyed). Call request('seek') next to the 'seekComplete' emit (eligius-engine.ts:667); the decrement runs in a microtask, before the next animation frame. Add _switching: set just before previousSource.deactivate() (eligius-engine.ts:835) together with clock.setRunning(false), cleared when timelineChange is emitted (eligius-engine.ts:868) and in a finally when _switchTimeline returns early; request('switch') right after the timelineChange emit. readPosition returns undefined while _pendingSeeks > 0, _seekDepth > 0 or _switching.",
+          "files": [
+            "src/eligius-engine.ts",
+            "src/test/unit/eligius-engine-frame.spec.ts"
+          ],
+          "tests": [
+            "given a playing engine whose source seek is deferred, when frames are flushed during the seek, then no handler runs; when it resolves, then the next frame has cause 'seek' at the target with jump true",
+            "given a playing engine and an action whose end operation is async, when seek() ends it, then no frame is delivered until 'seekComplete' and the first frame after it has cause 'seek'",
+            "given a paused engine, when seek(5) completes, then exactly one frame with cause 'seek', playing false and position 5 is delivered",
+            "given seek(5) superseded by seek(7), when both settle, then only a 'seek' frame at 7 is delivered",
+            "given a playing engine on 'a', when switchTimeline('b', 2) completes and the new source activates, then the frames report timelineUri 'b', the first has cause 'switch' or 'start' and none reports timeline 'a' at position 0",
+            "given switchTimeline('b') followed by pause() before activation, then exactly one frame with cause 'switch' and playing false is delivered",
+            "given two timelines sharing one source object, when switching between them, then frames continue with the new timelineUri",
+            "given a subscriber added while a switch awaits old end operations, then its first frame reports the new timeline"
+          ],
+          "exit_criteria": "All gates green."
+        },
+        {
+          "id": "1.10",
+          "name": "Loop and natural end causes",
+          "description": "Boundaries create frame causes only for clocked sources (isFramePositionSource: RAF and video), because KeyboardStepSource emits 'end' and 'start' for End, Home and wraps (keyboard-step-source.ts:440-491) and ScrollPositionSource at the page edges (scroll-position-source.ts:199-215) while staying active. For a clocked active source: boundary 'end' sets _endedAt = source.getDuration(); boundary 'start' clears _endedAt and requests 'loop' (RAF and video always emit 'end' then 'start' on a wrap, raf-position-source.ts:207-221, video-position-source.ts:700-716). _endedAt is also cleared on activation, seek(), stop(), switchTimeline() and pause(). readPosition returns _endedAt while the active source is 'inactive' and _endedAt is set, so the clock's final 'complete' frame shows the duration while engine.position is 0. Input-driven sources deliver ordinary frames for Home, End and edge scrolls (cause 'frame', a positionDelta of any sign).",
+          "files": [
+            "src/eligius-engine.ts",
+            "src/test/unit/eligius-engine-frame.spec.ts"
+          ],
+          "tests": [
+            "given a looping clocked source that reports duration, 0, 'end' and 'start' in one tick, when the next frame is flushed, then its cause is 'loop', jump is true and the position is near 0",
+            "given a frame computed in the same rAF before the wrap tick, then its position is at most the duration",
+            "given a non-looping clocked source that emits 'end' and deactivates, when the next frame is flushed, then its cause is 'complete', playing is false, the position equals the duration, engine.position is 0 and no further frame is requested",
+            "given a looping timeline that wrapped, when pause() is called at 12.3, then the 'pause' frame reports 12.3",
+            "given a keyboard-like source without getFramePosition that emits 'end' and stays active, then the next frame has cause 'frame' and playing true",
+            "given a 'complete' frame, when start() is called, then the next frame has cause 'start' at the activated position"
+          ],
+          "exit_criteria": "All gates green."
+        },
+        {
+          "id": "1.11",
+          "name": "frame.progress(name)",
+          "description": "Implement the host's progress(name, position): build lazily, per timeline URI, a Map<string, ITimelineAction[]> sorted by start from _getTimelineActionsForUri (timeline action names are not unique, configuration-resolver.ts:501-505); pick the action with that name with the greatest start <= position, or the first one when none has started; return getActionProgress(action.duration, position, source.getDuration()). A name missing from the current timeline returns undefined. A name that no timeline has logs one console.warn per name with a did-you-mean hint from findClosestNames (@util/find-closest-names). No allocation per lookup.",
+          "files": [
+            "src/eligius-engine.ts",
+            "src/test/unit/eligius-engine-frame.spec.ts",
+            "src/test/unit/performance/frame-progress.spec.ts"
+          ],
+          "tests": [
+            "given action 'Reveal' [2,6] on the current timeline, when a frame at position 4 is delivered, then frame.progress('Reveal') is 0.5",
+            "given action [2,4] and a frame at exactly 4 (the action has already ended), then progress is 1",
+            "given two actions named 'Pulse' at [1,2] and [5,6], when frames at 0.5, 3 and 5.5 are delivered, then progress is 0, 1 and 0.5",
+            "given 'Intro' exists only on timeline 'b' and the engine is on 'a', then frame.progress('Intro') is undefined and nothing is logged",
+            "given a name on no timeline, when progress is asked twice, then it is undefined and console.warn is called once with a suggestion",
+            "given a paused engine at 3.5, when seek(2.5) completes for action [2,4], then the 'seek' frame reports 0.25",
+            "frame-progress.spec.ts: given 1000 actions and 10000 frames, then the name index is built once per timeline"
+          ],
+          "exit_criteria": "All gates green."
+        },
+        {
+          "id": "1.12",
+          "name": "Services and factory wiring",
+          "description": "Add onFrame(handler, options?) and requestFrame() to IEngineServices (src/engine-services.ts). EngineServices.setEngine takes Pick<IEligiusEngine, 'engineRoot' | 'onFrame' | 'requestFrame'>; onFrame delegates to the engine and keeps the remover in a Set that it deletes from when the caller unsubscribes, and dispose() runs the remaining removers; both members throw 'the engine was destroyed' after dispose like the other lookups. createUnavailableServices(context) gets throwing members. createMockServices (src/test/fixtures/engine-services-factory.ts) gets an onFrame vi.fn that stores handlers per phase, a requestFrame vi.fn and an emitFrame(partial) helper that fills IFrameInfo defaults and calls the phases in order (extend the returned type, since TMockServices maps every member to a vi.fn). EngineFactory merges frameScheduler: engineOptions?.frameScheduler ?? a scheduler over its windowRef (that window's requestAnimationFrame and cancelAnimationFrame) into the options of every engine it creates, so an engine in an iframe uses that iframe's frames.",
+          "files": [
+            "src/engine-services.ts",
+            "src/engine-factory.ts",
+            "src/test/fixtures/engine-services-factory.ts",
+            "src/test/unit/engine-services.spec.ts",
+            "src/test/unit/engine-factory.spec.ts"
+          ],
+          "tests": [
+            "engine-services.spec.ts: given services with an engine, when onFrame(handler) is called, then engine.onFrame receives the handler and its remover is returned",
+            "given 1000 subscribe and unsubscribe cycles, then the tracked remover set is empty",
+            "given two live subscriptions, when dispose() is called, then both removers ran",
+            "given disposed services, when onFrame or requestFrame is called, then it throws 'the engine was destroyed'",
+            "given createUnavailableServices('lint'), when onFrame is called, then it throws naming lint",
+            "engine-factory.spec.ts: given a factory window with requestAnimationFrame spies, when an engine subscribes to frames, then that window's requestAnimationFrame is called",
+            "given engineOptions.frameScheduler, when an engine subscribes, then that scheduler is used and the window's is not",
+            "given createMockServices(), when emitFrame({position: 2}) is called, then handlers subscribed with onFrame receive a frame at 2"
+          ],
+          "exit_criteria": "Lint node-environment and published lint specs still green; all gates green."
+        },
+        {
+          "id": "1.13",
+          "name": "BaseController.addFrameListener and public BaseController",
+          "description": "Add protected addFrameListener(services: IEngineServices, handler: TFrameHandler, options?: IFrameSubscriptionOptions): void to BaseController (src/controllers/base-controller.ts); it pushes the remover into the listener list, so detach() and the detach inside beginAttach release it. BaseController is not exported today (src/index.ts:1-32), so host controllers cannot extend it: export it from src/index.ts and src/runtime.ts directly, NOT from src/controllers/index.ts, because EligiusResourceImporter imports that barrel as the built-in controller set (eligius-resource-importer.ts:1). ctrls-metadata-generator already skips base-controller.ts (ctrls-metadata-generator.ts:273). TypeDoc with @example.",
+          "files": [
+            "src/controllers/base-controller.ts",
+            "src/index.ts",
+            "src/runtime.ts",
+            "src/test/unit/controllers/BaseController.spec.ts",
+            "src/test/integration/custom-registrations.spec.ts"
+          ],
+          "tests": [
+            "BaseController.spec.ts: given an attached controller, when addFrameListener is used and the mock emits a frame, then the handler receives it",
+            "given a frame listener, when detach() is called, then the remover returned by services.onFrame is called",
+            "given an attached controller with a frame listener, when attach runs again, then the first subscription is removed before the new one is added",
+            "custom-registrations.spec.ts: given a host class extending BaseController, when it is registered under controllers, then registration succeeds (inherited init, attach and detach pass registration-shape.ts:43)"
+          ],
+          "exit_criteria": "npm run ctrls-metadata output unchanged; BaseController is not a built-in controller name; all gates green."
+        },
+        {
+          "id": "1.14",
+          "name": "Phase 1 documentation and export check",
+          "description": "README: section 'Frame clock and action progress' with onFrame, IFrameInfo, the causes, the semantics table of this roadmap, the pause behaviour, maxFrameDelta, onlyOnChange, requestFrame, the 16 ms budget shared by subscribers, and a Lottie scrubbing example written as a host controller with addFrameListener. CLAUDE.md: engine lifecycle (onFrame, requestFrame, frame options), Engine services (onFrame, requestFrame), Timeline providers (IFramePositionSource; clocked sources implement getFramePosition), Controllers (addFrameListener, BaseController public). CHANGELOG Unreleased complete for phase 1. Fix the comment in src/controllers/progressbar-controller.ts that claims timeline-time arrives every frame. Add src/test/published/frame-exports.spec.ts asserting that getActionProgress, isFramePositionSource and BaseController are exported from both eligius and eligius/runtime.",
+          "files": [
+            "README.md",
+            "CLAUDE.md",
+            "CHANGELOG.md",
+            "src/controllers/progressbar-controller.ts",
+            "src/test/published/frame-exports.spec.ts"
+          ],
+          "tests": [
+            "frame-exports.spec.ts: given the built package, when importing eligius and eligius/runtime, then getActionProgress, isFramePositionSource and BaseController are functions in both"
+          ],
+          "exit_criteria": "npm run build, npm run test:published and npm run check:types green; all gates green."
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "name": "Declarative frame parameters (F4)",
+      "goal": "Configuration and the Eligian DSL drive any host object, or the built-in LottieController, frame by frame with setParameter and animateParameter. Bindings are tied to action runs, so they never leak across loop wraps or scrubs.",
+      "estimate": "4 days for one developer with an AI assistant",
+      "increments": [
+        {
+          "id": "2.1",
+          "name": "Operation scope action and TimelineAction.runId",
+          "description": "Add action?: IAction to IOperationScope (src/operation/types.ts) with TypeDoc; set it in Action._createScopeStack (src/action/action.ts) and add an action getter to _pushScope next to the existing currentIndex, eventbus, services and operations getters, so when and forEach scopes see it. Add readonly runId: number to ITimelineAction (src/action/types.ts:17-20) and TimelineAction: it starts at 0 and is incremented in start() at the moment active becomes true (timeline-action.ts:56-63), so an action ended and restarted inside one tick (a loop wrap, two seeks) has a new runId before any frame runs. Update the mock timeline actions in src/test/fixtures/action-factory.ts. Do not touch src/test/differential/reference-interpreter.",
+          "files": [
+            "src/operation/types.ts",
+            "src/action/action.ts",
+            "src/action/types.ts",
+            "src/action/timeline-action.ts",
+            "src/test/fixtures/action-factory.ts",
+            "src/test/unit/action/action.spec.ts",
+            "src/test/unit/action/timeline-action.spec.ts"
+          ],
+          "tests": [
+            "action.spec.ts: given an action whose start operation records this.action, when started, then this.action is the action",
+            "given an operation inside a when block and one inside a forEach loop, when executed, then both see this.action as the owning action",
+            "given createDefaultScope, when applyOperation runs, then this.action is undefined",
+            "timeline-action.spec.ts: given a new TimelineAction, then runId is 0; when start() is called, then runId is 1 synchronously",
+            "given an active action, when end() and start() are called back to back, then runId is 2 and active is true",
+            "given an active action, when start() is called again, then runId does not change"
+          ],
+          "exit_criteria": "Action specs and the differential suite green; all gates green."
+        },
+        {
+          "id": "2.2",
+          "name": "Easing and interpolation",
+          "description": "Create src/util/easing.ts: TEasingName (linear, easeInQuad, easeOutQuad, easeInOutQuad, easeInCubic, easeOutCubic, easeInOutCubic, easeInSine, easeOutSine, easeInOutSine, easeInExpo, easeOutExpo, easeInOutExpo), easings: Readonly<Record<TEasingName, (t: number) => number>> with f(0) = 0 and f(1) = 1, and interpolateValue(from, to, t, out?) for a number or equal-length readonly number[] (writes into out when given; throws 'interpolateValue: from and to must have the same length'). Export TEasingName, easings and interpolateValue from src/index.ts and src/runtime.ts.",
+          "files": [
+            "src/util/easing.ts",
+            "src/index.ts",
+            "src/runtime.ts",
+            "src/test/unit/util/easing.spec.ts"
+          ],
+          "tests": [
+            "easing.spec.ts: given every easing, when evaluated at 0 and 1, then it returns 0 and 1",
+            "given easeInOutCubic, when evaluated at 0.5, then it returns 0.5",
+            "given from [0,0], to [2,4], t 0.5 and an out array, then out is [1,2] and the same array is returned",
+            "given arrays of different length, then it throws naming interpolateValue"
+          ],
+          "exit_criteria": "All gates green."
+        },
+        {
+          "id": "2.3",
+          "name": "ParameterRegistry with run-keyed bindings",
+          "description": "Add public types to src/types.ts: TParameterValue, IParameterTarget, IParameterBindingInput and IParameterRegistry as in the roadmap API design. Create src/util/parameter-registry.ts (internal class ParameterRegistry, DOM-free) constructed with {onFrame, requestFrame, getTimelineUri}. register throws on a duplicate name or a target without setParameter; set throws on an unknown name with a did-you-mean hint (findClosestNames) and on an unknown parameter when parameterNames is given. bind records getTimelineUri() and a fresh flag, subscribes to frames with phase 'update' on the first binding, unsubscribes after the last, and calls requestFrame() so a paused engine applies the value. Per frame: (1) release every binding whose action.runId !== binding.runId or whose action is not active: when frame.timelineUri equals the binding's URI and the target exists, write the value at getActionProgress(action.duration, frame.position, frame.duration) once, then drop it; (2) when cause !== 'frame', positionDelta !== 0 or the binding is fresh, evaluate the remaining bindings: progress, then easing, then interpolateValue into a per-binding reused buffer; (3) per (target, parameter) only the last-registered binding writes; (4) a missing target is skipped and logged once per name; an unknown parameter drops the binding with one console.error. dispose() drops all bindings and targets without writing.",
+          "files": [
+            "src/types.ts",
+            "src/util/parameter-registry.ts",
+            "src/test/unit/util/parameter-registry.spec.ts"
+          ],
+          "tests": [
+            "parameter-registry.spec.ts: given a target and a binding 0 to 10 over [0,10) with linear easing, when a frame at 5 is emitted, then setParameter receives 5",
+            "given no bindings, when a binding is added and later removed, then onFrame was subscribed once with phase 'update' and its remover was called once",
+            "given bind() while nothing plays, then requestFrame is called",
+            "given a binding whose action was ended and restarted before a frame (runId changed), when the next frame arrives, then the old binding is dropped and only the new binding writes",
+            "given 1000 end-and-restart cycles each followed by a re-bind and a frame, then the registry holds one binding",
+            "given a binding whose action ended on the same timeline at position 12 for range [0,10), when the next frame arrives, then setParameter receives the to value once and the binding is dropped",
+            "given a binding whose action ended through a switch, when the next frame has another timelineUri, then nothing is written and the binding is dropped",
+            "given a frame with cause 'frame' and positionDelta 0 after the first evaluation, then nothing is written",
+            "given two active bindings on the same target and parameter, when a frame arrives, then setParameter is called once with the later binding's value",
+            "given a binding whose target registers later, when the next frame arrives, then writes start",
+            "given a target with parameterNames ['a'], when set('t', 'b', 1) is called, then it throws suggesting 'a'",
+            "given register('x') twice, then the second throws naming x",
+            "given dispose(), then later frames write nothing"
+          ],
+          "exit_criteria": "All gates green; the module imports no jquery or lottie-web."
+        },
+        {
+          "id": "2.4",
+          "name": "Services wiring and BaseController.addParameterTarget",
+          "description": "Add getParameterRegistry(): IParameterRegistry to IEngineServices. EngineServices creates one ParameterRegistry lazily, wired to its own onFrame and requestFrame and to engine.currentTimelineUri (setEngine's Pick gains 'currentTimelineUri'), and disposes it in dispose(). createUnavailableServices gets a throwing member. createMockServices returns a real ParameterRegistry driven by emitFrame and accepts a currentTimelineUri option (default 'timeline'). BaseController gains protected addParameterTarget(services, name, target): void, which registers the target and pushes the remover into the listener list.",
+          "files": [
+            "src/engine-services.ts",
+            "src/controllers/base-controller.ts",
+            "src/test/fixtures/engine-services-factory.ts",
+            "src/test/unit/engine-services.spec.ts",
+            "src/test/unit/controllers/BaseController.spec.ts"
+          ],
+          "tests": [
+            "engine-services.spec.ts: given services, when getParameterRegistry() is called twice, then the same registry is returned",
+            "given two engines' services, when one registers target 'x', then the other cannot find it",
+            "given disposed services, when getParameterRegistry() is called, then it throws 'the engine was destroyed'",
+            "BaseController.spec.ts: given a controller that called addParameterTarget, when detached, then the target is unregistered",
+            "given createMockServices(), when a target is registered, a binding added and emitFrame called, then the target receives the value"
+          ],
+          "exit_criteria": "Operation and controller specs compile and pass; all gates green."
+        },
+        {
+          "id": "2.5",
+          "name": "setParameter operation",
+          "description": "Write ISetParameterOperationData first (target: string @required, parameter: string @required, value: TParameterValue @required; all three @erased) in src/operation/set-parameter.ts with @category Animation, export it from src/operation/index.ts and run npm run opers-metadata BEFORE implementing: property-type.ts maps a union to a '|' list of parameter types, and a union containing boolean (true | false members) must be checked; if generation fails, declare value as number | number[] | string and document booleans as 0 and 1, or add an explicit @type tag. Then implement: this.services.getParameterRegistry().set(target, parameter, value) with errors prefixed 'setParameter:'; erase the keys; return the operation data. Run npm run generate-schema. The fields are not chain-resolved, so src/lint/resolving-fields.ts is unchanged.",
+          "files": [
+            "src/operation/set-parameter.ts",
+            "src/operation/index.ts",
+            "src/test/unit/operation/set-parameter.spec.ts"
+          ],
+          "tests": [
+            "set-parameter.spec.ts: given a registered target, when setParameter runs with parameter 'speed' and value 2, then target.setParameter('speed', 2) is called and target, parameter and value are erased",
+            "given an unknown target, then it throws starting with 'setParameter:' and a did-you-mean hint",
+            "given a target with parameterNames ['speed'], when parameter 'sped' is set, then it throws suggesting 'speed'"
+          ],
+          "exit_criteria": "npm run metadata and npm run generate-schema succeed; lint conformance spec green; all gates green."
+        },
+        {
+          "id": "2.6",
+          "name": "animateParameter operation",
+          "description": "Write IAnimateParameterOperationData first (target: string @required, parameter: string @required, from: number | number[] @required, to: number | number[] @required, easing?: TEasingName; all @erased) with @category Animation, export it, run npm run opers-metadata and check that easing is emitted as a literal list (so E120 checks it) and from and to map to number|array. Implement: throw 'animateParameter: only works in the start operations of a timeline action' unless this.action has a duration and a numeric runId; validate that from and to are both numbers or equal-length number arrays; call getParameterRegistry().bind({target, parameter, from, to, easing: easing ?? 'linear', action, runId: action.runId}). It does not check action.active: the registry releases a binding whose run ended before the next frame and writes the value for the current position, so a start chain that finished late still leaves the right value. Run npm run generate-schema.",
+          "files": [
+            "src/operation/animate-parameter.ts",
+            "src/operation/index.ts",
+            "src/test/unit/operation/animate-parameter.spec.ts",
+            "src/test/unit/lint/lint-configuration.spec.ts"
+          ],
+          "tests": [
+            "animate-parameter.spec.ts: given an active timeline action [0,4) and a registered target, when animateParameter runs and a frame at 1 is emitted, then the target receives from + 0.25 * (to - from)",
+            "given easing 'easeInQuad', when a frame at 2 of [0,4) is emitted, then the target receives from + 0.25 * (to - from)",
+            "given a scope without an action (event action or createDefaultScope), then it throws naming animateParameter",
+            "given from [0,0] and to [1], then it throws about equal lengths",
+            "lint-configuration.spec.ts: given animateParameter with easing 'easeInOutQuart', when linted, then E120 lists the allowed easings"
+          ],
+          "exit_criteria": "Metadata and schema contain animateParameter; all gates green."
+        },
+        {
+          "id": "2.7",
+          "name": "LottieController as a parameter target",
+          "description": "Append target?: string as the last declared property of ILottieControllerMetadata (lottie-controller.ts:85-93; the interface extends IInnerMetadata, so run npm run ctrls-metadata first and check that target is last in the generated properties, because that order is Eligian's positional argument order). When target is set, attach calls addParameterTarget(services, target, adapter) with parameterNames ['progress', 'frame']: 'progress' v calls goToAndStop(Math.round(v * (totalFrames - 1)), true), 'frame' v calls goToAndStop(v, true). A value set before the animation item exists (dynamic lottie-web import pending) is stored and applied once the item is created; detach unregisters through the listener list. goToAndStop stops autoplay playback, which is the intended effect of driving the animation from the timeline; document it in the TypeDoc. Regenerate controller metadata.",
+          "files": [
+            "src/controllers/lottie-controller.ts",
+            "src/test/unit/controllers/LottieController.spec.ts"
+          ],
+          "tests": [
+            "LottieController.spec.ts: given target 'intro', when attached, then services.getParameterRegistry().find('intro') is defined",
+            "given an attached controller with totalFrames 101, when the registry sets progress 0.5, then goToAndStop(50, true) is called",
+            "given a pending lottie import, when frame 10 is set before the item exists, then goToAndStop(10, true) runs once the item is created",
+            "given an attached controller with a target, when detached, then find('intro') is undefined",
+            "given no target, when attached, then nothing is registered"
+          ],
+          "exit_criteria": "Generated controller metadata lists target last; all gates green."
+        },
+        {
+          "id": "2.8",
+          "name": "Long-run integration spec and phase 2 docs",
+          "description": "Add src/test/integration/frame-parameters.spec.ts: a real EngineFactory and EligiusResourceImporter with a host controller (extends BaseController, registers itself with addParameterTarget) and a RafPositionSource whose ticks are driven by fake timers plus a stubbed requestAnimationFrame (pattern of animation-interval.spec.ts) and whose frames come from the manual frame scheduler (engineOptions.frameScheduler). Docs: README 'Declarative frame parameters' (setParameter, animateParameter, easings, parameter targets, release rules, and the start-latency note: a binding starts when its action's start operations run, so up to one dispatch interval of a ramp is skipped, never replayed), CLAUDE.md (operations list, IOperationScope.action, TimelineAction.runId, services.getParameterRegistry, addParameterTarget), CHANGELOG.",
+          "files": [
+            "src/test/integration/frame-parameters.spec.ts",
+            "README.md",
+            "CLAUDE.md",
+            "CHANGELOG.md"
+          ],
+          "tests": [
+            "frame-parameters.spec.ts: given animateParameter in an action [2,6) and a playing engine, when frames are flushed between ticks, then the target receives strictly increasing values between ticks",
+            "given a looping 0.5 s timeline with an action [0,0.5) that animates a parameter, when it loops 1000 times with a frame after each wrap, then the registry holds at most one binding and no wrap frame writes the to value",
+            "given a paused engine at 3, when seek(5) and then seek(2.5) run, then the target ends at the value for 2.5 and the registry holds one binding",
+            "given switchTimeline to another timeline, when the next frame arrives, then nothing is written for the old timeline's binding",
+            "given pause(), then the 'pause' frame writes the value for engine.position",
+            "given destroy(), then later frame callbacks write nothing"
+          ],
+          "exit_criteria": "All gates green; README, CLAUDE.md and CHANGELOG updated."
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "name": "Canvas base, shader resources, recipes and release (F3, F7, F5 and F6 as recipes)",
+      "goal": "A host extends one abstract class to get a correctly sized, resize-aware, off-screen-aware, context-loss-safe canvas (2d, webgl, webgl2 or its own context) driven by the frame clock and parameters. Shaders live as templates. The release and the Eligian hand-off are documented.",
+      "estimate": "3 days for one developer with an AI assistant",
+      "increments": [
+        {
+          "id": "3.1",
+          "name": "CanvasControllerBase core",
+          "description": "Add types to src/controllers/types.ts: TCanvasContextType, TCanvasContext, ICanvasSize, ICanvasControllerData and ICanvasRenderContext as in the roadmap API design. Create src/controllers/helper/canvas-controller-base.ts (helper/ is not scanned by ctrls-metadata-generator, which reads only src/controllers/*.ts) with abstract class CanvasControllerBase<T extends ICanvasControllerData, TContext extends TCanvasContext> extends BaseController<T>: abstract setup(ctx), render(frame) and dispose(); optional resize(size), contextLost() and contextRestored(ctx); protected seams createContext(canvas, type, attributes) and getWindow() (selectedElement[0].ownerDocument.defaultView). init copies the data and validates contextType (default 'webgl2'). attach: beginAttach, bump a generation counter, create a canvas with class eligius-canvas (display block, 100% width and height) inside selectedElement[0] using its ownerDocument, create the context (none for 'none'; null throws 'CanvasControllerBase: could not create a <type> context' after removing the canvas), await setup; when the generation changed meanwhile, call dispose and stop; then addFrameListener(services, frame => this.render(frame)) and services.requestFrame(). detach is idempotent: bump the generation, abort the signal, super.detach (removes the frame listener), dispose in try, lose the WebGL context through WEBGL_lose_context only when this controller created it, remove the canvas, then rethrow the first collected error (an AggregateError for more). Export CanvasControllerBase from src/index.ts and src/runtime.ts directly, not from the controllers barrel. Add src/test/fixtures/canvas-factory.ts.",
+          "files": [
+            "src/controllers/types.ts",
+            "src/controllers/helper/canvas-controller-base.ts",
+            "src/index.ts",
+            "src/runtime.ts",
+            "src/test/fixtures/canvas-factory.ts",
+            "src/test/unit/controllers/CanvasControllerBase.spec.ts"
+          ],
+          "tests": [
+            "CanvasControllerBase.spec.ts: given contextType 'webgl2', when attached, then a canvas is appended to the element, getContext('webgl2', attributes) is called and setup receives canvas and context",
+            "given contextType '2d', then setup receives a 2D context",
+            "given contextType 'none', then getContext is never called and setup receives context null",
+            "given getContext returns null, when attached, then attach rejects naming the context type and the canvas is removed",
+            "given a pending setup, when a frame is emitted, then render is not called; when setup resolves, then requestFrame is called",
+            "given a pending setup, when detach runs, then dispose is called after setup settles and no frame listener exists",
+            "given an attached controller, when detach runs twice, then dispose, loseContext and canvas removal happen once each",
+            "given dispose throws, when detached, then the canvas and the frame listener are still removed and the error is rethrown",
+            "given contextType 'none', when detached, then loseContext is not called"
+          ],
+          "exit_criteria": "npm run ctrls-metadata output unchanged; CanvasControllerBase is not a built-in controller name; all gates green."
+        },
+        {
+          "id": "3.2",
+          "name": "Resize and device pixel ratio",
+          "description": "Measure selectedElement[0].clientWidth and clientHeight; pixelRatio = min(window.devicePixelRatio || 1, maxPixelRatio (default 2)); canvas.width and canvas.height = round(css size * pixelRatio); call resize?(size) and services.requestFrame() so a paused presentation redraws (setting canvas.width clears the canvas). Triggers: a ResizeObserver on the host element from getWindow() when it exists; otherwise the 'timeline-resize' eventbus event through addListener; and a matchMedia('(resolution: <n>dppx)') change listener, re-registered after each change, for DPR changes. Layout is read only in these triggers, never per frame. Everything is released in detach. Add src/test/fixtures/observer-factory.ts (stubResizeObserver, stubIntersectionObserver and stubMatchMedia via vi.stubGlobal, returning trigger helpers and instances).",
+          "files": [
+            "src/controllers/helper/canvas-controller-base.ts",
+            "src/test/fixtures/observer-factory.ts",
+            "src/test/unit/controllers/CanvasControllerBase.spec.ts"
+          ],
+          "tests": [
+            "given clientWidth 400, clientHeight 300, devicePixelRatio 3 and maxPixelRatio 2, when attached, then the canvas is 800 by 600 and setup receives that size",
+            "given a ResizeObserver, when it reports a change, then resize is called and requestFrame is called",
+            "given no ResizeObserver, when timeline-resize is broadcast, then the canvas is measured again",
+            "given a matchMedia change, then the size is recomputed and a new listener is registered",
+            "given frames arriving, then clientWidth is not read during frames",
+            "given detach, then the ResizeObserver is disconnected and the matchMedia listener removed"
+          ],
+          "exit_criteria": "No layout read in the per-frame path; all gates green."
+        },
+        {
+          "id": "3.3",
+          "name": "Off-screen skip and WebGL context loss",
+          "description": "An IntersectionObserver on the canvas (when available and renderWhenHidden is false) records visibility; while the canvas is not intersecting, render is skipped; becoming visible calls services.requestFrame(). Listen for 'webglcontextlost' (preventDefault, mark lost, call contextLost?()) and 'webglcontextrestored' (await contextRestored?(ctx), clear the lost mark, call requestFrame()); render is skipped while lost. For 2d and 'none' the listeners are harmless. Listeners and observers are released in detach.",
+          "files": [
+            "src/controllers/helper/canvas-controller-base.ts",
+            "src/test/unit/controllers/CanvasControllerBase.spec.ts"
+          ],
+          "tests": [
+            "given an IntersectionObserver reporting not intersecting, when frames arrive, then render is not called",
+            "given an off-screen canvas, when it becomes visible, then requestFrame is called and the next frame renders",
+            "given renderWhenHidden true, then no IntersectionObserver is created",
+            "given a webgl2 canvas, when webglcontextlost fires, then preventDefault and contextLost are called and later frames do not render",
+            "given a lost context, when webglcontextrestored fires, then contextRestored is awaited, requestFrame is called and frames render again",
+            "given detach, then the context listeners are removed and the IntersectionObserver is disconnected"
+          ],
+          "exit_criteria": "All gates green."
+        },
+        {
+          "id": "3.4",
+          "name": "Canvas, parameters and shader templates end to end",
+          "description": "Add src/test/integration/canvas-rendering.spec.ts with two host subclasses defined in the spec: a WebGL2 scene (records draw calls on the fake context, registers itself as parameter target 'globe' with addParameterTarget, reads its fragment shader string from its operation data) and a 2D sketch. The configuration attaches them through selectElement, getControllerInstance and addControllerToElement in init actions; the fragment shader is 'template:shader/reveal.frag' in the addControllerToElement data, registered through EligiusResourceImporter({controllers, templates}) (the resolver replaces template: placeholders anywhere in the configuration, configuration-resolver.ts:915-923). Add to src/test/unit/lint/lint-configuration.spec.ts: with templates ['shader/a.frag'], a reference to 'template:shader/b.frag' reports E001 with a did-you-mean hint. F7 is locked by these tests and needs no code change.",
+          "files": [
+            "src/test/integration/canvas-rendering.spec.ts",
+            "src/test/unit/lint/lint-configuration.spec.ts"
+          ],
+          "tests": [
+            "canvas-rendering.spec.ts: given the WebGL scene attached in an init action, when the engine plays and ten frames are flushed, then ten draws happen with non-decreasing positions",
+            "given animateParameter on target 'globe' in an action [2,6), when frames at 3 and 4 are flushed, then the scene receives each value before its render in the same frame",
+            "given a playing scene, when pause() is called, then exactly one more draw happens at engine.position and none after further flushes",
+            "given the fragment shader registered as template 'shader/reveal.frag', when the scene is attached, then setup sees that source",
+            "given the 2D sketch, when the engine plays, then its fake 2D context records one draw per frame",
+            "given destroy(), then dispose, loseContext and canvas removal run for both controllers",
+            "lint-configuration.spec.ts: given templates ['shader/a.frag'], when a configuration references 'template:shader/b.frag', then E001 suggests shader/a.frag"
+          ],
+          "exit_criteria": "All gates green; no WebGL or canvas library dependency added."
+        },
+        {
+          "id": "3.5",
+          "name": "Recipes and documentation",
+          "description": "README sections: 'Canvas rendering with CanvasControllerBase' (host subclass, registration under controllers, the Eligian extensions 'controller' declaration, attaching in init actions because each attach creates a context and compiles shaders and browsers cap live contexts at about 16); 'Shaders' (templates under shader/ names, template: placeholders, templates are not sanitised and must only reach the renderer, never HTML); 'Preloading assets' recipe (a host custom operation in initActions that awaits its loader and reports progress with broadcastEvent; init() waits for init actions); 'Labels pinned to 3D points' recipe (a host controller on the label element with addFrameListener in the overlay phase, writing only transform and visibility, composed with LabelController on the same element, reading layout only on resize); short 'Audio visualisation' and 'SVG morphing' examples. Extend src/test/published/frame-exports.spec.ts with CanvasControllerBase, easings and interpolateValue. CLAUDE.md: controllers section (CanvasControllerBase in controllers/helper), project structure, re-aligned date.",
+          "files": [
+            "README.md",
+            "CLAUDE.md",
+            "src/test/published/frame-exports.spec.ts"
+          ],
+          "tests": [
+            "frame-exports.spec.ts: given the built package, when importing eligius and eligius/runtime, then CanvasControllerBase, easings and interpolateValue are present in both"
+          ],
+          "exit_criteria": "npm run build, npm run test:published, npm run check:types and npm run docs green; all gates green."
+        },
+        {
+          "id": "3.6",
+          "name": "Release 4.4.0 and Eligian hand-off",
+          "description": "Set version 4.4.0 in package.json and package-lock.json. Finalise CHANGELOG 4.4.0 (Breaking: IEligiusEngine.onFrame and requestFrame; IEngineServices.onFrame, requestFrame and getParameterRegistry; ITimelineAction.runId; pause latches the exact position and emits 'time' before 'pause'; video reports its duration before 'end'. Added: frame clock, getActionProgress, isFramePositionSource, easings, setParameter, animateParameter, LottieController target, BaseController export with addFrameListener and addParameterTarget, CanvasControllerBase). Write specs/008-webgl-support/eligian-handoff.md (format of specs/handoff/2026-11-01-operation-error-path.md): regenerate the operation registry (setParameter: target, parameter, value; animateParameter: target, parameter, from, to, easing) and controller metadata (LottieController target last), bump the eligius dependency, easing completion from the metadata literal list, update hand-written IEligiusEngine or IEngineServices doubles in Eligian tests, host canvas controllers through the existing extensions 'controller' declaration, and an optional validation that animateParameter appears only in timeline start blocks.",
+          "files": [
+            "package.json",
+            "package-lock.json",
+            "CHANGELOG.md",
+            "specs/008-webgl-support/eligian-handoff.md"
+          ],
+          "tests": [
+            "No new specs; npm run build, npm run test:published, npm run check:types and npm run docs green"
+          ],
+          "exit_criteria": "The hand-off document lists every new metadata entry with its parameter order; all gates green."
+        }
+      ]
+    }
+  ],
+  "open_decisions": [
+    "1. Pause policy: latch the exact position in RAF and video and dispatch up to it at pause (proposed), or snap the paused frame back to the last reported tick (a visible jump of up to 100 ms for RAF and 250 ms for video).",
+    "2. Natural end: the 'complete' frame holds at the duration while engine.position is 0 (proposed), or it reports 0.",
+    "3. A throwing frame handler is removed and logged once (proposed), or kept and called with rate-limited logs.",
+    "4. maxFrameDelta defaults to 0.1 s, and a larger wall-clock gap is flagged as a 'gap' discontinuity (proposed).",
+    "5. Progress of open-ended actions runs to the timeline duration (proposed), or is always undefined.",
+    "6. Scroll and keyboard timelines get a frame every rAF with positionDelta 0, with onlyOnChange to opt out (proposed), or frames only on change by default.",
+    "7. No eventbus frame event; frames go only through engine.onFrame and services.onFrame (proposed).",
+    "8. VideoPositionSource reports its duration before 'end' (proposed). This changes behaviour and fixes an existing gap.",
+    "9. F3 is an abstract CanvasControllerBase that hosts extend and register under controllers (proposed), or a built-in CanvasController plus a new 'renderers' registration kind (needs an Eligian grammar change).",
+    "10. F5 asset preloading and F6 pinned labels are documented recipes only, F7 is template: locked by tests, and there are no new lint codes (proposed).",
+    "11. F4 operation names: setParameter and animateParameter with a target field (proposed), or setSceneParam and animateSceneParam from the brief.",
+    "12. F4 release write: when a run ends, write the value at the release frame's position (proposed), or leave the last written value.",
+    "13. F4 start latency: accept that a binding starts when its start operations run, skipping up to one dispatch interval of a ramp (proposed), or plan a later declarative per-action parameter field.",
+    "14. Release cadence: one 4.4.0 release after phase 3 (proposed), or a release after each phase.",
+    "15. Export BaseController publicly so host controllers can extend it (proposed; phases 1 to 3 depend on it)."
+  ]
+}
