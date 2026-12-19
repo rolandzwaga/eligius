@@ -16,9 +16,9 @@ Estimate: 13.5 working days for one developer with an AI assistant (phase 1: 6.5
 Phases:
 1. Frame clock and action progress (F1 + F2) (14 increments, 6.5 days for one developer with an AI assistant)
 2. Declarative frame parameters (F4) (8 increments, 4 days for one developer with an AI assistant)
-3. Built-in canvas rendering and pinned labels on a 'renderers' kind, shader templates and release 4.4.0 (F3, F6, F7; F5 recipe) (13 increments, 6 days)
+3. Built-in canvas rendering and pinned labels on a 'renderers' kind, controller key erasure, E320, shader templates and release 4.4.0 (F3, F6, F7; F5 recipe) (15 increments, 7 days)
 
-Open decisions: all 15 resolved on 2026-12-19 (roadmap.md, last section). The owner overruled two proposals: F3 becomes a built-in CanvasController plus a 'renderers' registration kind (decision 9), and F6 pinned labels become a built-in controller (decision 10). Phase 3 was re-planned on 2026-12-19 (13 increments, about 6 days); its 7 new decisions are numbered 16 to 22 in roadmap.md.
+Open decisions: all 15 resolved on 2026-12-19 (roadmap.md, last section). The owner overruled two proposals: F3 becomes a built-in CanvasController plus a 'renderers' registration kind (decision 9), and F6 pinned labels become a built-in controller (decision 10). Phase 3 was re-planned on 2026-12-19 (15 increments, about 7 days); its 7 new decisions (16 to 22) are resolved in roadmap.md.
 
 First action: Implement increment 1.1, about 2 hours. Write src/test/unit/action/action-progress.spec.ts first, then add getActionProgress in src/action/action-progress.ts and export it from src/action/index.ts. Finish with typecheck, lint and tests green.
 

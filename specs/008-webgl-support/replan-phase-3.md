@@ -6,20 +6,27 @@ Critic scores: runtime A=5 B=6, api A=6 B=5. Plan A is lean (9 increments), plan
 
 ## Decision summary
 
-**Base.** The API and scope come from Plan A. The renderer declares `contextType` itself, so configuration cannot ask for the wrong context. The positional lists stay short: `CanvasController(renderer, target, rendererOptions, maxPixelRatio, renderWhenHidden)` and `PinnedLabelController(target, point, translationKey)`. There are no new lint codes, `IEngineServices` gets no new member, and the grammar change is just `renderer Name`.
+The roadmap's current phase 3 was taken as the base. It already combines Plan B's runtime core with Plan A's API, and the critics' fixes are in it:
+- the dirty flag;
+- the AbortSignal and generation counter;
+- attach rejects when the controller is detached while setup is still pending;
+- an absolutely positioned canvas measured from one source;
+- resize() is called once after setup;
+- restore defaults per context type;
+- no deltaTime-0 'invalidate' frames while playing;
+- renderer lookup through getImport plus checkShape;
+- override is rejected for renderers;
+- labels are centred, written only on change, re-projected only on a new projectionVersion, and typed labelId;
+- the metadata order is locked in specs.
 
-**Runtime core from Plan B.** CanvasController keeps a dirty flag and filters unchanged frames itself, gives the renderer an `AbortSignal`, and calls `resize()` once after setup. After a context restore its default is dispose, then setup, except for `'none'`. Also from B: `translationKey` typed `labelId`, specs that lock the metadata order, a separate fixtures increment, and `getRendererNames` plus resolver messages.
+Owner answers 16 to 22 changed it as follows:
+- **16:** `anchor: number[] | string` with an explicit `@type=ParameterType:array|ParameterType:string`. forEach's `collection` already produces this type (`for-each.ts:23`), and Eligian's `metadata-converter.ts:30-44` splits it. The JSON schema needs no change, because the controller data in `add-controller-to-element.json` is open (`additionalProperties: true`). `project()` now returns `false` for an anchor it does not know. The label then hides and reports it once. Named anchors follow motion because CanvasController bumps `projectionVersion` after every render.
+- **21:** a generic `static configurationKeys` on every built-in controller. `addControllerToElement` erases those keys after a successful attach, and a spec keeps the lists in sync with the generated metadata. LottieController needs a hand-checked list, because the metadata generator drops inherited properties. Three controllers keep a reference to the passed data and now copy it, since erasing keys would otherwise empty their public `operationData`.
+- **20:** E320 has its own increment, scoped to CanvasController and active only when `customRenderers` is given, with conformance, corpus and parity coverage.
+- **17:** the templates map goes into the Eligian hand-off.
+- **18, 19, 22:** designed in as proposed.
 
-**What the critics changed (all checked in the code):**
-- **Plan A's fatal flaw** (a write while paused or on an unchanged frame never redraws) is fixed in two places:
-  - the canvas's own dirty flag;
-  - `ParameterRegistry.set` now requests a frame (except inside its own frame).
-- **deltaTime zeroed by requestFrame while playing** is fixed in the frame clock: `request('invalidate')` while running now only schedules, which also matches the roadmap's semantics table (frame-clock.ts `_resolveCause`/`_deliver`).
-- **Canvas layout:** the canvas is positioned absolutely and fills its host, the host becomes `relative` when it is `static`, and the canvas itself is observed. That removes the ResizeObserver loop, the padding mismatch and every per-label layout read. Labels are centred with `translate(-50%,-50%)` and project again only when `projectionVersion` changes.
-- **Destroy while setup is pending:** `attach` now rejects (action.ts keeps running after a resolve).
-- **Operation-data leakage** (action.ts `Object.assign`): the new controllers and the LottieController `target` erase their own keys.
-- **`override` with renderers:** rejected.
-- **Eligian cannot import `.frag` files:** the shader route is now an open decision.
+The phase is now 15 increments, 7 days.
 
 ## Research dossier
 

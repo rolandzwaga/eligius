@@ -314,6 +314,8 @@ field must agree exactly. Put every decision the owner must make before phase 1 
 if (mode === 'replan') {
   const n = (args && args.phaseNumber) || 3
   const decisions = (args && args.decisions) || 'See the "Open decisions for the owner" section of the roadmap.'
+  // Only the synthesizer sees amendments, so a resumed run replays the reader, planners and critics from cache
+  const amendments = (args && args.amendments) || ''
 
   const CONTEXT = `
 REPLAN OF ROADMAP PHASE ${n}. Read ${SPEC_DIR}/roadmap.md in full first, and ${SPEC_DIR}/critiques.md for the critics' findings
@@ -435,7 +437,10 @@ You are the synthesizer. Do not modify any file. Produce the replacement for pha
 increment at a time, seeing only one increment, the phase goal and the roadmap file. Every fatal flaw a critic raised is fixed or
 argued down with code evidence (open the files). Take the best of both plans. Increments are small (half a day or less), self-contained,
 list files and tests to write first, and leave all gates green. The last increment covers the release notes for 4.4.0 and the Eligian
-hand-off. phase_markdown, api_markdown and the phase field must agree exactly. Put every decision the owner must make in new_open_decisions.`,
+hand-off. phase_markdown, api_markdown and the phase field must agree exactly. Put every decision the owner must make in new_open_decisions.${amendments ? `
+
+OWNER ANSWERS TO THE OPEN DECISIONS OF AN EARLIER SYNTHESIS (binding: design them in, reflect them in phase_markdown, api_markdown and the phase field, and do not list them in new_open_decisions again):
+${amendments}` : ""}`,
     {label: 'replan:synthesize', phase: 'Roadmap', effort: 'high', schema: REPLAN_SCHEMA})
 
   log(`Replan: ${replan ? `${replan.phase.increments.length} increments, ${replan.phase.estimate}; ${replan.new_open_decisions.length} new open decisions` : 'synthesizer failed'}`)
