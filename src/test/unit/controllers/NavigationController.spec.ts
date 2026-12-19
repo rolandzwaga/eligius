@@ -231,6 +231,30 @@ describe('NavigationController', () => {
       expect(controller.labelControllers.length).toBe(0);
     });
 
+    it('given a label controller whose attach throws, when the navigation controller is detached, then that label controller is detached too', () => {
+      const failingLabelController = {
+        init: vi.fn(),
+        attach: vi.fn(() => {
+          throw new Error('label attach failed');
+        }),
+        detach: vi.fn(),
+      };
+      mockServices.createInstance.mockImplementation(
+        () => failingLabelController
+      );
+
+      controller.init({
+        selectedElement: mockContainer,
+        json: createNavigationData(),
+      });
+      expect(() => controller.attach(mockEventbus, mockServices)).toThrow(
+        'label attach failed'
+      );
+      controller.detach(mockEventbus);
+
+      expect(failingLabelController.detach).toHaveBeenCalledWith(mockEventbus);
+    });
+
     it('should clear the eventbus reference and keep the container so the controller can be re-attached', () => {
       const operationData = {
         selectedElement: mockContainer,

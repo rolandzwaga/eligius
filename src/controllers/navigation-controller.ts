@@ -369,8 +369,10 @@ export class NavigationController extends BaseController<INavigationControllerOp
     const instance =
       services.createInstance<LabelController>('LabelController');
     instance.init(data);
-    instance.attach(eventbus);
+    // Tracked before attach, so detach() also releases a label controller
+    // whose attach failed partway
     this.labelControllers.push(instance);
     this.ctrlLookup[translationKey] = instance;
+    instance.attach(eventbus);
   }
 }

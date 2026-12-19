@@ -54,6 +54,8 @@ This minor release breaks the public API on purpose: Eligian is its only consume
 
 - `RafPositionSource`: a pause from inside the first position emitted by `activate()` (for example a timeline action at 0 whose start operations broadcast `timeline-pause-request`) latched against the previous session's clock (page uptime on the first start), so the engine paused far ahead of the real position and dispatched every action up to it. The session is now anchored before that position is emitted.
 - `RafPositionSource`: the same nested pause left a ticking interval running that was never aborted, not even by `destroy()`. After a resume it ticked alongside the new session, so positions jumped back and forth and actions were ended and restarted on every tick. Starting a session now aborts any earlier one.
+- `addControllerToElement`: a controller whose `attach` threw or whose `attach` promise rejected was dropped without being detached, so the eventbus listeners, frame subscriptions, parameter targets and DOM changes it made before failing stayed active. The operation now calls `detach(eventbus)` on that controller before passing the error on. This applies to every controller, built in or host provided, so a host controller's `detach` must be safe to call after a partial `attach` (all built-in controllers are). A `detach` that throws during this cleanup is logged and does not replace the attach error.
+- `NavigationController`: a label controller whose `attach` threw was never tracked, so `detach()` could not release it. Label controllers are now tracked before they attach.
 
 ## 4.3.0
 

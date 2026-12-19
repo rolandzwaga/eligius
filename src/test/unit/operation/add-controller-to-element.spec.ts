@@ -1,8 +1,12 @@
+import {BaseController} from '@controllers/base-controller.ts';
+import {Eventbus} from '@eventbus/eventbus.ts';
+import type {IEventbus} from '@eventbus/types.ts';
 import {addControllerToElement} from '@operation/add-controller-to-element.ts';
 import {detachControllersWithin} from '@operation/helper/detach-controllers-within.ts';
 import {getElementControllers} from '@operation/helper/get-element-data.ts';
+import type {TOperationData} from '@operation/types.ts';
 import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
-import {applyOperation} from '@util/apply-operation.ts';
+import {applyOperation, createDefaultScope} from '@util/apply-operation.ts';
 import $ from 'jquery';
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 
@@ -99,7 +103,7 @@ describe('addControllerToElement', () => {
       expect(getElementControllers($('#target')) ?? []).toEqual([]);
     });
 
-    test('given a controller whose attach throws, when addControllerToElement runs, then the controller is not registered and detaching the element does not detach it', () => {
+    test('given a controller whose attach throws, when addControllerToElement runs, then the controller is not registered and detaching the element does not detach it again', () => {
       // given
       const controller = createController(() => {
         throw new Error('attach failed');
@@ -115,8 +119,112 @@ describe('addControllerToElement', () => {
 
       // expect
       expect(getElementControllers($('#target')) ?? []).toEqual([]);
+      expect(controller.detach).toHaveBeenCalledTimes(1);
       detachControllersWithin($('#target'), {} as any);
+      expect(controller.detach).toHaveBeenCalledTimes(1);
+    });
+
+    test('given a controller whose attach throws, when addControllerToElement runs, then the controller is detached with the scope eventbus', () => {
+      // given
+      const controller = createController(() => {
+        throw new Error('attach failed');
+      });
+      const scope = createDefaultScope();
+
+      // test
+      expect(() =>
+        applyOperation(
+          addControllerToElement,
+          {selectedElement: $('#target'), controllerInstance: controller},
+          scope
+        )
+      ).toThrow('attach failed');
+
+      // expect
+      expect(controller.detach).toHaveBeenCalledWith(scope.eventbus);
+    });
+
+    test('given a controller whose async attach rejects, when addControllerToElement runs, then it is detached once the promise rejects and not before', async () => {
+      // given
+      let rejectAttach: (error: Error) => void = () => {};
+      const controller = createController(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectAttach = reject;
+          })
+      );
+      const scope = createDefaultScope();
+
+      // test
+      const result = applyOperation(
+        addControllerToElement,
+        {selectedElement: $('#target'), controllerInstance: controller},
+        scope
+      ) as unknown as Promise<unknown>;
       expect(controller.detach).not.toHaveBeenCalled();
+      rejectAttach(new Error('attach failed'));
+
+      // expect
+      await expect(result).rejects.toThrow('attach failed');
+      expect(controller.detach).toHaveBeenCalledTimes(1);
+      expect(controller.detach).toHaveBeenCalledWith(scope.eventbus);
+    });
+
+    test('given a failed attach whose cleanup detach also throws, when addControllerToElement runs, then the attach error propagates and the detach error is logged', () => {
+      // given
+      const controller = createController(() => {
+        throw new Error('attach failed');
+      });
+      controller.detach.mockImplementation(() => {
+        throw new Error('detach failed');
+      });
+      const consoleError = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+
+      // test & expect
+      expect(() =>
+        applyOperation(addControllerToElement, {
+          selectedElement: $('#target'),
+          controllerInstance: controller,
+        })
+      ).toThrow('attach failed');
+      expect(consoleError).toHaveBeenCalledTimes(1);
+      expect(String(consoleError.mock.calls[0][0])).toContain('TestController');
+    });
+
+    test('given a BaseController that registers a listener and then fails in attach, when addControllerToElement runs, then the listener is removed', () => {
+      // given
+      const eventbus = new Eventbus();
+      const handled = vi.fn();
+      class FailingController extends BaseController<TOperationData> {
+        name = 'FailingController';
+        init(operationData: TOperationData): void {
+          this.operationData = operationData;
+        }
+        attach(bus: IEventbus): void {
+          this.beginAttach(bus);
+          this.addListener(bus, 'timeline-time', handled);
+          throw new Error('attach failed');
+        }
+      }
+      const scope = {...createDefaultScope(), eventbus};
+
+      // test
+      expect(() =>
+        applyOperation(
+          addControllerToElement,
+          {
+            selectedElement: $('#target'),
+            controllerInstance: new FailingController(),
+          },
+          scope
+        )
+      ).toThrow('attach failed');
+      eventbus.broadcast('timeline-time', [1]);
+
+      // expect
+      expect(handled).not.toHaveBeenCalled();
     });
 
     test('given a controller whose async attach rejects, when addControllerToElement runs, then it is registered while pending and removed when the promise rejects', async () => {
