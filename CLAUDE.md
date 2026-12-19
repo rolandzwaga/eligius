@@ -477,7 +477,15 @@ Use the Context7 MCP tools (`mcp__context7__resolve-library-id`, `mcp__context7_
 
 ## Feature Workflow
 
-Feature work uses the speckit commands in `.claude/commands/` (`speckit.specify`, `speckit.plan`, `speckit.tasks`, `speckit.implement`, ...). Specs live in `specs/<nnn>-<feature>/`. Update this file when a feature adds operations, controllers, events, aliases, or scripts.
+Feature work is workflow based. Speckit was removed on 2026-12-19; do not propose it. Older specs in `specs/001`–`006` still have speckit-shaped `plan.md`/`tasks.md` files, which are history only.
+
+Workflows are scripts in `.claude/workflows/*.js`, run with the Workflow tool by name (e.g. `codebase-audit`). Each script exports a `meta` (`name`, `description`, `whenToUse`, `phases`) and orchestrates subagents in phases. The existing ones are the templates:
+
+- `aot-compiler-plan.js`: feature research. Parallel code readers, then planners with opposite angles, adversarial critics, and a roadmap synthesizer. The main agent writes the returned data into `specs/<nnn>-<feature>/` (`research.md`, `plans.md`, `critiques.md`, `roadmap.md`, a `README.md` with the verdict, `phase-<n>/` folders during implementation). See `specs/007-aot-compiler/`.
+- `codebase-audit.js`: periodic health check (module auditors, expansion proposers, verification, judge).
+- `verify-bugs.js`: adversarial verification of reported bugs, one skeptic per report.
+
+For a new feature: copy the shape of `aot-compiler-plan.js` into a new `.claude/workflows/<feature>.js` with the feature idea and the hypotheses to test, propose it to the owner with its phases and rough agent count, and run it only after they agree. Implementation then proceeds phase by phase from the roadmap, each phase with its own exit criteria and tests. Update this file when a feature adds operations, controllers, events, aliases, or scripts.
 
 ## Additional Resources
 
