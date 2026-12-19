@@ -181,13 +181,17 @@ export interface IRenderer<
   /** Releases everything. Called exactly once for every `setup` call, after that setup settled. */
   dispose(): void;
   /**
-   * Called after the canvas size changed.
+   * Called after the canvas size changed, in the frame that renders the new
+   * size, right before {@link render}; after a setup or a context restore
+   * during which the size changed, once before the next frame.
    *
    * @param size - The new size, the same object as {@link IRendererContext.size}
    */
   resize?(size: Readonly<ICanvasSize>): void;
   /**
-   * Writes one parameter, called by the parameter registry.
+   * Writes one parameter, called by the parameter registry. Not called while
+   * `CanvasController` restores a lost context; once the restore succeeded,
+   * it receives the latest value of every written parameter again.
    *
    * @param name - The parameter name
    * @param value - The new value

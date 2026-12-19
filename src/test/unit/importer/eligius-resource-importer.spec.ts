@@ -215,6 +215,22 @@ describe('EligiusResourceImporter registrations', () => {
     ).toThrowError(/shadows the built-in eventbus export 'Eventbus'/);
   });
 
+  test('given a default importer, then CanvasController is a built-in controller and a registered controller of that name without override throws the shadow error', () => {
+    // given
+    const importer = new EligiusResourceImporter();
+
+    // test + expect
+    expect(importer.getControllerNames()).toContain('CanvasController');
+    expect(
+      () =>
+        new EligiusResourceImporter({
+          controllers: {CanvasController: TestController},
+        })
+    ).toThrowError(
+      "EligiusResourceImporter: registrations.controllers.CanvasController shadows the built-in controller 'CanvasController'. Rename it, or pass override: true to replace the built-in."
+    );
+  });
+
   test('given a registered operation that shadows a built-in operation, when the importer is constructed with override, then the registered operation replaces the built-in', () => {
     // given
     const customSelectElement = (data: any) => data;

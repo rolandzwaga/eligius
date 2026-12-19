@@ -1,6 +1,7 @@
 import {Action} from '@action/action.ts';
 import type {IResolvedOperation} from '@configuration/types.ts';
 import {BaseController} from '@controllers/base-controller.ts';
+import {CanvasController} from '@controllers/canvas-controller.ts';
 import {LabelController} from '@controllers/label-controller.ts';
 import {LottieController} from '@controllers/lottie-controller.ts';
 import {NavigationController} from '@controllers/navigation-controller.ts';
@@ -14,6 +15,10 @@ import {detachControllersWithin} from '@operation/helper/detach-controllers-with
 import {getElementControllers} from '@operation/helper/get-element-data.ts';
 import {loadJson} from '@operation/load-json.ts';
 import type {TOperation, TOperationData} from '@operation/types.ts';
+import {
+  createRecordingRendererClass,
+  installFakeContexts,
+} from '@test/fixtures/canvas-factory.ts';
 import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation, createDefaultScope} from '@util/apply-operation.ts';
 import $ from 'jquery';
@@ -295,6 +300,53 @@ describe('addControllerToElement', () => {
       // expect
       expect(order).toEqual(['init', 'attach:0']);
       expect(getElementControllers(selectedElement)).toEqual([controller]);
+    });
+
+    test('given a CanvasController whose renderer setup rejects, when the operation runs, then it rejects with the setup error, dispose ran once, the controller is not registered, no canvas remains and the CanvasController keys are still in the data', async () => {
+      // given
+      installFakeContexts();
+      const setupError = new Error('shader did not compile');
+      const Globe = createRecordingRendererClass();
+      Globe.prototype.setup = function () {
+        return Promise.reject(setupError);
+      };
+      const services = createMockServices({imports: {Globe}});
+      const selectedElement = $('#target');
+      const controller = new CanvasController();
+      const operationData = {
+        selectedElement,
+        controllerInstance: controller,
+        renderer: 'Globe',
+        target: 'globe',
+        rendererOptions: {a: 1},
+        maxPixelRatio: 1,
+        renderWhenHidden: true,
+      };
+
+      // test
+      const result = applyOperation(addControllerToElement, operationData, {
+        ...createDefaultScope(),
+        // a real eventbus: the controller listens to timeline-resize where
+        // jsdom has no ResizeObserver
+        eventbus: new Eventbus(),
+        services,
+      }) as unknown as Promise<unknown>;
+
+      // expect
+      await expect(result).rejects.toBe(setupError);
+      expect(Globe.instances).toHaveLength(1);
+      expect(Globe.instances[0].spies.dispose).toHaveBeenCalledTimes(1);
+      expect(getElementControllers(selectedElement) ?? []).toEqual([]);
+      expect(selectedElement[0].querySelector('canvas')).toBeNull();
+      expect(operationData).toEqual(
+        expect.objectContaining({
+          renderer: 'Globe',
+          target: 'globe',
+          rendererOptions: {a: 1},
+          maxPixelRatio: 1,
+          renderWhenHidden: true,
+        })
+      );
     });
   });
 

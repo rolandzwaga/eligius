@@ -3,6 +3,8 @@
 This is a list of all the available controllers with links to their respective documentation
 - [BaseController](https://rolandzwaga.github.io/eligius/classes/BaseController.html "Abstract base class for controllers providing standardized event listener management")
 
+- [CanvasController](https://rolandzwaga.github.io/eligius/classes/CanvasController.html "This controller draws a canvas inside the selected element with a host renderer: raw WebGL or WebGL2, canvas 2D, or a library such as three.js that creates its own context. The renderer is a class registered under `renderers` with the resource importer and named by the `renderer` property; the renderer declares the context it needs (`contextType`, default `'webgl2'`), so the configuration only names it.")
+
 - [DOMEventListenerController](https://rolandzwaga.github.io/eligius/classes/DOMEventListenerController.html "This controller attaches to the given selected element and adds a DOM event listener for the specified event name that executes the given actions with the given operation data.")
 
 - [KeyboardController](https://rolandzwaga.github.io/eligius/classes/KeyboardController.html "This controller runs the given actions when one of the given keys is pressed.")

@@ -1,3 +1,5 @@
+export type {ICanvasControllerOperationData} from '@controllers/canvas-controller.ts';
+export {CanvasController} from '@controllers/canvas-controller.ts';
 export type {IDOMEventListenerControllerOperationData} from '@controllers/dom-event-listener-controller.ts';
 export {DOMEventListenerController} from '@controllers/dom-event-listener-controller.ts';
 export type {
