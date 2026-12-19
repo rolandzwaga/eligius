@@ -7,6 +7,7 @@ Design output of the `webgl-support` workflow (`.claude/workflows/webgl-support.
 - [critiques.md](critiques.md): three adversarial reviews of the candidate plans.
 - [plans.md](plans.md): the two candidate plans (A core only, B complete).
 - [research.md](research.md): code dossier from three readers.
+- [replan-phase-3.md](replan-phase-3.md): the phase 3 re-plan after decisions 9 and 10 (dossier, two plans, two critiques).
 
 Verdict: go with conditions: the plan is sound and fixes every critic's fatal flaw. Before phase 1 starts, the owner must confirm the pause policy, the natural-end policy and the reduced scope for F3, F5, F6 and F7 (open decisions 1, 2, 9 and 10).
 
@@ -15,9 +16,9 @@ Estimate: 13.5 working days for one developer with an AI assistant (phase 1: 6.5
 Phases:
 1. Frame clock and action progress (F1 + F2) (14 increments, 6.5 days for one developer with an AI assistant)
 2. Declarative frame parameters (F4) (8 increments, 4 days for one developer with an AI assistant)
-3. Canvas base, shader resources, recipes and release (F3, F7, F5 and F6 as recipes) (6 increments, 3 days for one developer with an AI assistant)
+3. Built-in canvas rendering and pinned labels on a 'renderers' kind, shader templates and release 4.4.0 (F3, F6, F7; F5 recipe) (13 increments, 6 days)
 
-Open decisions: all 15 resolved on 2026-12-19 (roadmap.md, last section). The owner overruled two proposals: F3 becomes a built-in CanvasController plus a 'renderers' registration kind (decision 9), and F6 pinned labels become a built-in controller (decision 10). Phase 3 is marked needs_replan in roadmap.json; phases 1 and 2 are unaffected.
+Open decisions: all 15 resolved on 2026-12-19 (roadmap.md, last section). The owner overruled two proposals: F3 becomes a built-in CanvasController plus a 'renderers' registration kind (decision 9), and F6 pinned labels become a built-in controller (decision 10). Phase 3 was re-planned on 2026-12-19 (13 increments, about 6 days); its 7 new decisions are numbered 16 to 22 in roadmap.md.
 
 First action: Implement increment 1.1, about 2 hours. Write src/test/unit/action/action-progress.spec.ts first, then add getActionProgress in src/action/action-progress.ts and export it from src/action/index.ts. Finish with typecheck, lint and tests green.
 

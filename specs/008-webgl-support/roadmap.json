@@ -465,123 +465,318 @@
     },
     {
       "number": 3,
-      "name": "Canvas base, shader resources, recipes and release (F3, F7, F5 and F6 as recipes)",
-      "goal": "A host extends one abstract class to get a correctly sized, resize-aware, off-screen-aware, context-loss-safe canvas (2d, webgl, webgl2 or its own context) driven by the frame clock and parameters. Shaders live as templates. The release and the Eligian hand-off are documented.",
-      "estimate": "3 days for one developer with an AI assistant",
+      "name": "Built-in canvas rendering and pinned labels on a 'renderers' kind, shader templates and release 4.4.0 (F3, F6, F7; F5 recipe)",
+      "goal": "Hosts register renderer classes under a new 'renderers' kind: raw WebGL or WebGL2, canvas 2D, or a library such as three.js that creates its own context. Configuration and the Eligian DSL attach them with the built-in CanvasController.\n\nCanvasController owns the canvas: layout, device pixel ratio, resize, off-screen skip, context loss and restore, and teardown. It drives the renderer from the frame clock and redraws after parameter writes, also while paused.\n\nThe built-in PinnedLabelController pins translated, sanitised DOM labels to points the renderer projects. It writes only transform and visibility, with no layout reads per frame.\n\nShaders stay template: resources, locked by tests, and asset preloading is a documented recipe. The phase ends with the 4.4.0 release and the Eligian hand-off.",
+      "estimate": "6 days for one developer with an AI assistant: 3.1 0.5 d, 3.2 0.5 d, 3.3 0.5 d, 3.4 0.25 d, 3.5 0.5 d, 3.6 0.5 d, 3.7 0.5 d, 3.8 0.5 d, 3.9 0.5 d, 3.10 0.5 d, 3.11 0.5 d, 3.12 0.5 d, 3.13 0.25 d",
       "increments": [
         {
           "id": "3.1",
-          "name": "CanvasControllerBase core",
-          "description": "Add types to src/controllers/types.ts: TCanvasContextType, TCanvasContext, ICanvasSize, ICanvasControllerData and ICanvasRenderContext as in the roadmap API design. Create src/controllers/helper/canvas-controller-base.ts (helper/ is not scanned by ctrls-metadata-generator, which reads only src/controllers/*.ts) with abstract class CanvasControllerBase<T extends ICanvasControllerData, TContext extends TCanvasContext> extends BaseController<T>: abstract setup(ctx), render(frame) and dispose(); optional resize(size), contextLost() and contextRestored(ctx); protected seams createContext(canvas, type, attributes) and getWindow() (selectedElement[0].ownerDocument.defaultView). init copies the data and validates contextType (default 'webgl2'). attach: beginAttach, bump a generation counter, create a canvas with class eligius-canvas (display block, 100% width and height) inside selectedElement[0] using its ownerDocument, create the context (none for 'none'; null throws 'CanvasControllerBase: could not create a <type> context' after removing the canvas), await setup; when the generation changed meanwhile, call dispose and stop; then addFrameListener(services, frame => this.render(frame)) and services.requestFrame(). detach is idempotent: bump the generation, abort the signal, super.detach (removes the frame listener), dispose in try, lose the WebGL context through WEBGL_lose_context only when this controller created it, remove the canvas, then rethrow the first collected error (an AggregateError for more). Export CanvasControllerBase from src/index.ts and src/runtime.ts directly, not from the controllers barrel. Add src/test/fixtures/canvas-factory.ts.",
+          "name": "Redraw and leak fixes in the frame clock, the parameter registry and LottieController",
+          "description": "Three defects in the phase 1 and 2 code that the canvas depends on. Fix them before any canvas code.\n1. src/util/frame-clock.ts request(): when the cause is 'subscribe' or 'invalidate' (not a transport cause) and the clock is running, only call _schedule() and leave _pendingCause unchanged. Today a requestFrame() while playing turns the next frame into cause 'invalidate' with deltaTime 0 (_resolveCause returns the pending cause; _deliver sets deltaTime 0 for every cause but 'frame'), so every subscriber that integrates time loses a frame. A running clock delivers the next frame anyway, and the roadmap semantics table already says 'invalidate' is requested while nothing plays. Update the TypeDoc of request(), IEligiusEngine.requestFrame (src/types.ts) and IEngineServices.requestFrame (src/engine-services.ts).\n2. src/util/parameter-registry.ts set(): after the target's setParameter returns, call this._options.requestFrame() unless this._inFrame is true. A setParameter operation (for example in an event action) then redraws a paused engine, and an unchanged scroll or keyboard frame. Binding writes inside the registry's own frame never request one, so nothing loops. Document on IParameterRegistry.set that a set() from a render or overlay handler requests another frame each time.\n   Also change getParameterProblem: an empty parameterNames list gives \"Parameter target 'x' has no parameters.\" instead of \"Its parameters are .\"\n3. src/controllers/lottie-controller.ts init(): after copying the data, delete target from the passed operationData. src/action/action.ts merges every operation's configured data into one accumulating object (Object.assign), and addControllerToElement erases nothing. A second LottieController in the same list without its own target therefore inherits the first one's, and its registration throws 'already registered'.\nCHANGELOG Unreleased: entries for all three.",
           "files": [
-            "src/controllers/types.ts",
-            "src/controllers/helper/canvas-controller-base.ts",
-            "src/index.ts",
-            "src/runtime.ts",
-            "src/test/fixtures/canvas-factory.ts",
-            "src/test/unit/controllers/CanvasControllerBase.spec.ts"
+            "src/util/frame-clock.ts",
+            "src/util/parameter-registry.ts",
+            "src/controllers/lottie-controller.ts",
+            "src/types.ts",
+            "src/engine-services.ts",
+            "src/test/unit/util/frame-clock.spec.ts",
+            "src/test/unit/util/parameter-registry.spec.ts",
+            "src/test/unit/controllers/LottieController.spec.ts",
+            "CHANGELOG.md"
           ],
           "tests": [
-            "CanvasControllerBase.spec.ts: given contextType 'webgl2', when attached, then a canvas is appended to the element, getContext('webgl2', attributes) is called and setup receives canvas and context",
-            "given contextType '2d', then setup receives a 2D context",
-            "given contextType 'none', then getContext is never called and setup receives context null",
-            "given getContext returns null, when attached, then attach rejects naming the context type and the canvas is removed",
-            "given a pending setup, when a frame is emitted, then render is not called; when setup resolves, then requestFrame is called",
-            "given a pending setup, when detach runs, then dispose is called after setup settles and no frame listener exists",
-            "given an attached controller, when detach runs twice, then dispose, loseContext and canvas removal happen once each",
-            "given dispose throws, when detached, then the canvas and the frame listener are still removed and the error is rethrown",
-            "given contextType 'none', when detached, then loseContext is not called"
+            "frame-clock.spec.ts: given a running clock that delivered a frame at t, when request('invalidate') is called and the next frame runs at t + 16 ms, then that frame has cause 'frame' and deltaTime 0.016 (replaces the existing test that expects cause 'invalidate' while running)",
+            "frame-clock.spec.ts: given a running clock whose host stops playing, when request('invalidate') was made before that frame, then the frame still has cause 'complete'",
+            "frame-clock.spec.ts: given an idle clock, when request('invalidate') is called, then exactly one frame with cause 'invalidate' is delivered",
+            "parameter-registry.spec.ts: given a registered target and no frame in progress, when set() writes a value, then requestFrame is called once, after setParameter",
+            "parameter-registry.spec.ts: given a binding whose target forwards each write to registry.set on a second target, when a frame is emitted, then that set does not call requestFrame",
+            "parameter-registry.spec.ts: given a target with parameterNames [], when set('t', 'x', 1) is called, then it throws \"Parameter target 't' has no parameters.\"",
+            "LottieController.spec.ts: given operation data with target 'intro', when init runs, then the controller keeps target 'intro' and the passed operation data no longer has target"
           ],
-          "exit_criteria": "npm run ctrls-metadata output unchanged; CanvasControllerBase is not a built-in controller name; all gates green."
+          "exit_criteria": "frame-clock, parameter-registry, LottieController and frame-parameters integration specs green; all gates green."
         },
         {
           "id": "3.2",
-          "name": "Resize and device pixel ratio",
-          "description": "Measure selectedElement[0].clientWidth and clientHeight; pixelRatio = min(window.devicePixelRatio || 1, maxPixelRatio (default 2)); canvas.width and canvas.height = round(css size * pixelRatio); call resize?(size) and services.requestFrame() so a paused presentation redraws (setting canvas.width clears the canvas). Triggers: a ResizeObserver on the host element from getWindow() when it exists; otherwise the 'timeline-resize' eventbus event through addListener; and a matchMedia('(resolution: <n>dppx)') change listener, re-registered after each change, for DPR changes. Layout is read only in these triggers, never per frame. Everything is released in detach. Add src/test/fixtures/observer-factory.ts (stubResizeObserver, stubIntersectionObserver and stubMatchMedia via vi.stubGlobal, returning trigger helpers and instances).",
+          "name": "Renderer contract and the 'renderers' registration kind",
+          "description": "1. src/controllers/types.ts (types only, already re-exported by src/index.ts and src/runtime.ts): add TCanvasContextType, TCanvasContext, ICanvasSize, IRendererContext, IProjectedPoint, IRenderer and IProjectionTarget exactly as in the 'Phase 3 additions' API section. Nothing is value-exported from the controllers barrel, because the barrel is the built-in controller set.\n2. src/types.ts:\n   - add TRendererClass beside TControllerClass;\n   - add renderers?: Readonly<Record<string, TRendererClass>> to IEligiusResourceRegistrations, with TypeDoc and the @example extended (IImporterResources inherits it);\n   - add 'renderer' to TRegisteredResourceKind;\n   - add an optional getRendererNames?(): string[] to IResourceImporter, documented like getFunctionNames.\n3. src/importer/registration-shape.ts: add case 'renderer' (the switch must stay exhaustive for oxlint).\n   - A non-class gives 'must be a renderer class, got <describeKind>.'\n   - A class whose prototype lacks setup, render or dispose gives \"must implement IRenderer: it has no '<method>' method.\" (the first missing one, in that order). Inherited methods count; arrow-function class fields do not.\n4. src/importer/eligius-resource-importer.ts:\n   - add ['renderers', 'renderer'] to REGISTRATION_KINDS;\n   - add getRendererNames(), returning this._listNames([], 'renderer');\n   - reject a renderer registered under a built-in name even with override: true (\"registrations.renderers.X uses the built-in name 'X'; override does not apply to renderers, rename it.\"). Otherwise override would replace a built-in controller, and NavigationController's createInstance('LabelController') would build a renderer;\n   - update the class TypeDoc.\n5. src/importer/create-importer.ts: add ['renderers', 'renderer'] to RESOURCE_KINDS after controllers, return getRendererNames: () => namesOf('renderer'), and update the TypeDoc.\n6. src/configuration/configuration-resolver.ts:\n   - describeNonOperation gets a branch before the class check: \"'X' is a renderer, not an operation: name it in the renderer property of a CanvasController.\" when getImporterNames(importer, 'getRendererNames') lists it;\n   - the provider check also rejects names listed as renderers.\n7. CHANGELOG Unreleased: Added (the renderers kind, the renderer types, getRendererNames) and Breaking (TRegisteredResourceKind gains 'renderer').\nNo lint change: renderer names never reach the importer during resolution.",
           "files": [
-            "src/controllers/helper/canvas-controller-base.ts",
-            "src/test/fixtures/observer-factory.ts",
-            "src/test/unit/controllers/CanvasControllerBase.spec.ts"
+            "src/controllers/types.ts",
+            "src/types.ts",
+            "src/importer/registration-shape.ts",
+            "src/importer/eligius-resource-importer.ts",
+            "src/importer/create-importer.ts",
+            "src/configuration/configuration-resolver.ts",
+            "src/test/unit/importer/eligius-resource-importer.spec.ts",
+            "src/test/unit/importer/create-importer.spec.ts",
+            "src/test/unit/configuration/configuration-resolver.spec.ts",
+            "src/test/integration/custom-registrations.spec.ts",
+            "CHANGELOG.md"
           ],
           "tests": [
-            "given clientWidth 400, clientHeight 300, devicePixelRatio 3 and maxPixelRatio 2, when attached, then the canvas is 800 by 600 and setup receives that size",
-            "given a ResizeObserver, when it reports a change, then resize is called and requestFrame is called",
-            "given no ResizeObserver, when timeline-resize is broadcast, then the canvas is measured again",
-            "given a matchMedia change, then the size is recomputed and a new listener is registered",
-            "given frames arriving, then clientWidth is not read during frames",
-            "given detach, then the ResizeObserver is disconnected and the matchMedia listener removed"
+            "eligius-resource-importer.spec.ts: given renderers {Globe: a class with setup, render and dispose}, when the importer is constructed, then getRendererNames() is ['Globe'] and import('Globe') returns {Globe: thatClass}",
+            "eligius-resource-importer.spec.ts: given renderers {Globe: a class without render}, when constructed, then it throws \"EligiusResourceImporter: registrations.renderers.Globe must implement IRenderer: it has no 'render' method.\"",
+            "eligius-resource-importer.spec.ts: given renderers {Globe: a plain function}, when constructed, then it throws 'registrations.renderers.Globe must be a renderer class, got a function.'",
+            "eligius-resource-importer.spec.ts: given 'Globe' under controllers and under renderers, when constructed, then it throws that 'Globe' is registered more than once (as a controller and as a renderer)",
+            "eligius-resource-importer.spec.ts: given renderers {LabelController: a renderer class} and override true, when constructed, then it throws that override does not apply to renderers",
+            "eligius-resource-importer.spec.ts: given a registered renderer, then neither getControllerNames() nor getOperationNames() lists it",
+            "create-importer.spec.ts: given resources.renderers {Globe}, when createImporter runs, then getRendererNames() is ['Globe'] and import('Globe') returns the class",
+            "create-importer.spec.ts: given a renderer class without dispose, when createImporter runs, then it throws \"createImporter: resources.renderers.Globe must implement IRenderer: it has no 'dispose' method.\"",
+            "create-importer.spec.ts: given an operation and a renderer both named 'Globe', when createImporter runs, then it throws that it is provided more than once (as an operation and as a renderer)",
+            "configuration-resolver.spec.ts: given an importer listing renderer 'Globe' and an operation with systemName 'Globe', when resolved, then the error names the JSON path and says 'Globe' is a renderer, not an operation",
+            "custom-registrations.spec.ts: given a renderer class whose setup, render and dispose are inherited from a base class, when registered, then registration succeeds"
           ],
-          "exit_criteria": "No layout read in the per-frame path; all gates green."
+          "exit_criteria": "All gates green; npm run ctrls-metadata output unchanged; a custom IResourceImporter without getRendererNames still type-checks."
         },
         {
           "id": "3.3",
-          "name": "Off-screen skip and WebGL context loss",
-          "description": "An IntersectionObserver on the canvas (when available and renderWhenHidden is false) records visibility; while the canvas is not intersecting, render is skipped; becoming visible calls services.requestFrame(). Listen for 'webglcontextlost' (preventDefault, mark lost, call contextLost?()) and 'webglcontextrestored' (await contextRestored?(ctx), clear the lost mark, call requestFrame()); render is skipped while lost. For 2d and 'none' the listeners are harmless. Listeners and observers are released in detach.",
+          "name": "Canvas and observer test fixtures",
+          "description": "src/test/fixtures/canvas-factory.ts:\n- installFakeContexts() spies with vi.spyOn(HTMLCanvasElement.prototype, 'getContext') and returns one recording fake per (canvas, type).\n  - The 2D fake has vi.fn clearRect, fillRect, drawImage and setTransform.\n  - The webgl and webgl2 fakes have vi.fn viewport, clear, drawArrays and isContextLost, and getExtension('WEBGL_lose_context') returns one {loseContext, restoreContext} spy object per context.\n  - It returns {getContextSpy, contextFor(canvas), failNext(type)}. failNext makes the next getContext of that type return null.\n- fireContextLost(canvas, type) and fireContextRestored(canvas, type) dispatch a cancelable 'webglcontextlost'/'webglcontextrestored' Event ('contextlost'/'contextrestored' for '2d') and return it, so specs can assert defaultPrevented.\n- setElementSize(element, width, height) defines clientWidth and clientHeight with Object.defineProperty (configurable), because jsdom reports 0.\n- createRecordingRendererClass(options?) returns a class whose setup, render, dispose, resize, setParameter, project, contextLost and contextRestored are PROTOTYPE methods that delegate to vi.fn spies and append to a shared ordered calls log. Registration checks the prototype, so vi.fn instance fields would be rejected. The class also has:\n  - a static instances list;\n  - configurable contextType, contextAttributes, continuous and parameterNames;\n  - an optional deferred setup exposing resolve and reject;\n  - an option to leave out each optional hook.\nsrc/test/fixtures/observer-factory.ts installs everything through vi.stubGlobal; unstubGlobals resets it:\n- stubResizeObserver() returns {instances, trigger(target, {width, height})}. trigger calls the callback with entries carrying contentRect. observe, unobserve and disconnect are spies.\n- stubIntersectionObserver() returns {instances, setIntersecting(target, boolean)}.\n- stubMatchMedia() records addEventListener and removeEventListener on one MediaQueryList fake per query. It returns {queries(), setPixelRatio(n)}; setPixelRatio stubs devicePixelRatio and fires 'change' on the query for the old ratio.\nCanvasController reads constructors from element.ownerDocument.defaultView, so the fixture spec first asserts that document.defaultView sees the stubs under pool vmThreads. If it does not, the fixtures also define the fakes on document.defaultView and restore them in an afterEach they register.\nDocument both fixtures in specs/TESTING-GUIDE.md and in the fixture list of CLAUDE.md.",
           "files": [
-            "src/controllers/helper/canvas-controller-base.ts",
-            "src/test/unit/controllers/CanvasControllerBase.spec.ts"
+            "src/test/fixtures/canvas-factory.ts",
+            "src/test/fixtures/observer-factory.ts",
+            "src/test/unit/fixtures/canvas-observer-fixtures.spec.ts",
+            "specs/TESTING-GUIDE.md",
+            "CLAUDE.md"
           ],
           "tests": [
-            "given an IntersectionObserver reporting not intersecting, when frames arrive, then render is not called",
-            "given an off-screen canvas, when it becomes visible, then requestFrame is called and the next frame renders",
-            "given renderWhenHidden true, then no IntersectionObserver is created",
-            "given a webgl2 canvas, when webglcontextlost fires, then preventDefault and contextLost are called and later frames do not render",
-            "given a lost context, when webglcontextrestored fires, then contextRestored is awaited, requestFrame is called and frames render again",
-            "given detach, then the context listeners are removed and the IntersectionObserver is disconnected"
+            "canvas-observer-fixtures.spec.ts: given installFakeContexts(), when a canvas calls getContext('webgl2') twice, then the same fake is returned and its getExtension('WEBGL_lose_context').loseContext is a spy",
+            "canvas-observer-fixtures.spec.ts: given failNext('webgl2'), then the next getContext('webgl2') returns null and the one after returns the fake",
+            "canvas-observer-fixtures.spec.ts: given a listener that calls preventDefault, when fireContextLost(canvas, 'webgl2') runs, then the returned event is defaultPrevented",
+            "canvas-observer-fixtures.spec.ts: given createRecordingRendererClass(), then checkShape('renderer', thatClass) returns undefined",
+            "canvas-observer-fixtures.spec.ts: given stubResizeObserver(), then document.defaultView.ResizeObserver is the stub and trigger(target, {width: 10, height: 5}) calls the callback with that contentRect",
+            "canvas-observer-fixtures.spec.ts: given stubIntersectionObserver(), when setIntersecting(target, false) runs, then the callback receives isIntersecting false",
+            "canvas-observer-fixtures.spec.ts: given stubMatchMedia() at ratio 1, when setPixelRatio(2) runs, then devicePixelRatio is 2 and the '(resolution: 1dppx)' query fired change",
+            "canvas-observer-fixtures.spec.ts: given setElementSize(div, 400, 300), then div.clientWidth is 400 and div.clientHeight is 300"
+          ],
+          "exit_criteria": "Fixture spec green; TESTING-GUIDE lists both fixtures; all gates green."
+        },
+        {
+          "id": "3.4",
+          "name": "CanvasController data, metadata and init",
+          "description": "Create src/controllers/canvas-controller.ts. It must contain exactly one exported class, because the generator takes the first exported class per file. Its data interface ICanvasControllerOperationData is flat, with no extends, no tuple and no DOM type. Properties in this order, which becomes the Eligian positional order:\n1. selectedElement (@dependency)\n2. renderer: string (@required)\n3. target?: string\n4. rendererOptions?: Record<string, unknown>\n5. maxPixelRatio?: number\n6. renderWhenHidden?: boolean\nWrite the interface and a minimal export class CanvasController extends BaseController<ICanvasControllerOperationData> first: name 'CanvasController', an attach that only calls beginAttach, and the base detach. Export the class and the type from src/controllers/index.ts. Then run npm run ctrls-metadata and npm run generate-schema BEFORE writing init, and lock the generated order and types in a spec.\ninit(operationData):\n- validates, with errors prefixed 'CanvasController:':\n  - renderer is a non-empty string;\n  - target, when given, is a non-empty string;\n  - rendererOptions, when given, is a plain object (isPlainObject);\n  - maxPixelRatio, when given, is a positive finite number;\n- stores a copy with the defaults maxPixelRatio 2, renderWhenHidden false and rendererOptions {};\n- then deletes renderer, target, rendererOptions, maxPixelRatio and renderWhenHidden from the passed operationData, so a later controller in the same operation list cannot inherit them.\nClass TypeDoc with an @example (attach in an init action; the renderer declares its context).",
+          "files": [
+            "src/controllers/canvas-controller.ts",
+            "src/controllers/index.ts",
+            "src/test/unit/controllers/CanvasController.spec.ts",
+            "src/test/unit/importer/eligius-resource-importer.spec.ts"
+          ],
+          "tests": [
+            "CanvasController.spec.ts: given the generated metadata CanvasController(), then its properties are renderer, target, rendererOptions, maxPixelRatio and renderWhenHidden in that order; renderer is required and ParameterType:string, rendererOptions is ParameterType:object, maxPixelRatio is ParameterType:number, renderWhenHidden is ParameterType:boolean, and dependentProperties is ['selectedElement']",
+            "CanvasController.spec.ts: given operation data without renderer or with renderer '', when init runs, then it throws naming renderer",
+            "CanvasController.spec.ts: given maxPixelRatio 0, -1 or Infinity, when init runs, then it throws naming maxPixelRatio",
+            "CanvasController.spec.ts: given rendererOptions [1, 2], when init runs, then it throws naming rendererOptions",
+            "CanvasController.spec.ts: given valid data, when init runs and the original object is changed afterwards, then the controller keeps the copied values with the defaults maxPixelRatio 2 and renderWhenHidden false",
+            "CanvasController.spec.ts: given valid data, when init runs, then the passed operation data no longer has renderer, target, rendererOptions, maxPixelRatio or renderWhenHidden and still has selectedElement",
+            "eligius-resource-importer.spec.ts: given a default importer, then getControllerNames() contains CanvasController, and registering a controller named CanvasController without override throws the shadow error"
+          ],
+          "exit_criteria": "npm run metadata and npm run generate-schema succeed; lint conformance spec green (CanvasController is a built-in name in both the importer and the lint metadata); all gates green."
+        },
+        {
+          "id": "3.5",
+          "name": "CanvasController lifecycle: renderer, layout, context, setup and teardown",
+          "description": "attach(eventbus, services) is async and resolves after renderer.setup, so an init action, and engine.init(), wait for shader compilation and texture loads. Every failure is a rejection, which addControllerToElement turns into a detach. Steps:\n1. beginAttach(eventbus); gen = ++this._generation; create an AbortController.\n2. host = selectedElement[0]; with none, throw 'CanvasController: no element selected'. win = host.ownerDocument.defaultView.\n3. Renderer class:\n   - lookupNamedEntry('CanvasController', renderer, n => services.getImport(n), 'renderer');\n   - then checkShape('renderer', value) from @importer/registration-shape.ts. A problem throws \"CanvasController: '<name>' is not a renderer: <problem> Register renderer classes under renderers.\" A class that is not a renderer is never constructed;\n   - then new RendererClass(eventbus).\n4. contextType = renderer.contextType ?? 'webgl2', validated against '2d', 'webgl', 'webgl2' and 'none'; the error lists them.\n5. Host position, read once: when win.getComputedStyle(host).position is 'static', set host.style.position = 'relative' and remember the old inline value for detach.\n6. Canvas:\n   - create it from host.ownerDocument with class 'eligius-canvas' and inline style position absolute, left 0, top 0, width 100%, height 100%, display block. It fills the host's padding box, which is also the origin of absolutely positioned label children, and its CSS size never depends on its backing store or its siblings;\n   - context: null for 'none', else canvas.getContext(contextType, renderer.contextAttributes). Null throws \"CanvasController: could not create a '<type>' context for renderer '<name>'. The browser or device may not support it.\" before the canvas is inserted;\n   - then host.prepend(canvas), so positioned siblings such as pinned labels paint above it.\n7. Size:\n   - cssWidth/cssHeight = canvas.clientWidth/clientHeight;\n   - pixelRatio = min(win.devicePixelRatio || 1, maxPixelRatio);\n   - width/height = max(1, round(css * pixelRatio)), assigned to canvas.width and canvas.height;\n   - one ICanvasSize object per attachment, updated in place later.\n8. Build one IRendererContext {canvas, context, contextType, size, options: rendererOptions, services, eventbus, signal}. Keep the renderer in a local as well as in a field. Set state 'setting-up' and await renderer.setup(ctx).\n9. After the await:\n   - when gen !== this._generation, the controller was detached or attached again in the meantime. Dispose THIS attach's renderer (the local) in try/catch, logging with console.error. Then, if the controller is not attached (isAttached false), throw new Error('CanvasController: detached before renderer setup finished'), so addControllerToElement rejects and the operation list stops; an init action then does not run on after engine.destroy(). If a newer attach is running, resolve without doing anything else;\n   - when setup rejected, set state 'failed' and rethrow;\n   - otherwise set state 'ready'. Frames come in 3.6.\ndetach(eventbus) is idempotent and safe after any partial attach:\n- ++generation; abort the signal;\n- super.detach (listeners, frame subscription, parameter target);\n- dispose the renderer when its state is 'ready' or 'failed'. A 'setting-up' renderer is disposed by the attach continuation, so every setup call is matched by exactly one dispose after it settled;\n- WEBGL_lose_context.loseContext(), only for a 'webgl' or 'webgl2' context this controller created;\n- remove the canvas, restore the host's inline position and clear the fields.\nEvery step runs in try/catch. The first error is rethrown at the end, an AggregateError when there are several. Getters renderer and canvas return null outside an attachment.",
+          "files": [
+            "src/controllers/canvas-controller.ts",
+            "src/test/unit/controllers/CanvasController.spec.ts",
+            "src/test/unit/operation/add-controller-to-element.spec.ts"
+          ],
+          "tests": [
+            "CanvasController.spec.ts: given renderer 'Globe' provided through createMockServices({imports}) and rendererOptions {a: 1}, when attached, then the host's first child is a canvas with class eligius-canvas and position absolute, getContext('webgl2', contextAttributes) was called, and setup received that canvas, the fake context, contextType 'webgl2', options {a: 1}, the services, the eventbus and an unaborted signal",
+            "CanvasController.spec.ts: given a renderer declaring contextType '2d', when attached, then setup receives the fake 2D context",
+            "CanvasController.spec.ts: given a renderer declaring contextType 'none', when attached, then getContext is never called and setup receives context null",
+            "CanvasController.spec.ts: given a renderer declaring contextType 'webgpu', when attached, then attach rejects listing 2d, webgl, webgl2 and none",
+            "CanvasController.spec.ts: given getContext returns null, when attached, then attach rejects naming 'webgl2' and 'Globe' and the host has no canvas",
+            "CanvasController.spec.ts: given renderer 'LabelController', when attached, then attach rejects with \"CanvasController: 'LabelController' is not a renderer\" and no LabelController was constructed",
+            "CanvasController.spec.ts: given renderer 'Glob' that nothing provides, when attached, then attach rejects starting with \"CanvasController: could not retrieve renderer 'Glob'.\"",
+            "CanvasController.spec.ts: given a host whose computed position is static, when attached and then detached, then the host was position relative while attached and its original inline position is restored",
+            "CanvasController.spec.ts: given canvas clientWidth 400, clientHeight 300 and devicePixelRatio 3, when attached, then canvas.width is 800, canvas.height is 600 and setup's size is {width 800, height 600, cssWidth 400, cssHeight 300, pixelRatio 2}",
+            "CanvasController.spec.ts: given a pending setup, when detach runs and setup then resolves, then dispose runs once after setup settled, the attach promise rejects with 'detached before renderer setup finished' and the signal was aborted",
+            "CanvasController.spec.ts: given a pending setup, when attach is called again, then the first attach resolves without error, its renderer is disposed once and only one canvas remains",
+            "CanvasController.spec.ts: given an attached webgl2 controller, when detach runs twice, then dispose, loseContext and the canvas removal each happen once",
+            "CanvasController.spec.ts: given contextType '2d' or 'none', when detached, then loseContext is never called",
+            "CanvasController.spec.ts: given dispose throws, when detached, then the canvas is removed, loseContext ran and detach rethrows the dispose error",
+            "add-controller-to-element.spec.ts: given a CanvasController whose renderer setup rejects, when the operation runs, then it rejects with the setup error, dispose ran once, the controller is not registered on the element and no canvas remains"
+          ],
+          "exit_criteria": "All gates green; every lifecycle spec asserts that no canvas remains after detach."
+        },
+        {
+          "id": "3.6",
+          "name": "Frame-driven rendering, redraw on change, error containment and the projection target",
+          "description": "After a successful setup in the same generation:\n1. addFrameListener(services, this._handleFrame) in the default 'render' phase, without onlyOnChange; the controller filters frames itself.\n2. When target is set, addParameterTarget(services, target, adapter). The adapter implements IProjectionTarget:\n   - parameterNames: renderer.parameterNames when renderer.setParameter exists, else []. With [], every set fails with 'has no parameters' (3.1);\n   - setParameter(name, value): calls renderer.setParameter and sets dirty;\n   - element: the host;\n   - projectionVersion: a counter;\n   - project(point, out): sets out.visible = false and returns unless the controller is ready, the context is not lost and renderer.project exists. Otherwise it calls renderer.project(point, out), then sets out.visible = false when out.x or out.y lies outside [0, cssWidth] x [0, cssHeight].\n3. Set dirty = true and call this._invalidate(). _invalidate is a private helper that calls services.requestFrame() inside try/catch and ignores the error the services throw after the engine was destroyed, because a canvas outside the engine container is not detached by destroy.\nAdd the internal guard src/util/guards/is-projection-target.ts (setParameter and project functions, numeric projectionVersion). It is not exported.\n_handleFrame(frame) returns without rendering when any of these holds:\n- state is not 'ready';\n- the context is lost or the canvas is off screen (flags filled in 3.8, false until then);\n- size.cssWidth or size.cssHeight is 0;\n- rendering is suspended after an error;\n- !renderer.continuous && !dirty && frame.cause === 'frame' && frame.positionDelta === 0.\nOtherwise it calls renderer.render(frame) in try/catch, clears dirty and increments projectionVersion.\nOn a throw:\n- report the error once per failure streak through eventbus.reportError?.(new Error(\"CanvasController: renderer '<name>' threw in render\", {cause: error}), {source: 'CanvasController'}), or console.error when the eventbus has no reportError;\n- suspend rendering. A frame whose cause is not 'frame', a resize (3.7) or a context restore (3.8) ends the suspension, and render is tried again; a new throw starts a new streak.\nThe handler never throws, so the frame clock never removes it.\nTypeDoc covers continuous, the redraw rule (changed position, a transport frame, a parameter write, a resize), the error policy and the target.",
+          "files": [
+            "src/controllers/canvas-controller.ts",
+            "src/util/guards/is-projection-target.ts",
+            "src/test/unit/controllers/CanvasController.spec.ts",
+            "src/test/unit/util/guards/is-projection-target.spec.ts"
+          ],
+          "tests": [
+            "CanvasController.spec.ts: given an attached controller, when emitFrame({cause: 'frame', positionDelta: 0.016}) runs, then render receives that frame",
+            "CanvasController.spec.ts: given a rendered frame, when a 'frame' frame with positionDelta 0 follows, then render is not called again; given continuous true, then it is",
+            "CanvasController.spec.ts: given a 'pause', 'seek' or 'invalidate' frame with positionDelta 0, then render runs",
+            "CanvasController.spec.ts: given setup resolved, then services.requestFrame was called once after setup and not before",
+            "CanvasController.spec.ts: given target 'globe' and parameterNames ['cameraDistance'], when registry.set('globe', 'cameraDistance', 4) runs and a 'frame' frame with positionDelta 0 follows, then renderer.setParameter received ('cameraDistance', 4) and render runs once",
+            "CanvasController.spec.ts: given an animateParameter-style binding on 'globe', when a frame is emitted, then setParameter is called before render in that frame",
+            "CanvasController.spec.ts: given a renderer without setParameter, when registry.set('globe', 'x', 1) runs, then it throws \"Parameter target 'globe' has no parameters.\"",
+            "CanvasController.spec.ts: given target 'globe' and a pending setup, then registry.find('globe') is undefined until setup resolves",
+            "CanvasController.spec.ts: given target 'globe', then isProjectionTarget(registry.find('globe')) is true and project forwards the point and the same out object to renderer.project; a projected x of -1 or above cssWidth gives visible false; a renderer without project gives visible false",
+            "CanvasController.spec.ts: given a rendered frame, then the target's projectionVersion increased by one; given a skipped frame, then it is unchanged",
+            "CanvasController.spec.ts: given render throws on two consecutive changed 'frame' frames, then render was called once and reportError once; when a 'seek' frame follows, then render is called again",
+            "CanvasController.spec.ts: given an eventbus without reportError, when render throws, then console.error is called once",
+            "CanvasController.spec.ts: given target 'globe' already registered by another controller, when attached through addControllerToElement, then the operation rejects naming 'globe', dispose ran and no canvas remains",
+            "CanvasController.spec.ts: given a detached controller, then registry.find('globe') is undefined and frames no longer call render",
+            "is-projection-target.spec.ts: given an object with setParameter, project and projectionVersion, then true; given a plain parameter target, then false"
+          ],
+          "exit_criteria": "All gates green; detaching unregisters the target."
+        },
+        {
+          "id": "3.7",
+          "name": "Resize and device pixel ratio",
+          "description": "A private _measure() does the following:\n- reads canvas.clientWidth and clientHeight. This is the only layout read, and it never runs in the frame path;\n- pixelRatio = min(win.devicePixelRatio || 1, maxPixelRatio);\n- width/height = max(1, round(css * pixelRatio)), assigned to canvas.width/height only when they differ, because assigning clears the canvas;\n- updates the shared ICanvasSize in place;\n- when anything changed: projectionVersion++, dirty = true and the error suspension ends; when state is 'ready', renderer.resize?.(size) in try/catch (reported once, like render errors); then this._invalidate().\nTriggers, installed in attach before setup so that no change is missed:\n- a ResizeObserver on the canvas when win.ResizeObserver exists. Its first notification arrives right after observe(), usually during setup;\n- otherwise addListener(eventbus, 'timeline-resize', ...), which fires on window resize, 200 ms debounced, only with input.resize;\n- when win.matchMedia exists, a 'change' listener on win.matchMedia(`(resolution: ${win.devicePixelRatio}dppx)`). After each change it is re-registered for the new ratio and the old listener is removed.\nAll three call _measure.\nDuring setup, _measure still updates the canvas and the size object, but resize() is not called. After setup, when the size differs from a snapshot taken before setup (width, height, cssWidth, cssHeight, pixelRatio), call renderer.resize?.(size) once, before the first frame.\nObserver and media-query releases go into a release list that detach runs inside its try/catch.",
+          "files": [
+            "src/controllers/canvas-controller.ts",
+            "src/test/unit/controllers/CanvasController.spec.ts"
+          ],
+          "tests": [
+            "CanvasController.spec.ts: given an attached controller and a ResizeObserver, when the canvas becomes 500 by 250 at devicePixelRatio 2 and the observer triggers, then the canvas is 1000 by 500, renderer.resize receives the same size object, projectionVersion increased and requestFrame was called",
+            "CanvasController.spec.ts: given the observer triggers with an unchanged size, then canvas.width is not assigned (setter spy) and resize is not called",
+            "CanvasController.spec.ts: given the ResizeObserver triggers with a new size while setup is pending, when setup resolves, then setup's size object shows the new size and resize is called exactly once after setup",
+            "CanvasController.spec.ts: given no ResizeObserver on the window, when timeline-resize is broadcast after the canvas grew, then the canvas is measured again",
+            "CanvasController.spec.ts: given matchMedia, when the pixel ratio changes from 1 to 2, then the backing size doubles, the old query's listener was removed and a listener on '(resolution: 2dppx)' was added",
+            "CanvasController.spec.ts: given a paused, rendered canvas, when a resize happens, then the next 'invalidate' frame renders although positionDelta is 0",
+            "CanvasController.spec.ts: given a canvas of CSS size 0 by 0, when changed frames arrive, then render is not called; when the observer reports 200 by 100, then the next frame renders",
+            "CanvasController.spec.ts: given 100 emitted frames, then the canvas clientWidth getter is never read during a frame",
+            "CanvasController.spec.ts: given services that were disposed, when the ResizeObserver triggers, then nothing throws",
+            "CanvasController.spec.ts: given detach, then the ResizeObserver was disconnected, no matchMedia listener remains and timeline-resize no longer measures"
+          ],
+          "exit_criteria": "No layout read in the per-frame path (getter spies); all gates green."
+        },
+        {
+          "id": "3.8",
+          "name": "Off-screen skip, context loss and restore, long-run cycles",
+          "description": "1. Off screen: unless renderWhenHidden is true, and when win.IntersectionObserver exists, observe the canvas.\n   - visible starts true and follows isIntersecting.\n   - While not visible, frames skip render.\n   - Becoming visible sets dirty, increments projectionVersion and calls _invalidate().\n2. Context loss. Listeners are added with {signal}, so the abort in detach removes them:\n   - 'webglcontextlost' and 'webglcontextrestored' for 'webgl', 'webgl2' and 'none' (a library renderer's own WebGL context fires them on this canvas);\n   - 'contextlost' and 'contextrestored' for '2d'.\n   On lost: event.preventDefault() (needed for the browser to restore), lost = true, projectionVersion++, then renderer.contextLost?.() in try/catch (reported once).\n   On restored, capture gen and set state 'setting-up':\n   - for 'none': await renderer.contextRestored?.(ctx). Never dispose, because the library restores its own resources and its dispose may force a context loss;\n   - for '2d', 'webgl' and 'webgl2': await renderer.contextRestored(ctx) when the renderer has it. Otherwise call renderer.dispose() and then await renderer.setup(ctx) again, because every GPU resource is invalid after a loss;\n   - afterwards, when gen changed: dispose as in 3.5 and stop;\n   - on success: state 'ready', lost = false, the error suspension ends, dirty, projectionVersion++, _invalidate();\n   - on failure: report once, stay lost, and set state 'ready' so detach disposes.\n   While lost, frames skip render and the target's project reports visible false.\n3. Add the long-run count test: 1000 attach and detach cycles through addControllerToElement and removeControllerFromElement, with a target.",
+          "files": [
+            "src/controllers/canvas-controller.ts",
+            "src/test/unit/controllers/CanvasController.spec.ts"
+          ],
+          "tests": [
+            "CanvasController.spec.ts: given an IntersectionObserver reporting not intersecting, when changed frames arrive, then render is not called",
+            "CanvasController.spec.ts: given an off-screen canvas, when it becomes intersecting, then requestFrame is called and the next unchanged frame renders",
+            "CanvasController.spec.ts: given renderWhenHidden true, then no IntersectionObserver is created and frames render",
+            "CanvasController.spec.ts: given a webgl2 canvas, when webglcontextlost fires, then the event is defaultPrevented, contextLost was called, later frames do not render and the target's project reports visible false",
+            "CanvasController.spec.ts: given a lost webgl2 context and a renderer with an async contextRestored, when webglcontextrestored fires, then render stays skipped until contextRestored resolves, then requestFrame is called and frames render again",
+            "CanvasController.spec.ts: given a lost webgl2 context and a renderer without contextRestored, when the context is restored, then dispose and then setup run again with the same canvas and context, and after detach the setup and dispose counts are equal",
+            "CanvasController.spec.ts: given contextType 'none' and a renderer without contextRestored, when the context is lost and restored, then dispose is not called and rendering resumes",
+            "CanvasController.spec.ts: given a '2d' canvas, when contextlost fires, then render stops until contextrestored fires",
+            "CanvasController.spec.ts: given a renderer whose render threw (suspended), when the context is restored, then rendering resumes",
+            "CanvasController.spec.ts: given a pending contextRestored, when detach runs, then no frame renders afterwards and dispose runs exactly once after contextRestored settled",
+            "CanvasController.spec.ts: given contextRestored rejects, then the error is reported once and frames keep skipping render",
+            "CanvasController.spec.ts: given detach, then a later webglcontextlost calls nothing and the IntersectionObserver was disconnected",
+            "CanvasController.spec.ts: given 1000 attach and detach cycles with target 'globe', then the host has no canvas, the mock services hold no frame subscriber, registry.find('globe') is undefined, every ResizeObserver and IntersectionObserver was disconnected, no matchMedia listener remains and loseContext was called as often as getContext"
+          ],
+          "exit_criteria": "All gates green; the long-run spec checks counts only."
+        },
+        {
+          "id": "3.9",
+          "name": "PinnedLabelController data, metadata, styles and translated text",
+          "description": "Create src/controllers/pinned-label-controller.ts with one exported class and the flat IPinnedLabelControllerOperationData. Properties in this order (the Eligian positional order):\n1. selectedElement (@dependency)\n2. target: string (@required), the CanvasController target that projects the point\n3. point: number[] (@required), a world point passed unchanged to the renderer's project, for example [x, y, z]\n4. translationKey?: string (@type=ParameterType:labelId)\nWrite the interface and a stub class first, export both from src/controllers/index.ts, run npm run ctrls-metadata and npm run generate-schema, and lock the generated order and types in a spec.\ninit:\n- validates, with errors prefixed 'PinnedLabelController:': target is a non-empty string; point is a non-empty array of finite numbers;\n- stores a copy with a frozen copy of point;\n- deletes target, point and translationKey from the passed operationData.\nattach(eventbus, services):\n- beginAttach;\n- remember the element's inline position, left, top, transform and visibility, then set position absolute, left 0, top 0 and visibility hidden. The label shows once a projection places it (3.10);\n- with a translationKey, create new LabelController(), imported from ./label-controller.ts so a createImporter bundle needs no LabelController registration. Track it before calling init({selectedElement, translationKey}) and attach(eventbus), so detach can release it even when its attach throws. The text is then translated, re-rendered on language-change and sanitised exactly like LabelController.\ndetach is idempotent: super.detach, detach the inner LabelController in try/catch, restore the remembered inline styles, then rethrow the first error.\nTypeDoc gives the placement rule:\n- the label must be a descendant of the CanvasController's element, with no other positioned element in between, because the label's left/top 0 and the canvas share that element's padding box;\n- the label is centred on the point;\n- offsets go in CSS margins.",
+          "files": [
+            "src/controllers/pinned-label-controller.ts",
+            "src/controllers/index.ts",
+            "src/test/unit/controllers/PinnedLabelController.spec.ts"
+          ],
+          "tests": [
+            "PinnedLabelController.spec.ts: given the generated metadata PinnedLabelController(), then its properties are target, point and translationKey in that order, target and point are required, point is ParameterType:array with itemType ParameterType:number, and translationKey is ParameterType:labelId",
+            "PinnedLabelController.spec.ts: given point [], [1, 'a'] or [NaN], or a missing target, when init runs, then it throws naming the property",
+            "PinnedLabelController.spec.ts: given valid data, when init runs, then the passed operation data no longer has target, point or translationKey",
+            "PinnedLabelController.spec.ts: given translationKey 'labels.paris' and a request-translation responder returning 'Paris<script>x()</script>', when attached, then the element's html is 'Paris'; when language-change is broadcast and the responder returns a new text, then the new text is rendered",
+            "PinnedLabelController.spec.ts: given no translationKey, when attached, then the element's content is unchanged",
+            "PinnedLabelController.spec.ts: given an element with inline style 'position: relative; top: 4px', when attached, then position is absolute, left and top are 0 and visibility is hidden; when detached, then the original inline styles are restored",
+            "PinnedLabelController.spec.ts: given an attached label with a translationKey, when detached twice, then language-change no longer renders and nothing throws"
+          ],
+          "exit_criteria": "npm run metadata and npm run generate-schema succeed; lint conformance spec green with the new built-in name; all gates green."
+        },
+        {
+          "id": "3.10",
+          "name": "Pinned label placement in the overlay phase",
+          "description": "In attach, call addFrameListener(services, this._place, {phase: 'overlay'}), so labels run after every render handler of the same frame.\n_place(frame):\n1. target = services.getParameterRegistry().find(name). This is a Map lookup and is not cached, so a re-attached canvas is picked up. When target is undefined or not isProjectionTarget(target), hide the label (written only on change). A target that exists but cannot project logs console.warn once.\n2. When target differs from the last one seen, check once that target.element.contains(element). This is a DOM walk, not a layout read. When it does not, console.warn once: 'the label is not inside the CanvasController element; its position will be offset'.\n3. Skip the projection when target is the same object and target.projectionVersion equals the last version seen, because nothing was drawn or resized since.\n4. Otherwise call target.project(point, out) on one reused {x, y, visible} object, in try/catch. A throw hides the label and is reported once through eventbus.reportError, or console.error.\n5. Round x and y to device pixels: Math.round(v * dpr) / dpr, with dpr = the devicePixelRatio of the element's window, or 1.\n6. Write style.visibility only when it changes. When visible and x or y changed, write style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`. No layout reads, no will-change, and nothing is allocated when nothing changed.",
+          "files": [
+            "src/controllers/pinned-label-controller.ts",
+            "src/test/unit/controllers/PinnedLabelController.spec.ts"
+          ],
+          "tests": [
+            "PinnedLabelController.spec.ts: given a projection target 'globe' (registered by hand in the real registry, with an element that contains the label) whose project writes {x: 120, y: 40.3, visible: true}, when a frame is emitted at devicePixelRatio 2, then transform is 'translate(120px, 40.5px) translate(-50%, -50%)' and visibility is 'visible'",
+            "PinnedLabelController.spec.ts: given the projection reports visible false, then visibility is 'hidden'",
+            "PinnedLabelController.spec.ts: given no target registered, when a frame is emitted, then the label stays hidden; when the target registers, then the next frame places it",
+            "PinnedLabelController.spec.ts: given projectionVersion unchanged over 100 frames, then project was called once",
+            "PinnedLabelController.spec.ts: given projectionVersion incremented between frames with an unchanged projection, then project is called again and style.transform was written once in total (setter spy)",
+            "PinnedLabelController.spec.ts: given a plain parameter target 'intro' without project, when frames are emitted, then the label stays hidden and console.warn is called once",
+            "PinnedLabelController.spec.ts: given a target whose element does not contain the label, then console.warn is called once naming the CanvasController element",
+            "PinnedLabelController.spec.ts: given a render-phase subscriber that changes the projected point and bumps projectionVersion, when a frame is emitted, then the label shows the new point in that same frame",
+            "PinnedLabelController.spec.ts: given project throws, when three frames with new versions are emitted, then the label is hidden and the error is reported once",
+            "PinnedLabelController.spec.ts: given frames are emitted, then getBoundingClientRect, offsetLeft and clientWidth of the label are never read",
+            "PinnedLabelController.spec.ts: given 1000 attach and detach cycles, then no frame subscriber, no language-change handler and no inline style written by the controller remains"
           ],
           "exit_criteria": "All gates green."
         },
         {
-          "id": "3.4",
-          "name": "Canvas, parameters and shader templates end to end",
-          "description": "Add src/test/integration/canvas-rendering.spec.ts with two host subclasses defined in the spec: a WebGL2 scene (records draw calls on the fake context, registers itself as parameter target 'globe' with addParameterTarget, reads its fragment shader string from its operation data) and a 2D sketch. The configuration attaches them through selectElement, getControllerInstance and addControllerToElement in init actions; the fragment shader is 'template:shader/reveal.frag' in the addControllerToElement data, registered through EligiusResourceImporter({controllers, templates}) (the resolver replaces template: placeholders anywhere in the configuration, configuration-resolver.ts:915-923). Add to src/test/unit/lint/lint-configuration.spec.ts: with templates ['shader/a.frag'], a reference to 'template:shader/b.frag' reports E001 with a did-you-mean hint. F7 is locked by these tests and needs no code change.",
+          "id": "3.11",
+          "name": "End to end: canvas, parameters, labels and shader templates (F7 locked)",
+          "description": "Add src/test/integration/canvas-rendering.spec.ts, using the harness of frame-parameters.spec.ts:\n- a real EngineFactory, EligiusResourceImporter({renderers: {Globe, Sketch}, templates: {'shader/globe.frag': 'void main() {}'}}) and RafPositionSource;\n- ticks from fake timers plus a stubbed requestAnimationFrame, and frames from createManualFrameScheduler() through engineOptions.frameScheduler;\n- the canvas and observer fixtures installed and element sizes stubbed.\nGlobe and Sketch are defined in the spec with prototype methods. Globe is webgl2 with parameterNames ['cameraDistance'] and project; Sketch is '2d'. Both record into one ordered call log: setParameter, render, and label transform writes through a style setter spy.\nThe configuration has:\n- ONE init action that attaches:\n  - a CanvasController for Globe {renderer: 'Globe', target: 'globe', rendererOptions: {fragmentShader: 'template:shader/globe.frag'}};\n  - two PinnedLabelControllers on children of the globe host;\n  - a second CanvasController for Sketch without a target, which proves no key leaks from one controller to the next;\n- a timeline action [2, 6) that runs animateParameter on globe.cameraDistance;\n- an event action that runs setParameter on globe.cameraDistance.\nAdd the F7 lock to src/test/unit/lint/lint-configuration.spec.ts.\nNo source changes are expected. A failure here is fixed in the code of the increment that owns the behaviour.",
           "files": [
             "src/test/integration/canvas-rendering.spec.ts",
             "src/test/unit/lint/lint-configuration.spec.ts"
           ],
           "tests": [
-            "canvas-rendering.spec.ts: given the WebGL scene attached in an init action, when the engine plays and ten frames are flushed, then ten draws happen with non-decreasing positions",
-            "given animateParameter on target 'globe' in an action [2,6), when frames at 3 and 4 are flushed, then the scene receives each value before its render in the same frame",
-            "given a playing scene, when pause() is called, then exactly one more draw happens at engine.position and none after further flushes",
-            "given the fragment shader registered as template 'shader/reveal.frag', when the scene is attached, then setup sees that source",
-            "given the 2D sketch, when the engine plays, then its fake 2D context records one draw per frame",
-            "given destroy(), then dispose, loseContext and canvas removal run for both controllers",
-            "lint-configuration.spec.ts: given templates ['shader/a.frag'], when a configuration references 'template:shader/b.frag', then E001 suggests shader/a.frag"
+            "canvas-rendering.spec.ts: given Globe attached in an init action, when engine.init() resolves, then setup has completed, saw options.fragmentShader equal to the registered template source, and the renderer was constructed with the engine's eventbus",
+            "canvas-rendering.spec.ts: given the init action with two canvases and two labels, then the Sketch canvas registered no parameter target and each label is placed from its own point",
+            "canvas-rendering.spec.ts: given animateParameter on 'globe' over [2, 6), when frames at 3 and 4 are flushed, then each frame logs setParameter, then render, then the label transform writes",
+            "canvas-rendering.spec.ts: given a paused engine, when the event action's setParameter runs and one frame is flushed, then Globe renders exactly once more and the labels are projected again",
+            "canvas-rendering.spec.ts: given a playing scene, when requestFrame() is called between two frames, then the next frame's deltaTime equals the wall delta",
+            "canvas-rendering.spec.ts: given a playing scene, when pause() is called and three more frames are flushed, then exactly one more render happens, at engine.position",
+            "canvas-rendering.spec.ts: given the Sketch renderer, when the engine plays, then its fake 2D context records one draw per changed frame",
+            "canvas-rendering.spec.ts: given destroy() while Globe's setup is still pending in the init action, when setup resolves, then no later operation of that init action ran (no label attached), dispose ran once and engine.init() rejects",
+            "canvas-rendering.spec.ts: given destroy(), then both renderers' dispose ran once, loseContext ran for the webgl2 context only, both canvases are gone and the labels' inline styles are restored",
+            "canvas-rendering.spec.ts: given two engines on one page, each with a CanvasController target 'globe' and a label, then each label is placed from its own engine's renderer, and destroying one engine releases only its own canvas and context",
+            "canvas-rendering.spec.ts: given createImporter({operations, providers, controllers: {CanvasController, PinnedLabelController}, renderers: {Globe, Sketch}, templates}), when the same configuration plays, then the same draws happen",
+            "lint-configuration.spec.ts: given templates ['shader/a.frag'], when CanvasController rendererOptions reference 'template:shader/b.frag', then E001 suggests shader/a.frag",
+            "lint-configuration.spec.ts: given the canvas and pinned-label configuration and no lint options, when linted, then there are no diagnostics"
           ],
-          "exit_criteria": "All gates green; no WebGL or canvas library dependency added."
+          "exit_criteria": "All gates green; no WebGL, canvas or 3D library added to package.json."
         },
         {
-          "id": "3.5",
-          "name": "Recipes and documentation",
-          "description": "README sections: 'Canvas rendering with CanvasControllerBase' (host subclass, registration under controllers, the Eligian extensions 'controller' declaration, attaching in init actions because each attach creates a context and compiles shaders and browsers cap live contexts at about 16); 'Shaders' (templates under shader/ names, template: placeholders, templates are not sanitised and must only reach the renderer, never HTML); 'Preloading assets' recipe (a host custom operation in initActions that awaits its loader and reports progress with broadcastEvent; init() waits for init actions); 'Labels pinned to 3D points' recipe (a host controller on the label element with addFrameListener in the overlay phase, writing only transform and visibility, composed with LabelController on the same element, reading layout only on resize); short 'Audio visualisation' and 'SVG morphing' examples. Extend src/test/published/frame-exports.spec.ts with CanvasControllerBase, easings and interpolateValue. CLAUDE.md: controllers section (CanvasControllerBase in controllers/helper), project structure, re-aligned date.",
+          "id": "3.12",
+          "name": "Documentation and published exports",
+          "description": "README:\n- 'Canvas rendering':\n  - the IRenderer contract: setup awaited by attach, so init actions wait, with no timeout; render synchronous with a reused frame; dispose once per setup; class methods, not arrow fields; constructed with the eventbus;\n  - contextType, including 'none' for libraries that create their own context (three.js gets ctx.canvas and handles its own restore), contextAttributes and continuous;\n  - registration under renderers with both importers (override does not apply);\n  - the CanvasController properties in positional order;\n  - the layout: an absolute canvas filling the host's padding box, the host made relative when static, and the host needs a size from CSS;\n  - the redraw rule, target, parameters and projection;\n  - resize, DPR, off-screen and context loss behaviour per context type;\n  - the render error policy;\n  - attaching in init actions (browsers keep about 16 live WebGL contexts; shader compilation stays outside ticks);\n  - a canvas 2D example.\n- 'Labels pinned to 3D points': PinnedLabelController, the placement rule, centring, CSS margins for offsets, visibility, translation and sanitising, and the cost per label.\n- 'Shaders as templates': template: names in rendererOptions, registered under templates. Templates are not sanitised and must only reach the renderer, never HTML.\n- 'Preloading assets' recipe (F5): a host operation in initActions awaits its loader and reports progress with broadcastEvent, or the renderer awaits its loads in setup (attach waits). Release CPU copies after upload.\n- 'Extending Eligius' and 'Smaller bundles' gain renderers.\n- A manual browser checklist:\n  - context loss through WEBGL_lose_context;\n  - a DPR change;\n  - no Layout entries in rAF with 50 labels;\n  - live contexts back to baseline after 100 attach and detach cycles.\nCLAUDE.md:\n- the controllers list (CanvasController, PinnedLabelController);\n- the custom-resources paragraph (renderers in both importers, getRendererNames, no override);\n- a note that renderer names are not linted;\n- the requestFrame-while-playing rule;\n- the re-aligned date.\nCHANGELOG Unreleased:\n- Added: CanvasController and PinnedLabelController with their data types.\n- Breaking: a host controller named CanvasController or PinnedLabelController is now rejected without override.\nExtend src/test/published/frame-exports.spec.ts. Run npm run docs, so TypeDoc and generate-readmes pick up the new controllers.",
           "files": [
             "README.md",
             "CLAUDE.md",
+            "CHANGELOG.md",
             "src/test/published/frame-exports.spec.ts"
           ],
           "tests": [
-            "frame-exports.spec.ts: given the built package, when importing eligius and eligius/runtime, then CanvasControllerBase, easings and interpolateValue are present in both"
+            "frame-exports.spec.ts: given the built package, when importing eligius and eligius/runtime, then CanvasController and PinnedLabelController are the same classes in both",
+            "frame-exports.spec.ts: given the built package, then easings and interpolateValue are present in both entries",
+            "frame-exports.spec.ts: given createImporter from eligius/runtime with renderers {Globe}, then getRendererNames() is ['Globe'] and import('Globe') returns the class"
           ],
           "exit_criteria": "npm run build, npm run test:published, npm run check:types and npm run docs green; all gates green."
         },
         {
-          "id": "3.6",
-          "name": "Release 4.4.0 and Eligian hand-off",
-          "description": "Set version 4.4.0 in package.json and package-lock.json. Finalise CHANGELOG 4.4.0 (Breaking: IEligiusEngine.onFrame and requestFrame; IEngineServices.onFrame, requestFrame and getParameterRegistry; ITimelineAction.runId; pause latches the exact position and emits 'time' before 'pause'; video reports its duration before 'end'. Added: frame clock, getActionProgress, isFramePositionSource, easings, setParameter, animateParameter, LottieController target, BaseController export with addFrameListener and addParameterTarget, CanvasControllerBase). Write specs/008-webgl-support/eligian-handoff.md (format of specs/handoff/2026-11-01-operation-error-path.md): regenerate the operation registry (setParameter: target, parameter, value; animateParameter: target, parameter, from, to, easing) and controller metadata (LottieController target last), bump the eligius dependency, easing completion from the metadata literal list, update hand-written IEligiusEngine or IEngineServices doubles in Eligian tests, host canvas controllers through the existing extensions 'controller' declaration, and an optional validation that animateParameter appears only in timeline start blocks.",
+          "id": "3.13",
+          "name": "Release 4.4.0 and the Eligian hand-off",
+          "description": "Set version 4.4.0 in package.json and package-lock.json.\nFinalise the CHANGELOG 4.4.0 section from phases 1 to 3:\n- Breaking:\n  - IEligiusEngine.onFrame and requestFrame;\n  - IEngineServices.onFrame, requestFrame and getParameterRegistry;\n  - ITimelineAction.runId;\n  - the LottieController.attach services argument;\n  - the pause latch, and 'time' before 'pause';\n  - video reports its duration before 'end';\n  - TRegisteredResourceKind 'renderer';\n  - the new built-in names CanvasController and PinnedLabelController.\n- Added:\n  - the frame clock, getActionProgress, isFramePositionSource;\n  - easings, setParameter, animateParameter, LottieController target;\n  - the BaseController export;\n  - the renderers kind and getRendererNames;\n  - the renderer types, CanvasController and PinnedLabelController.\n- Fixed and Changed: the 3.1 entries.\nWrite specs/008-webgl-support/eligian-handoff.md in the format of specs/handoff/2026-11-01-operation-error-path.md, with every item of the 'Eligian hand-off' list in the Phase 3 API section and the owner's decision on shader delivery.\nUpdate specs/008-webgl-support/roadmap.md (Summary item 3, decisions D18, D20 and D21, Non-goals) so it describes the built-in controllers and the renderers kind.",
           "files": [
             "package.json",
             "package-lock.json",
             "CHANGELOG.md",
-            "specs/008-webgl-support/eligian-handoff.md"
+            "specs/008-webgl-support/eligian-handoff.md",
+            "specs/008-webgl-support/roadmap.md"
           ],
           "tests": [
-            "No new specs; npm run build, npm run test:published, npm run check:types and npm run docs green"
+            "No new specs; npm run build, npm run test:published, npm run check:types and npm run docs green on version 4.4.0"
           ],
-          "exit_criteria": "The hand-off document lists every new metadata entry with its parameter order; all gates green."
+          "exit_criteria": "The hand-off lists every new or changed operation and controller with its positional parameter order, and every Eligian file to change; CHANGELOG 4.4.0 is complete; all gates green."
         }
-      ],
-      "needs_replan": true,
-      "replan_reason": "Owner decisions 9 and 10 (2026-12-19): built-in CanvasController plus a renderers registration kind; F6 pinned labels built in. The increments are the pre-decision design."
+      ]
     }
   ],
   "open_decisions": [
@@ -601,5 +796,14 @@
     "14. Release cadence: one 4.4.0 release after phase 3 (proposed), or a release after each phase.",
     "15. Export BaseController publicly so host controllers can extend it (proposed; phases 1 to 3 depend on it)."
   ],
-  "decisions_resolved": "2026-12-19; see roadmap.md \"Open decisions for the owner\""
+  "decisions_resolved": "2026-12-19; see roadmap.md \"Open decisions for the owner\"",
+  "open_decisions_phase_3": [
+    "Pinned label anchor shape. Proposed: `point: number[]` only, so `IRenderer.project(point: readonly number[], out)` and the label positions are `PinnedLabelController(target, point, translationKey?)`. The alternative is to also accept renderer-defined anchor names (`number[] | string`, e.g. 'ISS' for a moving object), which changes the IRenderer.project signature and the DSL type. Decide before 3.2/3.9, because both freeze in 4.4.0.",
+    "How Eligian delivers shader source. Today it has no route: NamedImport AssetType is only html, css or media (asset-type-inference.ts EXTENSION_MAP), and runtime-bundler.ts emits no templates map. Option (a): Eligian emits .frag and .vert files as a `templates` map in the bundler and smoke runner, plus the lint `templates` option, and references them as 'template:' names. This keeps F7 as decided and gives E001 checks. Option (b): a `text` asset type whose content is inlined as a string into rendererOptions. This is simpler and has no templates map, but there are no 'template:' names. Recommended: (a). Needed for the hand-off in 3.13.",
+    "Render error policy. Proposed: report the first error of a streak once, and retry render on the next frame whose cause is not 'frame', on a resize or on a context restore. The alternative is to stop rendering until the controller is attached again.",
+    "No timeout on renderer.setup. Proposed: attach waits for setup without a limit, so a texture that never loads holds engine.init() forever. This would be documented. The alternative is an optional `setupTimeout` property, which appends a positional DSL parameter.",
+    "Lint. Proposed: no renderer lint code and no `customRenderers` option. A misspelt renderer fails at attach with a 'could not retrieve renderer' error, and the Eligian validator catches it at compile time. The alternative is a scoped E320 (a CanvasController `renderer` not in `customRenderers`, active only when that option is given). Confirm the proposal.",
+    "Pre-existing operation-data leakage for the other controllers. This phase erases the keys of the two new controllers and Lottie's `target`. LabelController, LottieController (its other keys) and the rest still pass their properties on to the next controller in the same operation list, because action.ts uses Object.assign. Fix all built-in controllers now, generically in addControllerToElement through controller metadata, or leave them as they are?",
+    "Default contextType when a renderer declares none. Proposed: 'webgl2', the driving use case. The alternative is to require renderers to declare it and fail at attach when they do not."
+  ]
 }
