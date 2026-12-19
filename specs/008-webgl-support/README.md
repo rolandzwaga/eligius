@@ -17,22 +17,7 @@ Phases:
 2. Declarative frame parameters (F4) (8 increments, 4 days for one developer with an AI assistant)
 3. Canvas base, shader resources, recipes and release (F3, F7, F5 and F6 as recipes) (6 increments, 3 days for one developer with an AI assistant)
 
-Open decisions (owner, before phase 1):
-- Pause policy: latch the exact position in RAF and video and dispatch up to it at pause (proposed), or snap the paused frame back to the last reported tick (a visible jump of up to 100 ms for RAF and 250 ms for video).
-- Natural end: the 'complete' frame holds at the duration while engine.position is 0 (proposed), or it reports 0.
-- A throwing frame handler is removed and logged once (proposed), or kept and called with rate-limited logs.
-- maxFrameDelta defaults to 0.1 s, and a larger wall-clock gap is flagged as a 'gap' discontinuity (proposed).
-- Progress of open-ended actions runs to the timeline duration (proposed), or is always undefined.
-- Scroll and keyboard timelines get a frame every rAF with positionDelta 0, with onlyOnChange to opt out (proposed), or frames only on change by default.
-- No eventbus frame event; frames go only through engine.onFrame and services.onFrame (proposed).
-- VideoPositionSource reports its duration before 'end' (proposed). This changes behaviour and fixes an existing gap.
-- F3 is an abstract CanvasControllerBase that hosts extend and register under controllers (proposed), or a built-in CanvasController plus a new 'renderers' registration kind (needs an Eligian grammar change).
-- F5 asset preloading and F6 pinned labels are documented recipes only, F7 is template: locked by tests, and there are no new lint codes (proposed).
-- F4 operation names: setParameter and animateParameter with a target field (proposed), or setSceneParam and animateSceneParam from the brief.
-- F4 release write: when a run ends, write the value at the release frame's position (proposed), or leave the last written value.
-- F4 start latency: accept that a binding starts when its start operations run, skipping up to one dispatch interval of a ramp (proposed), or plan a later declarative per-action parameter field.
-- Release cadence: one 4.4.0 release after phase 3 (proposed), or a release after each phase.
-- Export BaseController publicly so host controllers can extend it (proposed; phases 1 to 3 depend on it).
+Open decisions: all 15 resolved on 2026-12-19 (roadmap.md, last section). The owner overruled two proposals: F3 becomes a built-in CanvasController plus a 'renderers' registration kind (decision 9), and F6 pinned labels become a built-in controller (decision 10). Phase 3 is marked needs_replan in roadmap.json; phases 1 and 2 are unaffected.
 
 First action: Implement increment 1.1, about 2 hours. Write src/test/unit/action/action-progress.spec.ts first, then add getActionProgress in src/action/action-progress.ts and export it from src/action/index.ts. Finish with typecheck, lint and tests green.
 

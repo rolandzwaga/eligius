@@ -316,6 +316,9 @@ const ph = args && args.phase
 if (!ph || !Array.isArray(ph.increments) || ph.increments.length === 0) {
   return {error: 'implement mode needs args.phase: one phase object from roadmap.json, with increments'}
 }
+if (ph.needs_replan) {
+  return {error: `phase ${ph.number} is marked needs_replan: ${ph.replan_reason || 'see roadmap.md'}. Re-plan it before implementing.`}
+}
 const roadmapPath = (args && args.roadmapPath) || `${SPEC_DIR}/roadmap.md`
 
 const IMPL_SCHEMA = {

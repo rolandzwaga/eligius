@@ -790,6 +790,8 @@ Exit criteria: All gates green; README, CLAUDE.md and CHANGELOG updated.
 
 ### Phase 3: Canvas base, shader resources, recipes and release (F3, F7, F5 and F6 as recipes)
 
+> **Needs re-plan before implementation.** Decisions 9 and 10 (2026-12-19) replace the abstract CanvasControllerBase with a built-in CanvasController plus a 'renderers' registration kind, and make F6 pinned labels a built-in controller. The increments below are the pre-decision design and must not be implemented as written. Re-plan after phase 2, against the phase 1 and 2 code as built.
+
 Goal: a host extends one abstract class to get a correctly sized, resize-aware, off-screen-aware, context-loss-safe canvas (2d, webgl, webgl2 or its own context) driven by the frame clock and parameters. Shaders live as templates. The release and the Eligian hand-off are documented.
 
 Estimate: 3 days for one developer with an AI assistant.
@@ -936,18 +938,20 @@ Exit criteria: The hand-off document lists every new metadata entry with its par
 
 ## Open decisions for the owner
 
-1. Pause policy: latch the exact position in RAF and video and dispatch up to it at pause (proposed), or snap the paused frame back to the last reported tick, a visible jump of up to 100 ms for RAF and 250 ms for video.
-2. Natural end: the 'complete' frame holds at the duration while engine.position is 0 (proposed), or it reports 0.
-3. A throwing frame handler is removed and logged once (proposed), or kept and called with rate-limited logs.
-4. maxFrameDelta defaults to 0.1 s, and a larger wall gap is flagged as a 'gap' discontinuity (proposed).
-5. Progress of open-ended actions runs to the timeline duration (proposed), or is always undefined.
-6. Scroll and keyboard frames arrive on every rAF with positionDelta 0, with onlyOnChange to opt out (proposed), or only on change by default.
-7. No eventbus frame event; frames go only through engine.onFrame and services.onFrame (proposed).
-8. VideoPositionSource reports its duration before 'end' (proposed), a behaviour change that fixes an existing gap.
-9. F3 is an abstract CanvasControllerBase that hosts extend and register under controllers (proposed), or a built-in CanvasController plus a new 'renderers' registration kind, which needs an Eligian grammar change.
-10. F5 and F6 are documented recipes only, F7 is template: locked by tests, and there are no new lint codes (proposed).
-11. F4 names: setParameter and animateParameter with a target field (proposed), or setSceneParam and animateSceneParam from the brief.
-12. F4 release write: when a run ends, write the value at the release frame's position (proposed), or leave the last written value.
-13. F4 start latency: accept that a binding starts when its start operations run (proposed), or plan a later declarative per-action parameter field.
-14. Release cadence: one 4.4.0 after phase 3 (proposed), or a release after each phase.
-15. Export BaseController publicly so host controllers can extend it (proposed, required by phases 1 to 3).
+Resolved by the owner on 2026-12-19. Decisions 9 and 10 overrule the proposal; phase 3 must be re-planned before it is implemented (see the note at the top of Phase 3). Phases 1 and 2 are not affected.
+
+1. Pause policy: **exact position** (proposed). RAF and video latch the exact position and the engine dispatches up to it at pause.
+2. Natural end: **hold at duration** (proposed). The 'complete' frame holds at the duration while engine.position is 0.
+3. A throwing frame handler is removed and logged once (proposed default, accepted).
+4. maxFrameDelta defaults to 0.1 s; a larger wall gap is a 'gap' discontinuity (proposed default, accepted).
+5. Progress of open-ended actions runs to the timeline duration (proposed default, accepted).
+6. Scroll and keyboard frames arrive on every rAF with positionDelta 0, with onlyOnChange to opt out (proposed default, accepted).
+7. No eventbus frame event; frames go only through engine.onFrame and services.onFrame (proposed default, accepted).
+8. VideoPositionSource reports its duration before 'end' (proposed default, accepted).
+9. F3: **a built-in CanvasController plus a new 'renderers' registration kind** (owner, overrules the proposed abstract CanvasControllerBase). Needs an Eligian grammar change, to be included in the Eligian hand-off.
+10. F6 pinned labels: **built in** as a controller whose operation data type metadata generation can handle (owner, overrules the recipe). F5 asset preloading stays a documented recipe. F7 stays template:, locked by tests. Whether the renderers kind needs lint support is decided in the phase 3 re-plan.
+11. F4 names: setParameter and animateParameter with a target field (proposed default, accepted).
+12. F4 release write: write the value at the release frame's position (proposed default, accepted).
+13. F4 start latency: a binding starts when its start operations run (proposed default, accepted).
+14. Release cadence: one 4.4.0 release after phase 3 (proposed default, accepted).
+15. Export BaseController publicly (proposed default, accepted).

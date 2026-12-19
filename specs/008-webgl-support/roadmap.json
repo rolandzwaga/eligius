@@ -579,7 +579,9 @@
           ],
           "exit_criteria": "The hand-off document lists every new metadata entry with its parameter order; all gates green."
         }
-      ]
+      ],
+      "needs_replan": true,
+      "replan_reason": "Owner decisions 9 and 10 (2026-12-19): built-in CanvasController plus a renderers registration kind; F6 pinned labels built in. The increments are the pre-decision design."
     }
   ],
   "open_decisions": [
@@ -598,5 +600,6 @@
     "13. F4 start latency: accept that a binding starts when its start operations run, skipping up to one dispatch interval of a ramp (proposed), or plan a later declarative per-action parameter field.",
     "14. Release cadence: one 4.4.0 release after phase 3 (proposed), or a release after each phase.",
     "15. Export BaseController publicly so host controllers can extend it (proposed; phases 1 to 3 depend on it)."
-  ]
+  ],
+  "decisions_resolved": "2026-12-19; see roadmap.md \"Open decisions for the owner\""
 }
