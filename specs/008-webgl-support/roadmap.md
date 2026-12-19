@@ -211,7 +211,9 @@ Phase 3 builds on the phase 1 and 2 code as committed on `feat/webgl-support`. I
 // Today it becomes 'invalidate' with deltaTime 0 (_resolveCause :404-418, _deliver).
 // Idle behaviour is unchanged.
 // IEligiusEngine.requestFrame / IEngineServices.requestFrame:
-//   "while playing, the next frame comes anyway; nothing else happens".
+//   "while playing, the next frame comes anyway as a plain 'frame'". A one-shot flag makes
+//   that frame count as changed for onlyOnChange subscribers (review fix), so a set() or
+//   requestFrame() still redraws them on a scroll or keyboard timeline at rest.
 
 // src/util/parameter-registry.ts, set() at :190-208
 // After target.setParameter returns, set() requests a frame unless it runs inside the
@@ -223,6 +225,8 @@ Phase 3 builds on the phase 1 and 2 code as committed on `feat/webgl-support`. I
 #### Controller configuration keys (increment 3.2, owner decision 21)
 
 `src/action/action.ts:194` merges every operation's configured data into one object that accumulates through the list (`Object.assign`), and `addControllerToElement` erases nothing. As a result, a controller's configuration keys used to reach the next controller in the same operation list.
+
+Review fix: only keys the configuration set are erased, that is keys that the configured operation data of the `addControllerToElement` step or of an earlier step in the same list has. A value an earlier operation produced (`json` from `loadJson`) is data flow and stays, so one `loadJson` can feed a `NavigationController` and a `RoutingController`, or two `LottieController`s. Run on its own (`applyOperation`), every listed key is erased.
 
 ```ts
 // src/types.ts
@@ -1206,11 +1210,13 @@ Two defects in the phase 1 and 2 code that the canvas depends on, plus one wrong
 1. src/util/frame-clock.ts request() (:268-277): when the cause is 'subscribe' or 'invalidate' (not a transport cause) and the clock is running, only call _schedule() and leave _pendingCause unchanged.
    - Today _resolveCause (:404-418) returns a pending 'invalidate' while the clock runs, and _deliver gives every cause except 'frame' deltaTime 0. So every requestFrame() during playback costs each subscriber that integrates over time one frame.
    - Idle behaviour is unchanged.
-   - Update the TypeDoc of request(), IEligiusEngine.requestFrame (src/types.ts) and IEngineServices.requestFrame (src/engine-services.ts): while playing, the next frame comes anyway and nothing else happens.
+   - Update the TypeDoc of request(), IEligiusEngine.requestFrame (src/types.ts) and IEngineServices.requestFrame (src/engine-services.ts): while playing, the next frame comes anyway as a plain 'frame'.
+   - Review fix: the request sets a one-shot flag that makes that frame count as changed for onlyOnChange subscribers (cause and deltaTime unchanged), so item 2 also redraws them while a scroll or keyboard timeline rests.
 2. src/util/parameter-registry.ts set() (:190-208): after the target's setParameter returns, call this._options.requestFrame() unless this._inFrame is true.
    - A setParameter operation (for example in an event action) then redraws a paused engine, and also an unchanged scroll or keyboard frame.
    - Binding writes inside the registry's own frame never request one, so nothing loops.
    - Document on IParameterRegistry.set that a set() from a render or overlay handler requests another frame each time.
+   - Review fix: a set() on a parameter an active binding drives holds it until the position next moves (positionDelta not 0, or a jump) or a new binding of it writes, so the 'invalidate' frame the set() requested while paused does not undo it.
 3. getParameterProblem: an empty parameterNames list gives "Parameter target 'x' has no parameters." instead of "Its parameters are ."
 CHANGELOG Unreleased: Changed entries for 1 and 2, and a Fixed entry for 3.
 

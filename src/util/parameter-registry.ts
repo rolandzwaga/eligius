@@ -28,7 +28,9 @@ export interface IParameterRegistryOptions {
     options?: IFrameSubscriptionOptions
   ): () => void;
   /**
-   * Requests one frame while nothing plays.
+   * Requests one frame while nothing plays. While playing, the next frame
+   * comes anyway and is delivered to `onlyOnChange` subscribers also when
+   * the position did not move.
    */
   requestFrame(): void;
   /**
@@ -49,6 +51,11 @@ interface IBindingSlot {
   count: number;
   stamp: number;
   released: number;
+  /**
+   * True after a `set()` on this parameter, until a frame moves the position
+   * or a binding of the slot writes: the set value is kept meanwhile.
+   */
+  held: boolean;
 }
 
 interface IBinding {
@@ -88,14 +95,21 @@ const noop = () => {};
  *    frame's timeline, is released.
  * 2. Walking the active bindings from the last registered to the first, the
  *    first one of each (target, parameter) claims it. It is evaluated when
- *    the frame is not a plain `frame`, its position changed, the binding has
- *    not written yet, or a later binding of the same parameter was released
- *    in this frame: action progress, then easing, then interpolation into
- *    the binding's reused buffer. The others are skipped.
+ *    the binding has not written yet, or, unless a `set()` holds the
+ *    parameter (see below), when the frame is not a plain `frame`, its
+ *    position changed, or a later binding of the same parameter was released
+ *    in this frame: action progress, then easing, then interpolation into the
+ *    binding's reused buffer. The others are skipped.
  * 3. Then each released binding is dropped. When its frame belongs to the
- *    binding's timeline and no active binding claimed its parameter, it
- *    first writes the value for the frame's position once (the newest
- *    released binding of a parameter wins).
+ *    binding's timeline, no active binding claimed its parameter and no
+ *    `set()` holds it, it first writes the value for the frame's position
+ *    once (the newest released binding of a parameter wins).
+ *
+ * A `set()` on an animated parameter holds it: the set value is kept until
+ * a frame moves the position (`positionDelta` not 0, or a jump), or a new
+ * binding of the parameter writes its first value. The frame that `set()`
+ * itself requests therefore does not undo it, whether the engine is paused
+ * or plays at rest.
  * 4. A binding whose target is not registered waits (logged once per target
  *    name). A parameter the target's `parameterNames` does not list, or a
  *    `setParameter` that throws, drops the binding with one `console.error`;
@@ -186,7 +200,17 @@ export class ParameterRegistry implements IParameterRegistry {
     return this._targets.get(name);
   }
 
-  /** {@inheritDoc IParameterRegistry.set} */
+  /**
+   * {@inheritDoc IParameterRegistry.set}
+   *
+   * After the target accepted the value, a frame is requested so the change
+   * is drawn also while nothing plays or the position does not move. A write
+   * from inside the registry's own frame (a target that forwards a binding's
+   * value to another target) requests none, so frames never loop.
+   *
+   * A write to a parameter that an active binding animates holds it: the
+   * binding does not overwrite the value until the position next moves.
+   */
   set(target: string, parameter: string, value: TParameterValue): void {
     const found = this._targets.get(target);
     if (!found) {
@@ -205,6 +229,13 @@ export class ParameterRegistry implements IParameterRegistry {
       throw new Error(problem);
     }
     found.setParameter(parameter, value);
+    if (!this._inFrame) {
+      const slot = this._slots.get(`${target}\u0000${parameter}`);
+      if (slot) {
+        slot.held = true;
+      }
+      this._options.requestFrame();
+    }
   }
 
   /**
@@ -242,7 +273,7 @@ export class ParameterRegistry implements IParameterRegistry {
     const key = `${target}\u0000${parameter}`;
     let slot = this._slots.get(key);
     if (!slot) {
-      slot = {key, count: 0, stamp: 0, released: 0};
+      slot = {key, count: 0, stamp: 0, released: 0, held: false};
       this._slots.set(key, slot);
     }
     slot.count++;
@@ -296,6 +327,7 @@ export class ParameterRegistry implements IParameterRegistry {
     this._playing = frame.playing;
     const stamp = ++this._stamp;
     const changed = frame.cause !== 'frame' || frame.positionDelta !== 0;
+    const moved = frame.jump || frame.positionDelta !== 0;
     const bindings = this._bindings;
     const released = this._released;
     this._inFrame = true;
@@ -323,7 +355,14 @@ export class ParameterRegistry implements IParameterRegistry {
           continue;
         }
         slot.stamp = stamp;
-        if (changed || binding.fresh || slot.released === stamp) {
+        if (moved) {
+          slot.held = false;
+        }
+        if (
+          binding.fresh ||
+          (!slot.held && (changed || slot.released === stamp))
+        ) {
+          slot.held = false;
           this._write(binding, frame);
         }
       }
@@ -334,7 +373,8 @@ export class ParameterRegistry implements IParameterRegistry {
         if (
           !binding.removed &&
           frame.timelineUri === binding.uri &&
-          binding.slot.stamp !== stamp
+          binding.slot.stamp !== stamp &&
+          (moved || !binding.slot.held)
         ) {
           binding.slot.stamp = stamp;
           this._write(binding, frame);
@@ -468,6 +508,9 @@ function getParameterProblem(
   const names = target.parameterNames;
   if (!names || names.includes(parameter)) {
     return undefined;
+  }
+  if (names.length === 0) {
+    return `Parameter target '${targetName}' has no parameters.`;
   }
   const suggestion = formatDidYouMean(findClosestNames(parameter, names));
   return `Parameter target '${targetName}' has no parameter '${parameter}'. ${

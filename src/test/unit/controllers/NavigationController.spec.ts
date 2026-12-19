@@ -134,6 +134,23 @@ describe('NavigationController', () => {
       expect(nav3.previous).toBe(nav2);
       expect(nav2.next).toBe(nav3); // nextId reference resolved
     });
+
+    it('given init with operation data, when json is later deleted from that object, then controller.operationData still has json', () => {
+      // given
+      const json = createNavigationData();
+      const operationData: {selectedElement: any; json?: any} = {
+        selectedElement: mockContainer,
+        json,
+      };
+      controller.init(operationData as {selectedElement: any; json: any});
+
+      // test
+      delete operationData.json;
+
+      // expect
+      expect(controller.operationData?.json).toBe(json);
+      expect(controller.operationData?.selectedElement).toBe(mockContainer);
+    });
   });
 
   describe('attach', () => {

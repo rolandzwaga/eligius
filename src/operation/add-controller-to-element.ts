@@ -53,6 +53,50 @@ function detachFailedController(
 }
 
 /**
+ * The keys of the controller class's static `configurationKeys` that the
+ * configuration set, so the operation may erase them after a successful
+ * attach. A class without such an array has none.
+ *
+ * When the scope runs an operation list (an action), a key counts only when
+ * the configured operation data of an operation at or before the current one
+ * has it. A key that an earlier operation produced (`json` from
+ * `loadJson`) is data flow, not configuration, and stays for the next
+ * operation, so several controllers can share one loaded value. Outside an
+ * operation list (`applyOperation`) the caller supplied all the data, so
+ * every listed key counts.
+ */
+function getErasableKeys(
+  controller: IController<any>,
+  scope: IOperationScope
+): string[] {
+  const keys = (controller.constructor as {configurationKeys?: unknown})
+    .configurationKeys;
+  if (!Array.isArray(keys)) {
+    return [];
+  }
+  const names = keys.filter((key): key is string => typeof key === 'string');
+  const {operations, currentIndex} = scope;
+  if (!Array.isArray(operations) || operations[currentIndex] === undefined) {
+    return names;
+  }
+  return names.filter(key => {
+    for (let i = 0; i <= currentIndex; i++) {
+      const configured = operations[i]?.operationData;
+      if (configured && Object.hasOwn(configured, key)) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
+function eraseKeys(keys: string[], operationData: TOperationData): void {
+  for (const key of keys) {
+    delete operationData[key];
+  }
+}
+
+/**
  * This operation adds the specified controller instance to the given selected element.
  *
  * The controller is registered on the element only once `init` and a synchronous `attach`
@@ -65,6 +109,22 @@ function detachFailedController(
  * for every controller, built in or host provided; `detach` must therefore be safe to
  * call after a partial `attach`.
  *
+ * After a successful attach (a synchronous return, or the promise returned by
+ * `attach` resolving), the keys the controller's class lists in its static
+ * `configurationKeys` are deleted from the operation data, before a value the
+ * attach promise resolved with is merged in. A controller's configuration
+ * therefore does not reach later operations in the same list, such as the
+ * next controller. Every built-in controller declares the list; a host
+ * controller class without it erases nothing. When `init` or `attach` fails,
+ * nothing is erased.
+ *
+ * Only keys the configuration set are erased: a key is erased when the
+ * configured operation data of this operation or of an earlier one in the
+ * same list has it. A key that an earlier operation produced stays, so
+ * `loadJson` followed by a `NavigationController` and a `RoutingController`
+ * hands the loaded `json` to both. Run on its own (`applyOperation`), every
+ * listed key is erased.
+ *
  * @throws When the controller's `init` or `attach` throws, or the promise returned by `attach` rejects.
  *
  * @category Controller
@@ -75,6 +135,8 @@ export const addControllerToElement: TOperation<IAddControllerToElementOperation
     operationData: IAddControllerToElementOperationData<T>
   ) {
     const {selectedElement, controllerInstance} = operationData;
+
+    const erasableKeys = getErasableKeys(controllerInstance, this);
 
     controllerInstance.init(operationData);
 
@@ -93,6 +155,7 @@ export const addControllerToElement: TOperation<IAddControllerToElementOperation
       return new Promise((resolve, reject) => {
         promise.then(
           (newOperationData: TOperationData) => {
+            eraseKeys(erasableKeys, operationData);
             internalResolve(resolve, operationData, newOperationData);
           },
           (error: unknown) => {
@@ -103,6 +166,7 @@ export const addControllerToElement: TOperation<IAddControllerToElementOperation
         );
       });
     } else {
+      eraseKeys(erasableKeys, operationData);
       return operationData;
     }
   };

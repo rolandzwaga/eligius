@@ -47,6 +47,15 @@ type TTitleRange = IStrictDuration & {show: () => void};
  */
 export class SubtitlesController extends BaseController<ISubtitlesControllerOperationData> {
   /**
+   * The configuration keys `addControllerToElement` deletes from the
+   * operation data after a successful attach (see `TControllerClass`)
+   */
+  static readonly configurationKeys = [
+    'language',
+    'subtitleData',
+  ] as const satisfies readonly (keyof ISubtitlesControllerOperationData)[];
+
+  /**
    * @deprecated Subtitles are looked up by range, not by exact position; this
    * lookup is no longer read and will be removed in the next major version.
    */

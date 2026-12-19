@@ -44,6 +44,14 @@ const CURRENT_CLASS = 'current-menu-item';
  * (`timeline-current-timeline-change`), that entry becomes the active one.
  */
 export class NavigationController extends BaseController<INavigationControllerOperationData> {
+  /**
+   * The configuration keys `addControllerToElement` deletes from the
+   * operation data after a successful attach (see `TControllerClass`)
+   */
+  static readonly configurationKeys = [
+    'json',
+  ] as const satisfies readonly (keyof INavigationControllerOperationData)[];
+
   name: string = 'NavigationController';
   navigation: any[] = [];
   navLookup: Record<string, any> = {};
@@ -64,7 +72,7 @@ export class NavigationController extends BaseController<INavigationControllerOp
    * navigation id in roots, nextId or children
    */
   init(operationData: INavigationControllerOperationData) {
-    this.operationData = operationData;
+    this.operationData = {...operationData};
     this.container = operationData.selectedElement;
     const {roots, navLookup, navVidIdLookup} = buildNavigationData(
       operationData.json,

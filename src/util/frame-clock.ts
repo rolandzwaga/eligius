@@ -123,7 +123,9 @@ function isJumpCause(cause: TFrameCause): boolean {
  * pending transport cause, else `complete` when the host stopped playing
  * during a run, else `gap` when the wall-clock gap of a run exceeds
  * `maxFrameDelta`, else the pending `subscribe` or `invalidate`, else
- * `frame`.
+ * `frame`. A running clock keeps no `subscribe` or `invalidate` requested
+ * while it runs as a cause; it delivers the next frame to `onlyOnChange`
+ * subscribers instead (see {@link FrameClock.request}).
  *
  * Handlers run in phase order (`update`, `render`, `overlay`). A handler that
  * throws is removed and reported once. After {@link FrameClock.destroy} no
@@ -138,6 +140,11 @@ export class FrameClock {
   private _destroyed = false;
   private _pendingHandle: number | undefined;
   private _pendingCause: TFrameRequestCause | undefined;
+  /**
+   * Set by an `invalidate` or `subscribe` request on a running clock: the
+   * next delivered frame counts as changed for `onlyOnChange` subscribers.
+   */
+  private _forceChange = false;
   /**
    * For a pending `start`: the position at which the source activated, or
    * `undefined` to compare the first frame's own position.
@@ -253,8 +260,17 @@ export class FrameClock {
    *
    * Causes requested before the next frame coalesce: `start`, `pause`,
    * `seek`, `switch`, `stop` and `loop` replace each other (the last wins);
-   * `subscribe` and `invalidate` are only kept when nothing else is pending.
+   * on an idle clock, `subscribe` and `invalidate` are only kept when nothing
+   * else is pending.
    * A held frame keeps its cause until a frame is delivered.
+   *
+   * While the clock is running, `subscribe` and `invalidate` do not become
+   * the cause of the next frame: it stays an ordinary `frame` with its real
+   * `deltaTime` (or `complete` or `gap`), so a subscriber that integrates
+   * over time loses no time to it. That frame is delivered to `onlyOnChange`
+   * subscribers also when the position did not move, so a request redraws
+   * them on a source that is active but resting (scroll, keyboard, a stalled
+   * video).
    *
    * A `start` frame is a jump when the source activated at a position other
    * than the last delivered frame's. Pass that activation position as
@@ -269,9 +285,14 @@ export class FrameClock {
     if (this._destroyed || this._count === 0) {
       return;
     }
-    if (this._pendingCause === undefined || isTransportCause(cause)) {
+    if (
+      isTransportCause(cause) ||
+      (!this._running && this._pendingCause === undefined)
+    ) {
       this._pendingCause = cause;
       this._startPosition = cause === 'start' ? startPosition : undefined;
+    } else if (this._running) {
+      this._forceChange = true;
     }
     this._schedule();
   }
@@ -299,6 +320,7 @@ export class FrameClock {
     this._running = false;
     this._pendingCause = undefined;
     this._startPosition = undefined;
+    this._forceChange = false;
     this._cancel();
     for (const subscriber of this._all()) {
       subscriber.active = false;
@@ -365,6 +387,8 @@ export class FrameClock {
     // in the next frame
     this._pendingCause = undefined;
     this._startPosition = undefined;
+    const forceChange = this._forceChange;
+    this._forceChange = false;
     const jump =
       isJumpCause(cause) ||
       (cause === 'start' &&
@@ -389,9 +413,11 @@ export class FrameClock {
       // the source stopped: deliver this frame, then idle
       this._running = false;
     }
-    this._callPhase(this._update);
-    this._callPhase(this._render);
-    this._callPhase(this._overlay);
+    const unchanged =
+      !forceChange && cause === 'frame' && frame.positionDelta === 0;
+    this._callPhase(this._update, unchanged);
+    this._callPhase(this._render, unchanged);
+    this._callPhase(this._overlay, unchanged);
   }
 
   /**
@@ -417,9 +443,14 @@ export class FrameClock {
     return pending ?? 'frame';
   }
 
-  private _callPhase(subscribers: readonly IFrameSubscriber[]): void {
-    const frame = this._frame;
-    const unchanged = frame.cause === 'frame' && frame.positionDelta === 0;
+  /**
+   * @param unchanged - True when `onlyOnChange` subscribers that already
+   * received a frame skip this one
+   */
+  private _callPhase(
+    subscribers: readonly IFrameSubscriber[],
+    unchanged: boolean
+  ): void {
     for (const subscriber of subscribers) {
       // removed earlier in this frame (copy-on-write keeps it in the snapshot)
       if (!subscriber.active || this._destroyed) {
@@ -455,6 +486,7 @@ export class FrameClock {
       // nobody is left to receive a pending cause
       this._pendingCause = undefined;
       this._startPosition = undefined;
+      this._forceChange = false;
       this._cancel();
     }
   }

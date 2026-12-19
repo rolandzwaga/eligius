@@ -3,7 +3,7 @@ import type {
   IEngineConfiguration,
   IResolvedEngineConfiguration,
 } from '@configuration/types.ts';
-import type {IController} from '@controllers/types.ts';
+import type {IController, IRenderer} from '@controllers/types.ts';
 import type {IEventbus, IEventbusListener} from '@eventbus/types.ts';
 import type {TOperation, TOperationData} from '@operation/types.ts';
 import type {
@@ -215,7 +215,10 @@ export interface IFrameSubscriptionOptions {
    */
   phase?: 'update' | 'render' | 'overlay';
   /**
-   * Skip `frame` frames whose position did not change.
+   * Skip `frame` frames whose position did not change. The handler still
+   * gets its first frame, every frame with another cause, and the frame after
+   * a {@link IEligiusEngine.requestFrame} (which a parameter registry
+   * `set()` makes), also while the timeline plays at rest.
    */
   onlyOnChange?: boolean;
 }
@@ -359,13 +362,27 @@ export interface IParameterRegistry {
    */
   find(name: string): IParameterTarget | undefined;
   /**
-   * Writes one parameter value immediately.
+   * Writes one parameter value immediately, then requests a frame (see
+   * {@link IEligiusEngine.requestFrame}) so the change is drawn also while
+   * the timeline is paused or its position does not move. Writes made while
+   * the registry applies its animated parameters request no frame.
+   *
+   * A `set()` from a `render` or `overlay` frame handler requests another
+   * frame each time, so a handler that calls it on every frame keeps a paused
+   * engine rendering.
+   *
+   * A `set()` on a parameter that an active `animateParameter` binding
+   * drives holds it: the binding does not overwrite the value until the
+   * position next moves (`positionDelta` not 0, or a jump) or a new binding
+   * of that parameter starts, whether the engine is paused or plays at rest.
    *
    * @param target - The target name
    * @param parameter - The parameter name
    * @param value - The value
    * @throws Error for an unknown target name, or for a parameter the target's
-   * `parameterNames` does not list, with a "did you mean" hint
+   * `parameterNames` does not list, with a "did you mean" hint. A target
+   * whose `parameterNames` is empty has no parameters, so every `set()`
+   * throws.
    */
   set(target: string, parameter: string, value: TParameterValue): void;
   /**
@@ -711,6 +728,11 @@ export interface IEligiusEngine {
    * Requests one frame for the subscribers, with cause `invalidate`, for
    * example after resizing a canvas cleared what a paused timeline drew.
    * Does nothing without subscribers or after `destroy()`.
+   *
+   * While the timeline plays, the next frame comes anyway: it stays an
+   * ordinary `frame` with its real `deltaTime`, but `onlyOnChange`
+   * subscribers receive it also when the position did not move (a scroll or
+   * keyboard timeline at rest).
    */
   requestFrame(): void;
 
@@ -796,7 +818,7 @@ export interface IEligiusEngine {
  *
  * Most hosts do not implement it. `EligiusResourceImporter` provides all of
  * Eligius' own resources, and its constructor accepts custom operations,
- * functions, controllers, templates and JSON (see
+ * functions, controllers, templates, JSON and renderers (see
  * {@link IEligiusResourceRegistrations}). Implement this interface only for
  * resources that cannot be registered that way, such as a custom position
  * source, and delegate the other names to an `EligiusResourceImporter`.
@@ -848,6 +870,14 @@ export interface IResourceImporter extends ISimpleResourceImporter {
    * @returns The system names of the custom functions the importer provides
    */
   getFunctionNames?(): string[];
+  /**
+   * Optional. When present, the configuration resolver rejects these names as
+   * an operation `systemName` and as a timeline provider `systemName`, and
+   * points to the `renderer` property of a `CanvasController`.
+   *
+   * @returns The system names of the renderers the importer provides
+   */
+  getRendererNames?(): string[];
 }
 
 /**
@@ -855,10 +885,52 @@ export interface IResourceImporter extends ISimpleResourceImporter {
  * `EligiusResourceImporter`. The engine constructs a new instance, with
  * the eventbus as its only argument, each time the `getControllerInstance`
  * operation asks for it.
+ *
+ * Every built-in controller declares a static `configurationKeys` list. A
+ * host controller may declare the same static to opt in; without it nothing
+ * changes and its keys stay in the operation data.
+ *
+ * @example
+ * ```typescript
+ * class GaugeController extends BaseController<IGaugeOperationData> {
+ *   static readonly configurationKeys = ['min', 'max'] as const;
+ *   name = 'GaugeController';
+ *
+ *   init(operationData: IGaugeOperationData): void {
+ *     // copy: the keys are deleted from the passed object after attach
+ *     this.operationData = {...operationData};
+ *   }
+ *   // ...
+ * }
+ * ```
  */
-export type TControllerClass = new (
+export type TControllerClass = (new (
   ...args: any[]
-) => IController<TOperationData>;
+) => IController<TOperationData>) & {
+  /**
+   * The operation data keys a configuration sets for this controller, never
+   * a `@dependency` key. After a successful attach, `addControllerToElement`
+   * deletes the ones the configuration set (in the configured operation data
+   * of that step or an earlier one in the list) from the operation data, so
+   * they do not reach later operations in the same list. A value an earlier
+   * operation produced, such as `json` from `loadJson`, stays. A controller that keeps the data it
+   * receives in `init` must therefore copy it. Optional: a controller
+   * without it keeps the old behaviour.
+   */
+  readonly configurationKeys?: readonly string[];
+};
+
+/**
+ * A renderer class that can be registered under `renderers` with a resource
+ * importer, for the `renderer` property of a `CanvasController`. The
+ * controller constructs a new instance with the engine's eventbus as its only
+ * argument.
+ *
+ * Its prototype must have `setup`, `render` and `dispose` methods
+ * (inherited methods count, arrow-function class fields do not), see
+ * {@link IRenderer}.
+ */
+export type TRendererClass = new (eventbus: IEventbus) => IRenderer<any>;
 
 /**
  * Custom resources to register with the `EligiusResourceImporter`, keyed
@@ -867,6 +939,7 @@ export type TControllerClass = new (
  * Every name has to be unique across all the maps. A name that is already
  * provided by Eligius itself (an operation, controller, timeline provider,
  * eventbus export or `EligiusEngine`) is rejected, unless `override` is `true`.
+ * A renderer under a built-in name is rejected even with `override`.
  *
  * @example
  * ```ts
@@ -876,6 +949,7 @@ export type TControllerClass = new (
  *   controllers: {ChartController},
  *   templates: {intro: '<div class="intro"></div>'},
  *   json: {chartData: {labels: ['a', 'b'], values: [1, 2]}},
+ *   renderers: {Globe: GlobeRenderer},
  * });
  * ```
  */
@@ -909,9 +983,18 @@ export interface IEligiusResourceRegistrations {
    */
   json?: Readonly<Record<string, unknown>>;
   /**
+   * Renderer classes for the `renderer` property of a `CanvasController`.
+   * Each value must be a class whose prototype has `setup`, `render` and
+   * `dispose` methods (see {@link IRenderer}). Names are unique across all
+   * the maps, and `override` does not apply: a renderer can never replace a
+   * built-in resource.
+   */
+  renderers?: Readonly<Record<string, TRendererClass>>;
+  /**
    * When `true`, a registered name may replace a resource that Eligius itself
    * provides, for example a custom `selectElement` operation. Defaults to
-   * `false`, so a clash with a built-in name throws.
+   * `false`, so a clash with a built-in name throws. It does not apply to
+   * `renderers`.
    */
   override?: boolean;
 }
@@ -972,7 +1055,8 @@ export type TRegisteredResourceKind =
   | 'function'
   | 'controller'
   | 'template'
-  | 'json';
+  | 'json'
+  | 'renderer';
 
 /**
  * A configuration problem that does not stop the resolver, reported through

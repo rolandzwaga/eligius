@@ -437,6 +437,11 @@ function assertProviderOverride(
   }
   const isListedAs = (getterName: string) =>
     getImporterNames(importer, getterName).includes(systemName);
+  if (!isListedAs('getProviderNames') && isListedAs('getRendererNames')) {
+    throw new Error(
+      `Unknown ${kind} '${systemName}' at ${path}.systemName: '${systemName}' is a renderer, not a ${kind}: name it in the renderer property of a CanvasController.`
+    );
+  }
   if (
     !isListedAs('getProviderNames') &&
     (isListedAs('getOperationNames') || isListedAs('getControllerNames'))
@@ -643,6 +648,9 @@ function describeNonOperation(
     }
     if (isListedAs('getFunctionNames')) {
       return `'${systemName}' is a custom function, not an operation: call it with the customFunction operation ({systemName: '${systemName}'}).`;
+    }
+    if (isListedAs('getRendererNames')) {
+      return `'${systemName}' is a renderer, not an operation: name it in the renderer property of a CanvasController.`;
     }
   }
   if (isClass(instance)) {

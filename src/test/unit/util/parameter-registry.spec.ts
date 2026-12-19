@@ -161,6 +161,58 @@ describe('ParameterRegistry', () => {
       );
       expect(target.setParameter).not.toHaveBeenCalled();
     });
+
+    test("given a target with parameterNames [], when set('t', 'x', 1) is called, then it throws \"Parameter target 't' has no parameters.\"", () => {
+      const target = createTarget([]);
+      ctx.registry.register('t', target);
+
+      expect(() => ctx.registry.set('t', 'x', 1)).toThrow(
+        "Parameter target 't' has no parameters."
+      );
+      expect(target.setParameter).not.toHaveBeenCalled();
+      expect(ctx.requestFrame).not.toHaveBeenCalled();
+    });
+
+    test('given a registered target and no frame in progress, when set() writes a value, then requestFrame is called once, after setParameter', () => {
+      const target = createTarget();
+      ctx.registry.register('t', target);
+
+      ctx.registry.set('t', 'p', 1);
+
+      expect(ctx.requestFrame).toHaveBeenCalledOnce();
+      expect(target.setParameter).toHaveBeenCalledOnce();
+      expect(target.setParameter.mock.invocationCallOrder[0]).toBeLessThan(
+        ctx.requestFrame.mock.invocationCallOrder[0]
+      );
+    });
+
+    test('given a target whose setParameter throws, when set() is called, then requestFrame is not called', () => {
+      const target = createTarget();
+      target.setParameter.mockImplementation(() => {
+        throw new Error('boom');
+      });
+      ctx.registry.register('t', target);
+
+      expect(() => ctx.registry.set('t', 'p', 1)).toThrow('boom');
+      expect(ctx.requestFrame).not.toHaveBeenCalled();
+    });
+
+    test('given a binding whose target forwards each write to registry.set on a second target, when a frame is emitted, then that set does not call requestFrame', async () => {
+      const second = createTarget();
+      ctx.registry.register('second', second);
+      const forwarding = createTarget();
+      forwarding.setParameter.mockImplementation((name, value) =>
+        ctx.registry.set('second', name, value)
+      );
+      ctx.registry.register('t', forwarding);
+      bindTo(ctx, await startAction());
+      ctx.requestFrame.mockClear();
+
+      ctx.emitFrame({position: 5, positionDelta: 0.1});
+
+      expect(second.setParameter).toHaveBeenCalledExactlyOnceWith('p', 5);
+      expect(ctx.requestFrame).not.toHaveBeenCalled();
+    });
   });
 
   describe('bind', () => {
@@ -562,6 +614,103 @@ describe('ParameterRegistry', () => {
       ctx.emitFrame({position: 5, cause: 'invalidate', playing: false});
 
       expect(target.setParameter).toHaveBeenCalledExactlyOnceWith('p', 5);
+    });
+
+    describe('set() on an animated parameter', () => {
+      test.each([
+        {
+          name: 'paused (an invalidate frame)',
+          frame: {cause: 'invalidate', playing: false},
+        },
+        {
+          name: 'playing at rest (a plain frame)',
+          frame: {cause: 'frame', playing: true},
+        },
+      ] as const)(
+        'given an evaluated binding and a set() on its parameter, when the next frame arrives with the position unchanged ($name), then the set value is kept',
+        async ({frame}) => {
+          const target = createTarget();
+          ctx.registry.register('t', target);
+          bindTo(ctx, await startAction());
+          ctx.emitFrame({position: 5, positionDelta: 0.1});
+          ctx.registry.set('t', 'p', 99);
+          target.setParameter.mockClear();
+
+          ctx.emitFrame({position: 5, positionDelta: 0, ...frame});
+
+          expect(target.setParameter).not.toHaveBeenCalled();
+        }
+      );
+
+      test('given a set() on an animated parameter while paused, when the position then moves, then the binding writes again', async () => {
+        const target = createTarget();
+        ctx.registry.register('t', target);
+        bindTo(ctx, await startAction());
+        ctx.emitFrame({position: 5, positionDelta: 0.1});
+        ctx.registry.set('t', 'p', 99);
+        ctx.emitFrame({position: 5, cause: 'invalidate', playing: false});
+        target.setParameter.mockClear();
+
+        ctx.emitFrame({position: 6, positionDelta: 1});
+
+        expect(target.setParameter).toHaveBeenCalledExactlyOnceWith('p', 6);
+      });
+
+      test('given a set() on an animated parameter, when a seek frame arrives at the same position, then the binding writes again', async () => {
+        const target = createTarget();
+        ctx.registry.register('t', target);
+        bindTo(ctx, await startAction());
+        ctx.emitFrame({position: 5, positionDelta: 0.1});
+        ctx.registry.set('t', 'p', 99);
+        target.setParameter.mockClear();
+
+        ctx.emitFrame({position: 5, cause: 'seek', jump: true, playing: false});
+
+        expect(target.setParameter).toHaveBeenCalledExactlyOnceWith('p', 5);
+      });
+
+      test('given a set() on another parameter of the target, when an invalidate frame arrives, then the animated parameter is evaluated again', async () => {
+        const target = createTarget();
+        ctx.registry.register('t', target);
+        bindTo(ctx, await startAction());
+        ctx.emitFrame({position: 5, positionDelta: 0.1});
+        ctx.registry.set('t', 'q', 99);
+        target.setParameter.mockClear();
+
+        ctx.emitFrame({position: 5, cause: 'invalidate', playing: false});
+
+        expect(target.setParameter).toHaveBeenCalledExactlyOnceWith('p', 5);
+      });
+
+      test('given a set() on an animated parameter while paused, when its action ends without the position moving, then no release value overwrites it', async () => {
+        const target = createTarget();
+        ctx.registry.register('t', target);
+        const action = await startAction();
+        bindTo(ctx, action);
+        ctx.emitFrame({position: 5, positionDelta: 0.1});
+        ctx.registry.set('t', 'p', 99);
+        await action.end();
+        target.setParameter.mockClear();
+
+        ctx.emitFrame({position: 5, cause: 'invalidate', playing: false});
+
+        expect(target.setParameter).not.toHaveBeenCalled();
+        expect(ctx.registry.bindingCount).toBe(0);
+      });
+
+      test('given a set() on an animated parameter, when a new binding of that parameter starts, then the new binding writes', async () => {
+        const target = createTarget();
+        ctx.registry.register('t', target);
+        bindTo(ctx, await startAction());
+        ctx.emitFrame({position: 5, positionDelta: 0.1});
+        ctx.registry.set('t', 'p', 99);
+        bindTo(ctx, await startAction(), {from: 100, to: 200});
+        target.setParameter.mockClear();
+
+        ctx.emitFrame({position: 5, cause: 'invalidate', playing: false});
+
+        expect(target.setParameter).toHaveBeenCalledExactlyOnceWith('p', 150);
+      });
     });
 
     test('given two active bindings on the same target and parameter, when a frame arrives, then setParameter is called once with the later binding value', async () => {

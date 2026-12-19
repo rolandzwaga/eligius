@@ -644,8 +644,10 @@ export class EligiusEngine implements IEligiusEngine {
 
   /**
    * Requests one `invalidate` frame for the subscribers; see
-   * {@link IEligiusEngine.requestFrame}. Does nothing without subscribers or
-   * after `destroy()`.
+   * {@link IEligiusEngine.requestFrame}. While playing, the next frame comes
+   * anyway as a plain `frame`, delivered to `onlyOnChange` subscribers also
+   * at an unchanged position. Does nothing without subscribers or after
+   * `destroy()`.
    */
   requestFrame(): void {
     if (this._destroyed) {

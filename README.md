@@ -506,13 +506,15 @@ engine.onFrame(moveLabels, {phase: 'overlay', onlyOnChange: true});
 ```
 
 - `phase`: in every frame the `'update'` handlers run first, then `'render'`, then `'overlay'`. Write values in `update`, draw in `render`, and place things on top of the drawing (DOM labels) in `overlay`.
-- `onlyOnChange`: skip `'frame'` frames whose position did not change (a video that buffers, a scroll page at rest). The handler still gets its first frame and every labelled frame (`'pause'`, `'seek'`, ...).
+- `onlyOnChange`: skip `'frame'` frames whose position did not change (a video that buffers, a scroll page at rest). The handler still gets its first frame, every labelled frame (`'pause'`, `'seek'`, ...) and the frame after a `requestFrame()` (also the one a `setParameter` requests).
 
 A handler that throws is removed and logged once, so one broken subscriber cannot flood the console 60 times a second or stop the others.
 
 ### `requestFrame()`
 
 `engine.requestFrame()` (or `services.requestFrame()`) asks for one frame with cause `'invalidate'`, for example after setting `canvas.width` on a resize cleared what a paused timeline drew. It does nothing without subscribers or after `destroy()`.
+
+While the timeline plays, the next frame comes anyway: it stays an ordinary `'frame'` with its real `deltaTime`, so a subscriber that integrates over time loses nothing, but `onlyOnChange` subscribers receive it also when the position did not move (a scroll or keyboard timeline at rest, a stalled video).
 
 ### Engine options
 
@@ -698,6 +700,8 @@ Writes one value once, immediately, when the operation runs. Any operation list 
 ```
 
 An unknown target, or a parameter the target does not list, throws an error that starts with `setParameter:` and carries a "did you mean" hint.
+
+The write requests a frame, so frame handlers draw the new value also while the timeline is paused or a scroll or keyboard timeline rests; an `onlyOnChange` handler gets that frame too. When an `animateParameter` binding drives the same parameter, the written value holds until the position next moves (or a new binding of that parameter starts), whether the engine is paused or plays at rest; from then on the binding writes again.
 
 ### `animateParameter`
 

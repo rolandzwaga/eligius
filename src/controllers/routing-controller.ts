@@ -35,6 +35,14 @@ const REWIND_SECONDS = 3;
  * This is a work in progress, do not use this yet please....
  */
 export class RoutingController extends BaseController<IRoutingControllerOperationData> {
+  /**
+   * The configuration keys `addControllerToElement` deletes from the
+   * operation data after a successful attach (see `TControllerClass`)
+   */
+  static readonly configurationKeys = [
+    'json',
+  ] as const satisfies readonly (keyof IRoutingControllerOperationData)[];
+
   name = 'RoutingController';
   navLookup: Record<string, any> = {};
   navVidIdLookup: Record<string, any> = {};
@@ -49,7 +57,7 @@ export class RoutingController extends BaseController<IRoutingControllerOperatio
    * navigation id in roots, nextId or children
    */
   init(operationData: IRoutingControllerOperationData) {
-    this.operationData = operationData;
+    this.operationData = {...operationData};
     const {roots, navLookup, navVidIdLookup} = buildNavigationData(
       operationData.json,
       this.name

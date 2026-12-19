@@ -118,6 +118,20 @@ export interface IMutationEventPayload {
  * ```
  */
 export class MutationObserverController extends BaseController<IMutationObserverControllerMetadata> {
+  /**
+   * The configuration keys `addControllerToElement` deletes from the
+   * operation data after a successful attach (see `TControllerClass`)
+   */
+  static readonly configurationKeys = [
+    'observeAttributes',
+    'observeChildList',
+    'observeCharacterData',
+    'observeSubtree',
+    'attributeOldValue',
+    'characterDataOldValue',
+    'attributeFilter',
+  ] as const satisfies readonly (keyof IMutationObserverControllerMetadata)[];
+
   name = 'MutationObserverController';
   private observer: MutationObserver | null = null;
 

@@ -140,6 +140,23 @@ export interface ILottieControllerMetadata extends IInnerMetadata {
  * ```
  */
 export class LottieController extends BaseController<ILottieControllerMetadata> {
+  /**
+   * The configuration keys `addControllerToElement` deletes from the
+   * operation data after a successful attach (see `TControllerClass`)
+   */
+  static readonly configurationKeys = [
+    'url',
+    'target',
+    'renderer',
+    'loop',
+    'autoplay',
+    'animationData',
+    'json',
+    'labelIds',
+    'viewBox',
+    'iefallback',
+  ] as const satisfies readonly (keyof ILottieControllerMetadata)[];
+
   name = 'LottieController';
   currentLanguage: TLanguageCode = 'nl-NL';
   /**

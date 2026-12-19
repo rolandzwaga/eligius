@@ -107,6 +107,17 @@ const scopes: readonly TKeyboardControllerScope[] = ['document', 'element'];
 export class KeyboardController
   implements IController<IKeyboardControllerOperationData>
 {
+  /**
+   * The configuration keys `addControllerToElement` deletes from the
+   * operation data after a successful attach (see `TControllerClass`)
+   */
+  static readonly configurationKeys = [
+    'keys',
+    'actions',
+    'actionOperationData',
+    'scope',
+  ] as const satisfies readonly (keyof IKeyboardControllerOperationData)[];
+
   operationData?: IKeyboardControllerOperationData;
   actionInstanceInfos?: IControllerAction[];
   name = 'KeyboardController';

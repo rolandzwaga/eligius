@@ -1,14 +1,26 @@
 import {ConfigurationFactory} from '@configuration/api/index.ts';
-import type {IController} from '@controllers/types.ts';
+import type {
+  ICanvasSize,
+  IController,
+  IRenderer,
+  IRendererContext,
+} from '@controllers/types.ts';
 import {Eventbus, type IEventbus} from '@eventbus/index.ts';
-import {EligiusResourceImporter} from '@importer/index.ts';
+import {
+  createImporter as createMinimalImporter,
+  EligiusResourceImporter,
+} from '@importer/index.ts';
 import type {IOperationScope, TOperation} from '@operation/types.ts';
 import $ from 'jquery';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {EngineFactory} from '@/engine-factory.ts';
 import {EngineServices, type IEngineServices} from '@/engine-services.ts';
 import {BaseController} from '@/index.ts';
-import type {IEngineFactoryResult} from '@/types.ts';
+import type {
+  IEngineFactoryResult,
+  IFrameInfo,
+  TRendererClass,
+} from '@/types.ts';
 
 /**
  * Custom operations, functions, controllers, templates and JSON registered with
@@ -228,5 +240,29 @@ describe('Custom registrations through EngineFactory (integration)', () => {
 
     expect(names).not.toContain('BaseController');
     expect(names).toContain('LabelController');
+  });
+
+  test('given a renderer class whose setup, render and dispose are inherited from a base class, when it is registered under renderers, then registration succeeds', () => {
+    // given: the subclass declares only an optional hook of its own
+    abstract class BaseRenderer implements IRenderer<WebGL2RenderingContext> {
+      readonly contextType = 'webgl2' as const;
+      setup(_context: IRendererContext<WebGL2RenderingContext>): void {}
+      render(_frame: IFrameInfo): void {}
+      dispose(): void {}
+    }
+    class GlobeRenderer extends BaseRenderer {
+      resize(_size: Readonly<ICanvasSize>): void {}
+    }
+    const renderers: Record<string, TRendererClass> = {Globe: GlobeRenderer};
+
+    // test
+    const importer = new EligiusResourceImporter({renderers});
+    const minimal = createMinimalImporter({renderers});
+
+    // expect
+    expect(importer.getRendererNames()).toEqual(['Globe']);
+    expect(importer.import('Globe')).toEqual({Globe: GlobeRenderer});
+    expect(minimal.getRendererNames?.()).toEqual(['Globe']);
+    expect(minimal.import('Globe')).toEqual({Globe: GlobeRenderer});
   });
 });

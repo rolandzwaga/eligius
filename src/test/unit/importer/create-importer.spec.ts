@@ -195,6 +195,49 @@ describe('createImporter', () => {
     );
   });
 
+  test('given resources.renderers, when createImporter runs, then getRendererNames lists them and import returns the class', () => {
+    class Globe {
+      setup() {}
+      render() {}
+      dispose() {}
+    }
+
+    const importer = createImporter({renderers: {Globe}});
+
+    expect(importer.getRendererNames?.()).toEqual(['Globe']);
+    expect(importer.import('Globe')).toEqual({Globe});
+    expect(importer.getControllerNames()).toEqual([]);
+    expect(importer.getOperationNames()).toEqual([]);
+  });
+
+  test('given a renderer class without dispose, when createImporter runs, then it throws naming the missing method', () => {
+    class Globe {
+      setup() {}
+      render() {}
+    }
+
+    expect(() => createImporter({renderers: {Globe: Globe as any}})).toThrow(
+      "createImporter: resources.renderers.Globe must implement IRenderer: it has no 'dispose' method."
+    );
+  });
+
+  test('given an operation and a renderer both named Globe, when createImporter runs, then it throws that the name is provided more than once', () => {
+    class Globe {
+      setup() {}
+      render() {}
+      dispose() {}
+    }
+
+    expect(() =>
+      createImporter({
+        operations: {Globe: () => undefined},
+        renderers: {Globe},
+      })
+    ).toThrow(
+      "createImporter: 'Globe' is provided more than once (as an operation and as a renderer). Every name must be unique, rename one of them."
+    );
+  });
+
   test('given an importer, when a returned name list is mutated, then the next call is unaffected', () => {
     const importer = createFull();
 

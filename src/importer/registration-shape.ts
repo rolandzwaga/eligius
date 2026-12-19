@@ -45,6 +45,18 @@ export function checkShape(
         }
       }
       return undefined;
+    case 'renderer':
+      if (typeof value !== 'function' || !isClass(value)) {
+        return `must be a renderer class, got ${describeKind(value)}.`;
+      }
+      // The prototype, so inherited methods count and arrow-function class
+      // fields (which only exist on instances) do not.
+      for (const method of ['setup', 'render', 'dispose']) {
+        if (typeof value.prototype?.[method] !== 'function') {
+          return `must implement IRenderer: it has no '${method}' method.`;
+        }
+      }
+      return undefined;
     case 'engine':
     case 'provider':
       return typeof value === 'function'

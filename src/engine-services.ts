@@ -84,7 +84,9 @@ export interface IEngineServices {
   /**
    * Requests one frame for the engine's frame subscribers, for example after
    * a resize cleared a canvas while the timeline is paused; see
-   * {@link IEligiusEngine.requestFrame}.
+   * {@link IEligiusEngine.requestFrame}. While the timeline plays, the next
+   * frame comes anyway as a plain `frame`, delivered to `onlyOnChange`
+   * subscribers also at an unchanged position.
    *
    * @throws Error when the engine was destroyed or is not available yet, or
    * when there is no engine (linting)

@@ -18,6 +18,13 @@ export interface IProgressbarControllerOperationData {
  * The current progress as a percentage is rendered in the given text element.
  */
 export class ProgressbarController extends BaseController<IProgressbarControllerOperationData> {
+  /**
+   * The configuration keys `addControllerToElement` deletes from the
+   * operation data after a successful attach (see `TControllerClass`)
+   */
+  static readonly configurationKeys =
+    [] as const satisfies readonly (keyof IProgressbarControllerOperationData)[];
+
   name: string = 'ProgressbarController';
   selectedElement: JQuery | null = null;
   textElement: JQuery | null = null;
@@ -30,7 +37,7 @@ export class ProgressbarController extends BaseController<IProgressbarController
   private _renderedText: string | null = null;
 
   init(operationData: IProgressbarControllerOperationData) {
-    this.operationData = operationData;
+    this.operationData = {...operationData};
     this.selectedElement = operationData.selectedElement;
     this.textElement = operationData.textElement;
   }

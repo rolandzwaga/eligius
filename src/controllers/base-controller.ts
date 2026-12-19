@@ -38,7 +38,7 @@ import type {
  *   name = 'MyController';
  *
  *   init(operationData: IMyOperationData): void {
- *     this.operationData = operationData;
+ *     this.operationData = {...operationData};
  *   }
  *
  *   attach(eventbus: IEventbus): void {
@@ -108,7 +108,7 @@ export abstract class BaseController<T extends TOperationData>
    *   name = 'ScrubController';
    *
    *   init(operationData: IScrubOperationData): void {
-   *     this.operationData = operationData;
+   *     this.operationData = {...operationData};
    *   }
    *
    *   attach(eventbus: IEventbus, services: IEngineServices): void {
@@ -156,7 +156,7 @@ export abstract class BaseController<T extends TOperationData>
    *   name = 'SceneController';
    *
    *   init(operationData: ISceneOperationData): void {
-   *     this.operationData = operationData;
+   *     this.operationData = {...operationData};
    *   }
    *
    *   attach(eventbus: IEventbus, services: IEngineServices): void {

@@ -4,6 +4,7 @@ import {
   type IManualFrameScheduler,
 } from '@test/fixtures/frame-scheduler-factory.ts';
 import {FrameClock, type IFrameClockHost} from '@util/frame-clock.ts';
+import {ParameterRegistry} from '@util/parameter-registry.ts';
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 import type {IFrameInfo, IFrameScheduler} from '@/types.ts';
 
@@ -403,7 +404,7 @@ describe('FrameClock', () => {
     expect(manual.pending()).toBe(0);
   });
 
-  test("given a running clock whose host stops playing, when request('invalidate') is pending for that frame, then its cause is 'complete'", () => {
+  test("given a running clock whose host stops playing, when request('invalidate') was made before that frame, then the frame still has cause 'complete'", () => {
     // given
     const recorder = createFrameRecorder();
     clock.setRunning(true);
@@ -422,7 +423,7 @@ describe('FrameClock', () => {
     expect(manual.pending()).toBe(0);
   });
 
-  test("given a running clock with maxFrameDelta 0.1, when request('invalidate') is pending and 500 ms pass, then the frame has cause 'gap' and jump true", () => {
+  test("given a running clock with maxFrameDelta 0.1, when request('invalidate') was made and 500 ms pass, then the frame has cause 'gap' and jump true", () => {
     // given
     const recorder = createFrameRecorder();
     clock.setRunning(true);
@@ -443,7 +444,7 @@ describe('FrameClock', () => {
     });
   });
 
-  test("given a running clock, when request('invalidate') is pending without a gap or a stop, then the frame has cause 'invalidate'", () => {
+  test("given a running clock that delivered a frame at t, when request('invalidate') is called and the next frame runs at t + 16 ms, then that frame has cause 'frame' and deltaTime 0.016", () => {
     // given
     const recorder = createFrameRecorder();
     clock.setRunning(true);
@@ -455,8 +456,64 @@ describe('FrameClock', () => {
     manual.flush(1016);
 
     // then
-    expect(recorder.frames.map(f => f.cause)).toEqual(['frame', 'invalidate']);
+    expect(recorder.frames.map(f => f.cause)).toEqual(['frame', 'frame']);
+    expect(recorder.frames[1].deltaTime).toBeCloseTo(0.016, 10);
+    expect(recorder.frames[1].jump).toBe(false);
     expect(manual.pending()).toBe(1);
+  });
+
+  test("given a running clock, when request('invalidate') is called, then no second frame is scheduled", () => {
+    // given
+    const recorder = createFrameRecorder();
+    clock.setRunning(true);
+    clock.subscribe(recorder.handler);
+    manual.flush(1000);
+
+    // when
+    clock.request('invalidate');
+    clock.request('subscribe');
+
+    // then
+    expect(manual.pending()).toBe(1);
+  });
+
+  test("given a running clock with a pending 'seek', when request('invalidate') follows, then the delivered cause is 'seek'", () => {
+    // given
+    const recorder = createFrameRecorder();
+    clock.setRunning(true);
+    clock.subscribe(recorder.handler);
+    manual.flush(1000);
+
+    // when
+    clock.request('seek');
+    clock.request('invalidate');
+    manual.flush(1016);
+
+    // then
+    expect(recorder.frames.map(f => f.cause)).toEqual(['frame', 'seek']);
+  });
+
+  test("given a running clock, when request('invalidate') is called and the host stops playing before the frame, then a later idle request('invalidate') still delivers an 'invalidate' frame", () => {
+    // given
+    const recorder = createFrameRecorder();
+    clock.setRunning(true);
+    clock.subscribe(recorder.handler);
+    manual.flush(1000);
+    clock.request('invalidate');
+    host.playing = false;
+    manual.flush(1016);
+
+    // when
+    clock.request('invalidate');
+    manual.flush(1032);
+
+    // then
+    expect(recorder.frames.map(f => f.cause)).toEqual([
+      'frame',
+      'complete',
+      'invalidate',
+    ]);
+    expect(manual.pending()).toBe(0);
   });
 
   test("given an idle clock whose last frame was long ago, when request('invalidate') is called, then the frame has cause 'invalidate', not 'gap'", () => {
@@ -546,7 +603,7 @@ describe('FrameClock', () => {
     expect(recorder.frames.map(f => f.cause)).toEqual(['subscribe', 'start']);
   });
 
-  test("given an idle clock, when request('invalidate') is called, then one frame with cause 'invalidate' is delivered", () => {
+  test("given an idle clock, when request('invalidate') is called, then exactly one frame with cause 'invalidate' is delivered", () => {
     // given
     const recorder = createFrameRecorder();
     host.playing = false;
@@ -1046,15 +1103,80 @@ describe('FrameClock', () => {
     manual.flush(1016); // same position: skipped
     host.position = 1.016;
     manual.flush(1032); // moved
-    clock.request('invalidate');
+    clock.request('seek');
     manual.flush(1048); // same position, but not a 'frame' cause
 
     // then
     expect(recorder.frames.map(f => f.cause)).toEqual([
       'frame',
       'frame',
-      'invalidate',
+      'seek',
     ]);
+  });
+
+  test("given a running clock and an onlyOnChange handler, when request('invalidate') is called at an unchanged position, then the handler is called once for the next plain 'frame' with its real deltaTime", () => {
+    // given
+    const recorder = createFrameRecorder();
+    clock.setRunning(true);
+    clock.subscribe(recorder.handler, {onlyOnChange: true});
+    host.position = 1;
+    manual.flush(1000);
+
+    // when
+    clock.request('invalidate');
+    manual.flush(1016);
+    manual.flush(1032); // unchanged again: skipped
+
+    // then
+    expect(recorder.frames).toHaveLength(2);
+    expect(recorder.frames[1]).toMatchObject({
+      cause: 'frame',
+      positionDelta: 0,
+      jump: false,
+    });
+    expect(recorder.frames[1].deltaTime).toBeCloseTo(0.016);
+  });
+
+  test("given a running clock and an onlyOnChange handler, when request('invalidate') is made by a handler during a frame, then the handler is called in the next frame, not skipped", () => {
+    // given
+    const recorder = createFrameRecorder();
+    let requested = false;
+    clock.setRunning(true);
+    clock.subscribe(
+      () => {
+        if (!requested) {
+          requested = true;
+          clock.request('invalidate');
+        }
+      },
+      {phase: 'update'}
+    );
+    clock.subscribe(recorder.handler, {onlyOnChange: true});
+    host.position = 1;
+
+    // when
+    manual.flush(1000); // the request is made in this frame
+    manual.flush(1016);
+    manual.flush(1032);
+
+    // then
+    expect(recorder.frames.map(f => f.time)).toEqual([1000, 1016]);
+  });
+
+  test("given a running clock and an every-frame handler, when request('invalidate') is called, then the frame keeps cause 'frame'", () => {
+    // given
+    const recorder = createFrameRecorder();
+    clock.setRunning(true);
+    clock.subscribe(recorder.handler);
+    host.position = 1;
+    manual.flush(1000);
+
+    // when
+    clock.request('invalidate');
+    manual.flush(1016);
+
+    // then
+    expect(recorder.frames.map(f => f.cause)).toEqual(['frame', 'frame']);
   });
 
   test('given update, render and overlay handlers subscribed in reverse order, when a frame is flushed, then they run update, render, overlay', () => {
@@ -1110,5 +1232,43 @@ describe('FrameClock', () => {
 
     // then
     expect(manual.pending()).toBe(0);
+  });
+
+  describe('with a ParameterRegistry', () => {
+    test.each([
+      {name: 'playing at rest (a scroll or keyboard source)', playing: true},
+      {name: 'paused', playing: false},
+    ])(
+      'given an onlyOnChange handler that draws a parameter target, when set() writes the parameter ($name), then the handler is called once at the unchanged position',
+      ({playing}) => {
+        // given
+        const registry = new ParameterRegistry({
+          onFrame: (handler, options) => clock.subscribe(handler, options),
+          requestFrame: () => clock.request('invalidate'),
+          getTimelineUri: () => 'main',
+        });
+        let color = 1;
+        registry.register('sketch', {
+          setParameter: (_name, value) => {
+            color = value as number;
+          },
+        });
+        const drawn: number[] = [];
+        clock.subscribe(() => drawn.push(color), {onlyOnChange: true});
+        host.position = 3;
+        host.playing = playing;
+        clock.setRunning(playing);
+        manual.flush(1000);
+        manual.flush(1016);
+
+        // when
+        registry.set('sketch', 'color', 2);
+        manual.flush(1032);
+        manual.flush(1048);
+
+        // then
+        expect(drawn).toEqual([1, 2]);
+      }
+    );
   });
 });
