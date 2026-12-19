@@ -414,6 +414,217 @@ await engine.seek(10.5);     // Seek to position (seconds, supports fractional v
 await engine.switchTimeline('timeline-uri', 5.3);  // Switch timeline, optionally at position
 ```
 
+## Frame clock and action progress
+
+The `time` event (eventbus `timeline-time`) fires once per position source update: every 100 ms for `RafPositionSource`, at every `timeupdate` (roughly every 250 ms) for video. That is enough to start and end actions, but too coarse to draw with. Anything that renders against the timeline (canvas 2D, WebGL, SVG morphing, audio visualisation, scrubbing a Lottie animation) subscribes to the frame clock instead:
+
+```ts
+const off = engine.onFrame(frame => {
+  if (frame.jump) {
+    particles.reset(); // the position did not move continuously
+  }
+  scene.render(frame.position, frame.deltaTime);
+  material.uniforms.reveal.value = frame.progress('Reveal') ?? 0;
+});
+
+// later
+off();
+```
+
+While the timeline plays, the handler runs once per animation frame with the position *between* position source updates. Action dispatch keeps its own granularity and `timeline-time` is unchanged; only frame subscribers run per frame. Every engine has one clock, created on the first `onFrame()` call. It requests no animation frame while nobody subscribes, so an engine without subscribers costs nothing.
+
+Controllers and operations reach the same clock through their engine's services: `services.onFrame(handler, options?)` and `services.requestFrame()`. Subscriptions still in place when the engine is destroyed are removed then.
+
+### The frame object
+
+The engine reuses one frame object for every frame, so it is only valid during the handler call. Copy the values you need to keep.
+
+| Property | Meaning |
+|---|---|
+| `time` | The animation frame timestamp in milliseconds (`performance.now` timebase) |
+| `position` | The timeline position in seconds, continuous between position source updates |
+| `deltaTime` | Wall-clock seconds since the previous frame, capped at `maxFrameDelta`; 0 for every cause except `'frame'` |
+| `positionDelta` | `position` minus the position of the previous delivered frame; 0 when `jump` is true |
+| `duration` | The duration of the active timeline in seconds |
+| `playing` | True while the active position source plays |
+| `cause` | Why this frame was delivered (see below) |
+| `jump` | True when the position did not move continuously: a seek, switch, stop, loop, gap, or a start from a position other than the previous frame's (a resume from the paused position is not a jump). Reset time-integrated state (particles, physics) |
+| `timelineUri` | The URI of the active timeline |
+| `progress(actionName)` | The progress 0..1 of the timeline action with that name at `position`, or `undefined` when the current timeline has none |
+
+### Causes
+
+| `cause` | Delivered |
+|---|---|
+| `'frame'` | Once per animation frame while the timeline plays |
+| `'start'` | After the timeline activates: `start()`, a resume, or the activation after a switch. A rejected activation (blocked autoplay) delivers nothing |
+| `'pause'` | At the exact paused position, `playing: false` |
+| `'seek'` | At the target once a seek completes, also while paused |
+| `'switch'` | For the new timeline after `timelineChange` |
+| `'stop'` | At 0, `playing: false` |
+| `'loop'` | Near 0 after a RAF or video timeline wrapped |
+| `'complete'` | At the duration after a RAF or video timeline ended without looping, `playing: false` |
+| `'gap'` | When the wall-clock gap since the previous frame exceeds `maxFrameDelta` (a hidden tab, a long task) |
+| `'subscribe'` | Once for a new subscriber while nothing plays, at the resting position |
+| `'invalidate'` | Once after `requestFrame()` |
+
+Frames arrive on animation frames, never synchronously from a transport call. Transport causes requested before the next frame coalesce and the last one wins; `'subscribe'` and `'invalidate'` never replace a transport cause.
+
+### Semantics per transition and source
+
+`progress` means `getActionProgress(action.duration, frame.position, frame.duration)`.
+
+| Transition / source | Frame clock reports | Action progress |
+|---|---|---|
+| **play** (`start()`, autoplay success) | After the timeline activates: one `'start'` frame, `playing: true`, `deltaTime: 0`, `jump` only when the timeline activated at a position other than the last delivered frame's (the frame itself is read a little later, so its `positionDelta` is the movement since activation). Then one `'frame'` per animation frame, with `deltaTime` capped at `maxFrameDelta`. A rejected activation delivers nothing. | Continuous. Progress can run ahead of the start operations, which dispatch does not await. |
+| **pause** | RAF and video stop at the exact position (below the duration). The engine dispatches up to it and emits `'time'`, then `'pause'`. One `'pause'` frame at `engine.position`, `playing: false`, `jump: false`. Then idle. | Frozen at `engine.position`. |
+| **resume** | The source reports the paused position again, so nothing is dispatched twice. A `'start'` frame with `jump: false`, `deltaTime: 0`. Playback continues from the paused position. | Continuous, no jump. |
+| **seek** forward or backward (playing or paused) | Held from the `seek()` call until the seek settles, including asynchronous end operations and the video `'seeked'`. One `'seek'` frame at the target: `jump: true`, `deltaTime: 0`, `positionDelta: 0`. When playing, frames continue from the target. A superseded seek delivers no frame of its own; the seek, stop or switch that replaced it delivers its own. | Jumps to the value at the target. |
+| **switchTimeline** | Held from the deactivation of the old timeline until `timelineChange`, so no frame shows the old timeline at 0. One `'switch'` frame with the new `timelineUri` at the target, `jump: true`. Then `'start'` once the new timeline activates (a switch starts playback). A `pause()` before the activation leaves only the `'switch'` frame. | Names resolve on the new timeline. |
+| **stop** | One `'stop'` frame at 0, `playing: false`, `jump: true`. Then idle. | Progress at 0. |
+| **natural end** (RAF or video, no loop) | The source deactivates and `engine.position` becomes 0. The next frame is `'complete'` at the duration, `playing: false`, `jump: false`. Then idle; frames requested while idle keep showing the duration until the next start, seek, stop or switch. | 1 for every action ending at or before the duration. |
+| **loop wrap** (RAF or video) | Frames in the same animation frame before the wrap are capped at the duration. The next frame is `'loop'` near 0, `jump: true`. | Back to the values near 0, no flash of the end values. |
+| **gap** (hidden tab, long task) | When the wall-clock gap exceeds `maxFrameDelta`: `'gap'`, `jump: true`, `deltaTime: 0`. | Correct by position. |
+| **destroy** | The pending frame is cancelled and every subscriber dropped. No frame afterwards; `onFrame()` returns a remover that does nothing. | Nothing more is read. |
+| **new subscriber or `requestFrame()` while idle** | One `'subscribe'` or `'invalidate'` frame at the resting position, held until a position exists. | Current values. |
+| **source: RAF** | The session clock at the frame timestamp, never below the last update and never above the duration. It shares its start with the ticks, so it does not drift, whatever `tickInterval` is. | Smooth at display rate. |
+| **source: video** | `video.currentTime` while playing, not seeking and finite. It stands still while the video buffers. | Smooth, follows the media. |
+| **source: scroll** | `getPosition()`. Frames arrive every animation frame while active (`positionDelta` may be 0 or negative). The page edges create no causes. | Exact for the scroll position. |
+| **source: keyboard** | `getPosition()`. Steps, Home and End are ordinary `'frame'` frames with a `positionDelta`. | Stepwise. |
+| **source: custom** | `getPosition()`, unless the source implements `getFramePosition(frameTime)` (`IFramePositionSource`, checked with `isFramePositionSource`). | At the source's update rate. |
+
+### Pausing
+
+Pause is exact: `engine.pause()` stops at the paused time, not at the last 100 ms tick. When that moves the position, the engine first dispatches up to it, so actions whose start or end lies between the last tick and the paused position (zero-length actions too) are started or ended at pause time, and `'time'` is emitted before `'pause'`. While paused, `engine.position`, `timeline-time` listeners, the started actions and the `'pause'` frame all agree, and resuming from the same position starts or ends nothing a second time.
+
+### Subscription options
+
+```ts
+engine.onFrame(updateParameters, {phase: 'update'});
+engine.onFrame(drawScene); // phase 'render' is the default
+engine.onFrame(moveLabels, {phase: 'overlay', onlyOnChange: true});
+```
+
+- `phase`: in every frame the `'update'` handlers run first, then `'render'`, then `'overlay'`. Write values in `update`, draw in `render`, and place things on top of the drawing (DOM labels) in `overlay`.
+- `onlyOnChange`: skip `'frame'` frames whose position did not change (a video that buffers, a scroll page at rest). The handler still gets its first frame and every labelled frame (`'pause'`, `'seek'`, ...).
+
+A handler that throws is removed and logged once, so one broken subscriber cannot flood the console 60 times a second or stop the others.
+
+### `requestFrame()`
+
+`engine.requestFrame()` (or `services.requestFrame()`) asks for one frame with cause `'invalidate'`, for example after setting `canvas.width` on a resize cleared what a paused timeline drew. It does nothing without subscribers or after `destroy()`.
+
+### Engine options
+
+```ts
+new EngineFactory(importer, window, {
+  engineOptions: {
+    maxFrameDelta: 0.25,           // seconds, default 0.1
+    frameScheduler: myScheduler,  // IFrameScheduler, default: the factory window's requestAnimationFrame
+  },
+});
+```
+
+- `maxFrameDelta` caps `deltaTime`. A larger wall-clock gap while playing is delivered as a `'gap'` frame with `jump: true`. It must be a positive finite number of seconds; the engine constructor throws otherwise.
+- `frameScheduler` replaces `requestAnimationFrame` and `cancelAnimationFrame`, for tests or custom loops. `EngineFactory` defaults to the scheduler of the window it was given, so an engine created for an iframe runs on that iframe's frames; their timestamps are converted to the time origin of the global `performance`, which the RAF clock measures against. An `EligiusEngine` constructed directly uses the global functions, looked up on the first `onFrame()` call only.
+
+### The 16 ms budget
+
+All subscribers of an engine run in the same animation frame callback, in phase order, and share the display frame with the position source and the browser's own work. At 60 Hz that is about 16 ms in total. Keep handlers short: no layout reads, no allocations you can avoid, write only transforms or canvas state, and move heavy work out of the frame (precompute, or use a worker). `onlyOnChange` saves the work of frames that would draw the same picture.
+
+### Action progress
+
+`frame.progress(actionName)` returns the progress 0..1 of a timeline action on the current timeline at the frame position. It depends only on the position, so it is correct while scrubbing, after a backward seek and after a switch. Timeline action names need not be unique: with several actions of that name, the one with the greatest start at or before the position counts, or the first one when none has started. A name that the current timeline lacks returns `undefined`; a name that no timeline has also logs one `console.warn` per name with a "did you mean" hint. Lookups in later frames do not allocate.
+
+Outside a frame, `getActionProgress(range, position, timelineDuration)` computes the same value:
+
+```ts
+import {getActionProgress} from 'eligius';
+
+getActionProgress({start: 2, end: 6}, 4, 30); // 0.5
+getActionProgress({start: 2, end: 4}, 4, 30); // 1: the end of the range is reached
+getActionProgress({start: 2, end: -1}, 16, 30); // 0.5: an open range ends at the timeline duration
+```
+
+### A frame-driven controller: scrubbing a Lottie animation
+
+`BaseController` is exported, so host code can write controllers on the same base as the built-in ones. `addFrameListener(services, handler, options?)` subscribes with the handler bound to the controller and releases the subscription in `detach()`. This controller drives a Lottie animation from the progress of a timeline action instead of letting it play on its own clock, so it pauses, seeks and scrubs with the timeline:
+
+```ts
+import {
+  BaseController,
+  EligiusResourceImporter,
+  EngineFactory,
+  type IEngineServices,
+  type IEventbus,
+  type IFrameInfo,
+  type TOperationData,
+} from 'eligius';
+import lottie, {type AnimationItem} from 'lottie-web';
+
+interface ILottieScrubData extends TOperationData {
+  selectedElement: JQuery;
+  path: string;
+  actionName: string;
+}
+
+export class LottieScrubController extends BaseController<ILottieScrubData> {
+  name = 'LottieScrubController';
+  private animation?: AnimationItem;
+
+  init(operationData: ILottieScrubData): void {
+    this.operationData = operationData;
+  }
+
+  attach(eventbus: IEventbus, services: IEngineServices): void {
+    this.beginAttach(eventbus);
+    const {selectedElement, path} = this.operationData!;
+    this.animation = lottie.loadAnimation({
+      container: selectedElement[0],
+      renderer: 'svg',
+      loop: false,
+      autoplay: false,
+      path,
+    });
+    // The JSON loads asynchronously. A resting timeline (paused, after a
+    // seek, the first 'subscribe' frame) sends no further frame, so ask for
+    // one once the frames exist.
+    this.animation.addEventListener('DOMLoaded', () => services.requestFrame());
+    this.addFrameListener(services, this.scrub, {onlyOnChange: true});
+  }
+
+  override detach(eventbus: IEventbus): void {
+    super.detach(eventbus); // removes the frame subscription
+    this.animation?.destroy();
+    this.animation = undefined;
+  }
+
+  private scrub(frame: IFrameInfo): void {
+    const progress = frame.progress(this.operationData!.actionName);
+    if (progress === undefined || !this.animation) {
+      return;
+    }
+    const lastFrame = Math.max(this.animation.totalFrames - 1, 0);
+    this.animation.goToAndStop(progress * lastFrame, true);
+  }
+}
+
+const importer = new EligiusResourceImporter({
+  controllers: {LottieScrubController},
+});
+const {engine} = new EngineFactory(importer, window).createEngine(configuration);
+```
+
+The configuration attaches it like any controller, here in an init action, and a timeline action named `Intro` sets the range the animation plays over:
+
+```json
+{"id": "o1", "systemName": "selectElement", "operationData": {"selector": "#intro"}},
+{"id": "o2", "systemName": "getControllerInstance", "operationData": {"systemName": "LottieScrubController"}},
+{"id": "o3", "systemName": "addControllerToElement", "operationData": {"path": "assets/intro.json", "actionName": "Intro"}}
+```
+
+Host controllers have no generated metadata, so the JSON schema does not type their operation data. `BaseController` itself is not a built-in controller and cannot be named in a configuration.
+
 ## Configuration API
 
 Obviously having to type all of that JSON by hand can be a tad overwhelming and time consuming. Check out the [ConfigurationFactory](https://rolandzwaga.github.io/eligius/classes/ConfigurationFactory.html) for a strongly typed, fluent and extensible API to construct a configuration programmatically.

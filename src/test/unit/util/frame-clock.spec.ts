@@ -403,6 +403,98 @@ describe('FrameClock', () => {
     expect(manual.pending()).toBe(0);
   });
 
+  test("given a running clock whose host stops playing, when request('invalidate') is pending for that frame, then its cause is 'complete'", () => {
+    // given
+    const recorder = createFrameRecorder();
+    clock.setRunning(true);
+    clock.subscribe(recorder.handler);
+    host.position = 59.9;
+    manual.flush(1000);
+
+    // when
+    host.position = 60;
+    host.playing = false;
+    clock.request('invalidate');
+    manual.flush(1016);
+
+    // then
+    expect(recorder.frames.map(f => f.cause)).toEqual(['frame', 'complete']);
+    expect(manual.pending()).toBe(0);
+  });
+
+  test("given a running clock with maxFrameDelta 0.1, when request('invalidate') is pending and 500 ms pass, then the frame has cause 'gap' and jump true", () => {
+    // given
+    const recorder = createFrameRecorder();
+    clock.setRunning(true);
+    clock.subscribe(recorder.handler);
+    host.position = 1;
+    manual.flush(1000);
+
+    // when
+    host.position = 1.5;
+    clock.request('invalidate');
+    manual.flush(1500);
+
+    // then
+    expect(recorder.frames[1]).toMatchObject({
+      cause: 'gap',
+      jump: true,
+      deltaTime: 0,
+    });
+  });
+
+  test("given a running clock, when request('invalidate') is pending without a gap or a stop, then the frame has cause 'invalidate'", () => {
+    // given
+    const recorder = createFrameRecorder();
+    clock.setRunning(true);
+    clock.subscribe(recorder.handler);
+    manual.flush(1000);
+
+    // when
+    clock.request('invalidate');
+    manual.flush(1016);
+
+    // then
+    expect(recorder.frames.map(f => f.cause)).toEqual(['frame', 'invalidate']);
+    expect(manual.pending()).toBe(1);
+  });
+
+  test("given an idle clock whose last frame was long ago, when request('invalidate') is called, then the frame has cause 'invalidate', not 'gap'", () => {
+    // given
+    const recorder = createFrameRecorder();
+    host.playing = false;
+    clock.subscribe(recorder.handler);
+    manual.flush(1000);
+
+    // when
+    clock.request('invalidate');
+    manual.flush(9000);
+
+    // then
+    expect(recorder.frames.map(f => f.cause)).toEqual([
+      'subscribe',
+      'invalidate',
+    ]);
+    expect(recorder.frames[1].jump).toBe(false);
+  });
+
+  test("given a running clock whose host stops playing, when request('pause') is pending, then the transport cause 'pause' wins over 'complete'", () => {
+    // given
+    const recorder = createFrameRecorder();
+    clock.setRunning(true);
+    clock.subscribe(recorder.handler);
+    manual.flush(1000);
+
+    // when
+    host.playing = false;
+    clock.request('pause');
+    manual.flush(1016);
+
+    // then
+    expect(recorder.frames.map(f => f.cause)).toEqual(['frame', 'pause']);
+    expect(manual.pending()).toBe(0);
+  });
+
   test("given an idle clock with a subscriber, when request('seek') then request('pause') happen before one flush, then exactly one frame with cause 'pause' is delivered and nothing more is requested", () => {
     // given
     const recorder = createFrameRecorder();
@@ -503,6 +595,106 @@ describe('FrameClock', () => {
     expect(recorder.frames.map(f => f.cause)).toEqual(['subscribe']);
   });
 
+  test("given a running clock whose last subscriber left while playing, when the host pauses without subscribers and a handler subscribes, then its first frame has cause 'subscribe'", () => {
+    // given
+    const remove = clock.subscribe(vi.fn());
+    clock.setRunning(true);
+    host.position = 3;
+    manual.flush(1000);
+    remove();
+    // the engine requests 'pause' and 'stop' without subscribers: dropped
+    host.playing = false;
+    clock.request('pause');
+
+    // when
+    const recorder = createFrameRecorder();
+    clock.subscribe(recorder.handler);
+    manual.flush(9000);
+
+    // then
+    expect(recorder.frames).toHaveLength(1);
+    expect(recorder.frames[0]).toMatchObject({
+      cause: 'subscribe',
+      position: 3,
+      playing: false,
+      jump: false,
+      positionDelta: 0,
+      deltaTime: 0,
+    });
+    expect(manual.pending()).toBe(0);
+  });
+
+  test('given a stale running clock without subscribers, when a handler subscribes while paused and the host resumes, then the resume starts a new run with deltaTime 0', () => {
+    // given
+    const remove = clock.subscribe(vi.fn());
+    clock.setRunning(true);
+    manual.flush(1000);
+    remove();
+    host.playing = false;
+    const recorder = createFrameRecorder();
+    clock.subscribe(recorder.handler);
+    manual.flush(9000);
+
+    // when
+    host.playing = true;
+    clock.setRunning(true);
+    clock.request('start', 0);
+    manual.flush(9016);
+    manual.flush(9032);
+
+    // then
+    expect(recorder.frames.map(f => f.cause)).toEqual([
+      'subscribe',
+      'start',
+      'frame',
+    ]);
+    expect(recorder.frames[2].deltaTime).toBeCloseTo(0.016, 10);
+  });
+
+  test("given a running clock whose last subscriber left long ago, when a handler subscribes while still playing, then its first frame has cause 'frame' with positionDelta 0, not 'gap'", () => {
+    // given
+    const remove = clock.subscribe(vi.fn());
+    clock.setRunning(true);
+    host.position = 1;
+    manual.flush(1000);
+    remove();
+
+    // when
+    host.position = 9;
+    const recorder = createFrameRecorder();
+    clock.subscribe(recorder.handler);
+    manual.flush(9000);
+    manual.flush(9016);
+
+    // then
+    expect(recorder.frames.map(f => f.cause)).toEqual(['frame', 'frame']);
+    expect(recorder.frames[0]).toMatchObject({
+      jump: false,
+      positionDelta: 0,
+      deltaTime: 0,
+      playing: true,
+    });
+    expect(recorder.frames[1].deltaTime).toBeCloseTo(0.016, 10);
+  });
+
+  test("given a running clock whose host stopped playing and whose frame is pending, when a second handler subscribes, then the first handler still gets the 'complete' frame", () => {
+    // given
+    const first = createFrameRecorder();
+    clock.setRunning(true);
+    clock.subscribe(first.handler);
+    manual.flush(1000);
+    host.playing = false;
+
+    // when
+    const second = createFrameRecorder();
+    clock.subscribe(second.handler);
+    manual.flush(1016);
+
+    // then
+    expect(first.frames.map(f => f.cause)).toEqual(['frame', 'complete']);
+    expect(second.frames.map(f => f.cause)).toEqual(['complete']);
+  });
+
   test('given readPosition returns undefined on a running clock, when a frame is flushed, then no handler runs and another frame is requested', () => {
     // given
     const handler = vi.fn();
@@ -539,6 +731,55 @@ describe('FrameClock', () => {
     manual.flush(1032);
     expect(recorder.frames.map(f => f.cause)).toEqual(['subscribe', 'seek']);
     expect(recorder.frames[1].position).toBe(5);
+  });
+
+  test("given an idle clock that held a pending 'stop', when the host stops holding and releaseHold() is called, then the 'stop' frame is delivered", () => {
+    // given
+    const recorder = createFrameRecorder();
+    host.playing = false;
+    clock.subscribe(recorder.handler);
+    manual.flush(1000);
+    clock.request('stop');
+    host.position = undefined;
+    manual.flush(1016);
+    expect(manual.pending()).toBe(0);
+
+    // when
+    host.position = 0;
+    clock.releaseHold();
+    manual.flush(1032);
+
+    // then
+    expect(recorder.frames.map(f => f.cause)).toEqual(['subscribe', 'stop']);
+    expect(manual.pending()).toBe(0);
+  });
+
+  test('given an idle clock with nothing pending, when releaseHold() is called, then no frame is requested', () => {
+    // given
+    const recorder = createFrameRecorder();
+    host.playing = false;
+    clock.subscribe(recorder.handler);
+    manual.flush(1000);
+
+    // when
+    clock.releaseHold();
+
+    // then
+    expect(manual.pending()).toBe(0);
+    expect(recorder.frames).toHaveLength(1);
+  });
+
+  test('given a running clock with a pending frame, when releaseHold() is called, then no second frame is requested', () => {
+    // given
+    clock.setRunning(true);
+    clock.subscribe(vi.fn());
+    expect(manual.pending()).toBe(1);
+
+    // when
+    clock.releaseHold();
+
+    // then
+    expect(manual.pending()).toBe(1);
   });
 
   test("given a running clock, when a 'seek' frame is delivered, then deltaTime is 0, jump is true and positionDelta is 0", () => {
@@ -660,6 +901,75 @@ describe('FrameClock', () => {
       jump: true,
       positionDelta: 0,
     });
+  });
+
+  test("given a 'pause' frame at 2, when request('start', 2) and the first frame reads 2.0167 (the clock ran on since activation), then jump is false and positionDelta is the movement since the pause frame", () => {
+    // given
+    const recorder = createFrameRecorder();
+    clock.setRunning(true);
+    clock.subscribe(recorder.handler);
+    host.position = 2;
+    host.playing = false;
+    clock.request('pause');
+    manual.flush(1000);
+
+    // when
+    host.playing = true;
+    clock.setRunning(true);
+    clock.request('start', 2);
+    host.position = 2.0167;
+    manual.flush(5000);
+
+    // then
+    expect(recorder.frames.map(f => f.cause)).toEqual(['pause', 'start']);
+    expect(recorder.frames[1]).toMatchObject({
+      cause: 'start',
+      jump: false,
+      deltaTime: 0,
+      position: 2.0167,
+    });
+    expect(recorder.frames[1].positionDelta).toBeCloseTo(0.0167, 10);
+  });
+
+  test("given a 'pause' frame at 2, when request('start', 3) (activated at a new position), then jump is true and positionDelta is 0", () => {
+    // given
+    const recorder = createFrameRecorder();
+    host.playing = false;
+    host.position = 2;
+    clock.subscribe(recorder.handler);
+    manual.flush(1000);
+
+    // when
+    host.playing = true;
+    clock.setRunning(true);
+    clock.request('start', 3);
+    host.position = 3.0167;
+    manual.flush(1016);
+
+    // then
+    expect(recorder.frames[1]).toMatchObject({
+      cause: 'start',
+      jump: true,
+      positionDelta: 0,
+    });
+  });
+
+  test("given request('start', 2) replaced by request('seek') before the frame, when the frame is delivered, then its cause is 'seek' with jump true", () => {
+    // given
+    const recorder = createFrameRecorder();
+    host.playing = false;
+    host.position = 2;
+    clock.subscribe(recorder.handler);
+    manual.flush(1000);
+
+    // when
+    clock.request('start', 2);
+    clock.request('seek');
+    host.position = 5;
+    manual.flush(1016);
+
+    // then
+    expect(recorder.frames[1]).toMatchObject({cause: 'seek', jump: true});
   });
 
   test("given no frame was delivered yet, when a 'start' frame is delivered, then jump is false", () => {

@@ -1,14 +1,16 @@
 import type {IAction} from '@action/types.ts';
 import {Eventbus} from '@eventbus/index.ts';
 import {EligiusResourceImporter} from '@importer/eligius-resource-importer.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
+import {createFrameRecorder} from '@test/fixtures/frame-scheduler-factory.ts';
 import $ from 'jquery';
-import {describe, expect, test} from 'vitest';
+import {describe, expect, test, vi} from 'vitest';
 import {
   createUnavailableServices,
   EngineServices,
   importSystemEntry,
 } from '@/engine-services.ts';
-import type {ISimpleResourceImporter} from '@/types.ts';
+import type {IEligiusEngine, ISimpleResourceImporter} from '@/types.ts';
 
 function createServices(
   importer: ISimpleResourceImporter = new EligiusResourceImporter()
@@ -18,6 +20,26 @@ function createServices(
 }
 
 const showMenu = {name: 'ShowMenu'} as IAction;
+
+type TServicesEngine = Pick<
+  IEligiusEngine,
+  'engineRoot' | 'onFrame' | 'requestFrame'
+>;
+
+/**
+ * An engine double whose every onFrame call returns a new remover spy.
+ */
+function createFrameEngine(root: JQuery<HTMLElement> = $('<div></div>')) {
+  const removers: ReturnType<typeof vi.fn>[] = [];
+  const onFrame = vi.fn((..._args: Parameters<TServicesEngine['onFrame']>) => {
+    const remover = vi.fn();
+    removers.push(remover);
+    return remover;
+  });
+  const requestFrame = vi.fn();
+  const engine: TServicesEngine = {engineRoot: root, onFrame, requestFrame};
+  return {engine, onFrame, requestFrame, removers};
+}
 
 describe('EngineServices', () => {
   test('given supplied actions, when a known action is looked up, then it is returned', () => {
@@ -79,7 +101,7 @@ describe('EngineServices', () => {
   test('given a supplied engine, when the engine root is requested, then the engine root is returned', () => {
     const {services} = createServices();
     const root = $('<div></div>');
-    services.setEngine({engineRoot: root});
+    services.setEngine(createFrameEngine(root).engine);
 
     expect(services.getEngineRoot()).toBe(root);
   });
@@ -97,7 +119,7 @@ describe('EngineServices', () => {
       new EligiusResourceImporter({functions: {greet: () => {}}})
     );
     services.setActions({ShowMenu: showMenu});
-    services.setEngine({engineRoot: $('<div></div>')});
+    services.setEngine(createFrameEngine().engine);
 
     services.dispose();
 
@@ -106,6 +128,88 @@ describe('EngineServices', () => {
     expect(() => services.getImport('greet')).toThrow(destroyed);
     expect(() => services.createInstance('LabelController')).toThrow(destroyed);
     expect(() => services.getEngineRoot()).toThrow(destroyed);
+  });
+
+  test('given services with an engine, when onFrame(handler) is called, then engine.onFrame receives the handler and its remover is returned', () => {
+    const {services} = createServices();
+    const {engine, onFrame, removers} = createFrameEngine();
+    services.setEngine(engine);
+    const handler = () => {};
+    const options = {phase: 'update' as const, onlyOnChange: true};
+
+    const remove = services.onFrame(handler, options);
+
+    expect(onFrame).toHaveBeenCalledWith(handler, options);
+    expect(removers[0]).not.toHaveBeenCalled();
+    remove();
+    expect(removers[0]).toHaveBeenCalledTimes(1);
+    remove();
+    expect(removers[0]).toHaveBeenCalledTimes(1);
+  });
+
+  test('given services with an engine, when requestFrame() is called, then the engine requests a frame', () => {
+    const {services} = createServices();
+    const {engine, requestFrame} = createFrameEngine();
+    services.setEngine(engine);
+
+    services.requestFrame();
+
+    expect(requestFrame).toHaveBeenCalledTimes(1);
+  });
+
+  test('given 1000 subscribe and unsubscribe cycles, then the tracked remover set is empty', () => {
+    const {services} = createServices();
+    const {engine, removers} = createFrameEngine();
+    services.setEngine(engine);
+
+    for (let i = 0; i < 1000; i++) {
+      services.onFrame(() => {})();
+    }
+
+    expect((services as any)._frameRemovers.size).toBe(0);
+    expect(removers).toHaveLength(1000);
+    expect(removers.every(remover => remover.mock.calls.length === 1)).toBe(
+      true
+    );
+  });
+
+  test('given two live subscriptions, when dispose() is called, then both removers ran', () => {
+    const {services} = createServices();
+    const {engine, removers} = createFrameEngine();
+    services.setEngine(engine);
+    const removeFirst = services.onFrame(() => {});
+    services.onFrame(() => {});
+
+    services.dispose();
+
+    expect(removers).toHaveLength(2);
+    expect(removers[0]).toHaveBeenCalledTimes(1);
+    expect(removers[1]).toHaveBeenCalledTimes(1);
+    // the caller's remover does nothing more after dispose
+    removeFirst();
+    expect(removers[0]).toHaveBeenCalledTimes(1);
+  });
+
+  test('given disposed services, when onFrame or requestFrame is called, then it throws the engine was destroyed', () => {
+    const {services} = createServices();
+    const {engine, onFrame, requestFrame} = createFrameEngine();
+    services.setEngine(engine);
+
+    services.dispose();
+
+    const destroyed = 'EngineServices: the engine was destroyed';
+    expect(() => services.onFrame(() => {})).toThrow(destroyed);
+    expect(() => services.requestFrame()).toThrow(destroyed);
+    expect(onFrame).not.toHaveBeenCalled();
+    expect(requestFrame).not.toHaveBeenCalled();
+  });
+
+  test('given no engine was supplied yet, when onFrame or requestFrame is called, then it throws saying the engine is not available yet', () => {
+    const {services} = createServices();
+    const notYet = 'EngineServices: the engine is not available yet';
+
+    expect(() => services.onFrame(() => {})).toThrow(notYet);
+    expect(() => services.requestFrame()).toThrow(notYet);
   });
 });
 
@@ -119,6 +223,77 @@ describe('createUnavailableServices', () => {
     expect(() => services.getImport('a')).toThrow(message);
     expect(() => services.createInstance('a')).toThrow(message);
     expect(() => services.getEngineRoot()).toThrow(message);
+  });
+
+  test("given createUnavailableServices('lint'), when onFrame is called, then it throws naming lint", () => {
+    const services = createUnavailableServices('lint');
+    const message = 'lint: engine services are not available here (no engine)';
+
+    expect(() => services.onFrame(() => {})).toThrow(message);
+    expect(() => services.requestFrame()).toThrow(message);
+  });
+});
+
+describe('createMockServices', () => {
+  test('given createMockServices(), when emitFrame({position: 2}) is called, then handlers subscribed with onFrame receive a frame at 2', () => {
+    const services = createMockServices();
+    const recorder = createFrameRecorder();
+    services.onFrame(recorder.handler);
+
+    services.emitFrame({position: 2});
+
+    expect(services.onFrame).toHaveBeenCalledWith(recorder.handler);
+    expect(recorder.frames).toHaveLength(1);
+    expect(recorder.frames[0]).toMatchObject({position: 2, jump: false});
+  });
+
+  test('given handlers in every phase, when a frame is emitted, then they run update, render, overlay', () => {
+    const services = createMockServices();
+    const order: string[] = [];
+    services.onFrame(() => order.push('overlay'), {phase: 'overlay'});
+    services.onFrame(() => order.push('render'));
+    services.onFrame(() => order.push('update'), {phase: 'update'});
+
+    services.emitFrame();
+
+    expect(order).toEqual(['update', 'render', 'overlay']);
+  });
+
+  test('given a removed handler, when a frame is emitted, then it is not called', () => {
+    const services = createMockServices();
+    const handler = vi.fn();
+    const remove = services.onFrame(handler);
+
+    remove();
+    services.emitFrame({position: 1});
+
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  test('given an onlyOnChange handler, when an unchanged frame follows, then it is skipped', () => {
+    const services = createMockServices();
+    const handler = vi.fn();
+    services.onFrame(handler, {onlyOnChange: true});
+
+    services.emitFrame({position: 1, positionDelta: 1});
+    services.emitFrame({position: 1, positionDelta: 0});
+    services.emitFrame({position: 1, positionDelta: 0, cause: 'seek'});
+
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  test('given a frame with progress, when a handler reads it, then the given progress answers', () => {
+    const services = createMockServices();
+    let progress: number | undefined;
+    services.onFrame(frame => {
+      progress = frame.progress('Reveal');
+    });
+
+    services.emitFrame({
+      progress: name => (name === 'Reveal' ? 0.5 : undefined),
+    });
+
+    expect(progress).toBe(0.5);
   });
 });
 

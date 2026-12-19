@@ -1,9 +1,11 @@
 import type {IEngineConfiguration} from '@configuration/types.ts';
+import {createManualFrameScheduler} from '@test/fixtures/frame-scheduler-factory.ts';
 import {DomContainerProvider} from '@timelineproviders/container-providers/dom-container-provider.ts';
 import {SimplePlaylist} from '@timelineproviders/playlist/simple-playlist.ts';
 import {RafPositionSource} from '@timelineproviders/position-sources/raf-position-source.ts';
 import {ScrollPositionSource} from '@timelineproviders/position-sources/scroll-position-source.ts';
 import {beforeEach, describe, expect, type TestContext, test, vi} from 'vitest';
+import {EligiusEngine} from '@/eligius-engine.ts';
 import {EngineFactory} from '@/engine-factory.ts';
 import type {IEngineFactory, ISimpleResourceImporter} from '@/types.ts';
 
@@ -26,13 +28,23 @@ class MockEngine {
   eventbus: any;
   provider: any;
   languageManager: any;
+  options: any;
   destroyCalled = false;
 
-  constructor(config: any, eventbus: any, provider: any, languageManager: any) {
+  constructor(
+    config: any,
+    eventbus: any,
+    provider: any,
+    languageManager: any,
+    _providersByUri?: any,
+    _localesReady?: any,
+    options?: any
+  ) {
     this.config = config;
     this.eventbus = eventbus;
     this.provider = provider;
     this.languageManager = languageManager;
+    this.options = options;
   }
 
   on(_event: string, _handler: (...args: any[]) => void): () => void {
@@ -211,6 +223,174 @@ describe<EngineFactorySuiteContext>('EngineFactory', () => {
         expect((factory as any)._eventRemovers.size).toBe(0);
         expect(() => factory.destroy()).not.toThrow();
       });
+    });
+  });
+
+  describe('frame scheduler', () => {
+    const realEngineImporter: ISimpleResourceImporter = {
+      import(name: string) {
+        const modules: Record<string, any> = {
+          EligiusEngine: {EligiusEngine},
+          RafPositionSource: {RafPositionSource},
+        };
+        return modules[name] || {};
+      },
+    };
+
+    function createFrameConfig(): IEngineConfiguration {
+      return {
+        id: 'frameEngine',
+        containerSelector: '#frame-root',
+        layoutTemplate: '',
+        cssFiles: [],
+        availableLanguages: [],
+        engine: {systemName: 'EligiusEngine'},
+        actions: [],
+        initActions: [],
+        timelineProviderSettings: {
+          animation: {positionSource: {systemName: 'RafPositionSource'}},
+        },
+        timelines: [
+          {
+            id: 'frame-timeline',
+            uri: 'frame-uri',
+            type: 'animation',
+            duration: 10,
+            loop: false,
+            selector: '',
+            timelineActions: [],
+          },
+        ],
+        language: 'en-US',
+      };
+    }
+
+    function createFrameWindow() {
+      return {
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        requestAnimationFrame: vi.fn((_callback: FrameRequestCallback) => 7),
+        cancelAnimationFrame: vi.fn(),
+      };
+    }
+
+    test('given a factory window with requestAnimationFrame spies, when an engine subscribes to frames, then that window requestAnimationFrame is called', async () => {
+      const globalRequest = vi.fn(() => 1);
+      vi.stubGlobal('requestAnimationFrame', globalRequest);
+      const frameWindow = createFrameWindow();
+      const factory = new EngineFactory(
+        realEngineImporter,
+        frameWindow as unknown as Window
+      );
+      const {engine, destroy} = factory.createEngine(createFrameConfig());
+
+      engine.onFrame(() => {});
+
+      expect(frameWindow.requestAnimationFrame).toHaveBeenCalledTimes(1);
+      expect(globalRequest).not.toHaveBeenCalled();
+
+      await destroy();
+      expect(frameWindow.cancelAnimationFrame).toHaveBeenCalledWith(7);
+    });
+
+    test('given engineOptions.frameScheduler, when an engine subscribes, then that scheduler is used and the window one is not', async () => {
+      const manual = createManualFrameScheduler();
+      const frameWindow = createFrameWindow();
+      const factory = new EngineFactory(
+        realEngineImporter,
+        frameWindow as unknown as Window,
+        {engineOptions: {frameScheduler: manual.scheduler, maxCatchUp: 1}}
+      );
+      const {engine, destroy} = factory.createEngine(createFrameConfig());
+
+      engine.onFrame(() => {});
+
+      expect(manual.pending()).toBe(1);
+      expect(frameWindow.requestAnimationFrame).not.toHaveBeenCalled();
+
+      await destroy();
+    });
+
+    test('given a factory window without requestAnimationFrame, when an engine subscribes to frames, then it throws naming engineOptions.frameScheduler', async () => {
+      const factory = new EngineFactory(
+        realEngineImporter,
+        createMockWindow() as unknown as Window
+      );
+      const {engine, destroy} = factory.createEngine(createFrameConfig());
+
+      expect(() => engine.onFrame(() => {})).toThrow(
+        'EngineFactory: the factory window has no requestAnimationFrame; pass options.engineOptions.frameScheduler'
+      );
+
+      await destroy();
+    });
+
+    test('given a factory window whose time origin is 5000 ms after the global one (an iframe), when its animation frame fires at 100, then the frame callback receives the global timestamp 5100', () => {
+      // given
+      const callbacks: FrameRequestCallback[] = [];
+      const frameWindow = {
+        ...createFrameWindow(),
+        requestAnimationFrame: vi.fn((callback: FrameRequestCallback) => {
+          callbacks.push(callback);
+          return callbacks.length;
+        }),
+        performance: {timeOrigin: performance.timeOrigin + 5000},
+      };
+      const factory = new EngineFactory(
+        new MockImporter(),
+        frameWindow as unknown as Window
+      );
+      const {engine} = factory.createEngine(createFrameConfig());
+      const {frameScheduler} = (engine as unknown as MockEngine).options;
+      const received: number[] = [];
+      const onFrame = (time: number) => received.push(time);
+
+      // when
+      frameScheduler.requestFrame(onFrame);
+      frameScheduler.requestFrame(onFrame);
+      callbacks.forEach(callback => callback(100));
+
+      // then
+      expect(received).toHaveLength(2);
+      expect(received[0]).toBeCloseTo(5100, 6);
+      // one wrapper per callback, so a running clock does not allocate
+      expect(callbacks[0]).toBe(callbacks[1]);
+    });
+
+    test('given a factory window with the global time origin, when a frame is requested, then the callback is passed to requestAnimationFrame unchanged', () => {
+      // given
+      const frameWindow = {
+        ...createFrameWindow(),
+        performance: {timeOrigin: performance.timeOrigin},
+      };
+      const factory = new EngineFactory(
+        new MockImporter(),
+        frameWindow as unknown as Window
+      );
+      const {engine} = factory.createEngine(createFrameConfig());
+      const {frameScheduler} = (engine as unknown as MockEngine).options;
+      const onFrame = vi.fn();
+
+      // when
+      frameScheduler.requestFrame(onFrame);
+
+      // then
+      expect(frameWindow.requestAnimationFrame).toHaveBeenCalledWith(onFrame);
+    });
+
+    test('given engine options, when the engine is created, then they reach the engine next to the window scheduler', () => {
+      const factory = new EngineFactory(
+        new MockImporter(),
+        createFrameWindow() as unknown as Window,
+        {engineOptions: {maxCatchUp: 2}}
+      );
+
+      const {engine} = factory.createEngine(createFrameConfig());
+
+      const options = (engine as unknown as MockEngine).options;
+      expect(options.maxCatchUp).toBe(2);
+      expect(typeof options.frameScheduler.requestFrame).toBe('function');
+      expect(typeof options.frameScheduler.cancelFrame).toBe('function');
     });
   });
 });

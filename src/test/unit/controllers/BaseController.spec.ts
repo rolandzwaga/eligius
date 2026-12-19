@@ -1,8 +1,15 @@
 import {BaseController} from '@controllers/base-controller.js';
 import type {IEventbus} from '@eventbus/types.js';
 import type {TOperationData} from '@operation/types.js';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {createMockEventbus} from '@test/fixtures/eventbus-factory.js';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
+import type {IEngineServices} from '@/engine-services.ts';
+import type {
+  IFrameInfo,
+  IFrameSubscriptionOptions,
+  TFrameHandler,
+} from '@/types.ts';
 
 // Concrete implementation for testing that exposes protected methods through public attach()
 class TestController extends BaseController<TOperationData> {
@@ -144,6 +151,139 @@ describe('BaseController', () => {
       mockEventbus.broadcast('test-event' as any, []);
 
       expect(handler).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('addFrameListener', () => {
+    class FrameController extends BaseController<TOperationData> {
+      name = 'FrameController';
+      frames: IFrameInfo[] = [];
+      receivers: unknown[] = [];
+
+      constructor(private readonly options?: IFrameSubscriptionOptions) {
+        super();
+      }
+
+      init(operationData: TOperationData): void {
+        this.operationData = operationData;
+      }
+
+      attach(eventbus: IEventbus, services: IEngineServices): void {
+        this.beginAttach(eventbus);
+        this.addFrameListener(services, this.onFrame, this.options);
+      }
+
+      private onFrame(frame: IFrameInfo): void {
+        this.receivers.push(this);
+        this.frames.push({...frame});
+      }
+    }
+
+    /**
+     * Wraps the mock's onFrame so every subscribe and remove is logged in
+     * call order.
+     */
+    function logSubscriptions(
+      services: ReturnType<typeof createMockServices>
+    ): string[] {
+      const log: string[] = [];
+      const original = services.onFrame.getMockImplementation() as (
+        handler: TFrameHandler,
+        options?: IFrameSubscriptionOptions
+      ) => () => void;
+      let count = 0;
+      services.onFrame.mockImplementation(
+        (handler: TFrameHandler, options?: IFrameSubscriptionOptions) => {
+          const index = count++;
+          log.push(`subscribe ${index}`);
+          const remove = original(handler, options);
+          return () => {
+            log.push(`remove ${index}`);
+            remove();
+          };
+        }
+      );
+      return log;
+    }
+
+    it('given an attached controller, when addFrameListener is used and the mock emits a frame, then the handler receives it', () => {
+      const services = createMockServices();
+      const frameController = new FrameController();
+
+      frameController.attach(mockEventbus, services);
+      services.emitFrame({position: 2.5, cause: 'seek', jump: true});
+
+      expect(frameController.frames).toHaveLength(1);
+      expect(frameController.frames[0]).toMatchObject({
+        position: 2.5,
+        cause: 'seek',
+        jump: true,
+      });
+    });
+
+    it('given a frame listener, when a frame arrives, then the handler runs bound to the controller', () => {
+      const services = createMockServices();
+      const frameController = new FrameController();
+
+      frameController.attach(mockEventbus, services);
+      services.emitFrame();
+
+      expect(frameController.receivers).toEqual([frameController]);
+    });
+
+    it('given subscription options, when addFrameListener is used, then they are passed to services.onFrame', () => {
+      const services = createMockServices();
+      const options: IFrameSubscriptionOptions = {
+        phase: 'overlay',
+        onlyOnChange: true,
+      };
+      const frameController = new FrameController(options);
+
+      frameController.attach(mockEventbus, services);
+
+      expect(services.onFrame).toHaveBeenCalledTimes(1);
+      expect(services.onFrame).toHaveBeenCalledWith(
+        expect.any(Function),
+        options
+      );
+    });
+
+    it('given a frame listener, when detach() is called, then the remover returned by services.onFrame is called', () => {
+      const services = createMockServices();
+      const log = logSubscriptions(services);
+      const frameController = new FrameController();
+      frameController.attach(mockEventbus, services);
+
+      frameController.detach(mockEventbus);
+      services.emitFrame();
+
+      expect(log).toEqual(['subscribe 0', 'remove 0']);
+      expect(frameController.frames).toHaveLength(0);
+    });
+
+    it('given an attached controller with a frame listener, when attach runs again, then the first subscription is removed before the new one is added', () => {
+      const services = createMockServices();
+      const log = logSubscriptions(services);
+      const frameController = new FrameController();
+      frameController.attach(mockEventbus, services);
+
+      frameController.attach(mockEventbus, services);
+      services.emitFrame();
+
+      expect(log).toEqual(['subscribe 0', 'remove 0', 'subscribe 1']);
+      expect(frameController.frames).toHaveLength(1);
+    });
+
+    it('given a detached frame listener, when detach() is called again, then the remover is not called a second time', () => {
+      const services = createMockServices();
+      const log = logSubscriptions(services);
+      const frameController = new FrameController();
+      frameController.attach(mockEventbus, services);
+
+      frameController.detach(mockEventbus);
+      frameController.detach(mockEventbus);
+
+      expect(log).toEqual(['subscribe 0', 'remove 0']);
     });
   });
 

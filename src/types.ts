@@ -157,7 +157,9 @@ export interface IFrameInfo {
   readonly cause: TFrameCause;
   /**
    * True when the position did not move continuously since the previous
-   * frame: a seek, switch, stop, loop, gap, or a start at a new position.
+   * frame: a seek, switch, stop, loop, gap, or a start from a position other
+   * than the previous frame's. A resume from the paused position is no
+   * jump, although the clock has moved on a little by the `start` frame.
    * Time-integrated state (particles, physics) should be reset.
    */
   readonly jump: boolean;
@@ -167,11 +169,30 @@ export interface IFrameInfo {
   readonly timelineUri: string;
   /**
    * Returns the progress 0..1 of the timeline action with the given name at
-   * {@link IFrameInfo.position}.
+   * {@link IFrameInfo.position}, as `getActionProgress` computes it
+   * (open ranges end at {@link IFrameInfo.duration}). It depends only on the
+   * position, so it is correct while scrubbing and after a backward seek.
+   *
+   * Timeline action names need not be unique: with several actions of that
+   * name on the current timeline, the one with the greatest start at or
+   * before the position counts, or the first one when none has started.
+   * A name that no timeline has logs one `console.warn` per name, with a
+   * "did you mean" hint; a name that only another timeline has returns
+   * `undefined` silently.
    *
    * @param actionName - The name of a timeline action
    * @returns The progress, or `undefined` when the current timeline has no
    * timeline action with that name
+   *
+   * @example
+   * ```ts
+   * engine.onFrame(frame => {
+   *   const reveal = frame.progress('Reveal'); // 0.5 halfway through [2, 6]
+   *   if (reveal !== undefined) {
+   *     material.uniforms.reveal.value = reveal;
+   *   }
+   * });
+   * ```
    */
   progress(actionName: string): number | undefined;
 }
@@ -232,6 +253,27 @@ export interface IEligiusEngineOptions {
    * Defaults to `Infinity`: every skipped action runs.
    */
   maxCatchUp?: number;
+  /**
+   * Schedules the display frames delivered through
+   * {@link IEligiusEngine.onFrame}. Tests pass a manual scheduler.
+   *
+   * `EngineFactory` passes a scheduler over its window's
+   * `requestAnimationFrame` and `cancelAnimationFrame` when this is left
+   * out (see {@link IEngineFactoryOptions.engineOptions}). An engine
+   * constructed directly without one uses `globalThis.requestAnimationFrame`
+   * and `cancelAnimationFrame`, looked up on the first `onFrame()` call. Either
+   * way, an engine that nobody subscribes to never calls them.
+   */
+  frameScheduler?: IFrameScheduler;
+  /**
+   * Largest `deltaTime` of a frame, in seconds. A larger wall-clock gap
+   * between two frames while playing (a hidden tab, a long task) is
+   * delivered as a `gap` frame with `deltaTime` 0. Must be a positive
+   * finite number.
+   *
+   * Defaults to `0.1`.
+   */
+  maxFrameDelta?: number;
 }
 
 /**
@@ -355,6 +397,10 @@ export interface IEngineFactoryOptions {
   eventbus?: IEventbus;
   /**
    * Options passed to every engine the factory creates.
+   *
+   * Without `frameScheduler`, the factory gives each engine a scheduler over
+   * the factory window's `requestAnimationFrame` and `cancelAnimationFrame`,
+   * so an engine created for an iframe runs on that iframe's frames.
    */
   engineOptions?: IEligiusEngineOptions;
   /**
@@ -467,6 +513,64 @@ export interface IEligiusEngine {
     handler: (...args: EngineEvents[K]) => void,
     options?: IEngineEventSubscriptionOptions
   ): () => void;
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // FRAMES
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Subscribe to display frames.
+   *
+   * While the timeline plays the handler is called once per animation frame
+   * with the position between position source updates (action dispatch keeps
+   * its own granularity). Every transport transition delivers one labelled
+   * frame (see {@link TFrameCause}): `start` after the timeline activates,
+   * `pause` at the exact paused position, `stop` at 0, `seek` at the target
+   * once a seek completes and `switch` for the new timeline after
+   * `timelineChange`. No frame is delivered while a seek has not settled or
+   * a timeline switch is in progress. A clocked source (RAF, video) that
+   * wraps delivers a `loop` frame near 0, and one that ends without looping
+   * a final `complete` frame at the duration with `playing: false` (while
+   * `position` is 0); frames before the wrap never pass the duration. Other
+   * sources (keyboard, scroll) deliver ordinary `frame` frames for Home, End
+   * and the page edges. A new subscriber while nothing plays gets one
+   * `subscribe` frame at the resting position.
+   * Frames are delivered on animation frames, never synchronously from a
+   * transport call. Nothing is scheduled while nobody subscribes.
+   *
+   * The frame object is reused: copy the values you need to keep. A handler
+   * that throws is removed and logged once. After `destroy()` this returns a
+   * remover that does nothing, and the handler is never called.
+   *
+   * @param handler - Called synchronously once per delivered frame
+   * @param options - Phase (`update`, `render`, `overlay`) and change filter
+   * @returns A function that removes the handler; calling it again does nothing
+   * @throws Error when no frame scheduler was given and the global
+   * `requestAnimationFrame` is missing
+   *
+   * @example
+   * ```ts
+   * const off = engine.onFrame(frame => {
+   *   if (frame.jump) {
+   *     particles.reset();
+   *   }
+   *   scene.render(frame.position, frame.deltaTime);
+   * });
+   * // later
+   * off();
+   * ```
+   */
+  onFrame(
+    handler: TFrameHandler,
+    options?: IFrameSubscriptionOptions
+  ): () => void;
+
+  /**
+   * Requests one frame for the subscribers, with cause `invalidate`, for
+   * example after resizing a canvas cleared what a paused timeline drew.
+   * Does nothing without subscribers or after `destroy()`.
+   */
+  requestFrame(): void;
 
   // ─────────────────────────────────────────────────────────────────────────
   // LIFECYCLE

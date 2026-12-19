@@ -1,7 +1,12 @@
 import type {IAction} from '@action/types.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import {findClosestNames, formatDidYouMean} from '@util/find-closest-names.ts';
-import type {IEligiusEngine, ISimpleResourceImporter} from './types.ts';
+import type {
+  IEligiusEngine,
+  IFrameSubscriptionOptions,
+  ISimpleResourceImporter,
+  TFrameHandler,
+} from './types.ts';
 
 /**
  * Engine internals that actions, operations and controllers look up by name.
@@ -50,7 +55,48 @@ export interface IEngineServices {
    * @returns The engine root
    */
   getEngineRoot(): JQuery<HTMLElement>;
+  /**
+   * Subscribes to the engine's display frames; see
+   * {@link IEligiusEngine.onFrame} for when frames are delivered and what they
+   * carry. Subscriptions still in place when the engine is destroyed are
+   * removed then.
+   *
+   * @param handler - Called synchronously once per delivered frame; the frame
+   * object is reused, so copy the values you need to keep
+   * @param options - Phase (`update`, `render`, `overlay`) and change filter
+   * @returns A function that removes the handler; calling it again does nothing
+   * @throws Error when the engine was destroyed or is not available yet, or
+   * when there is no engine (linting)
+   *
+   * @example
+   * ```ts
+   * attach(eventbus: IEventbus, services: IEngineServices) {
+   *   this.off = services.onFrame(frame => this.draw(frame.position));
+   * }
+   * ```
+   */
+  onFrame(
+    handler: TFrameHandler,
+    options?: IFrameSubscriptionOptions
+  ): () => void;
+  /**
+   * Requests one frame for the engine's frame subscribers, for example after
+   * a resize cleared a canvas while the timeline is paused; see
+   * {@link IEligiusEngine.requestFrame}.
+   *
+   * @throws Error when the engine was destroyed or is not available yet, or
+   * when there is no engine (linting)
+   */
+  requestFrame(): void;
 }
+
+/**
+ * The parts of the engine that {@link EngineServices} delegates to.
+ */
+type TServicesEngine = Pick<
+  IEligiusEngine,
+  'engineRoot' | 'onFrame' | 'requestFrame'
+>;
 
 /**
  * The services of one engine, created by `EngineFactory.createEngine`.
@@ -62,7 +108,12 @@ export interface IEngineServices {
  */
 export class EngineServices implements IEngineServices {
   private _actions: Record<string, IAction> | undefined;
-  private _engine: Pick<IEligiusEngine, 'engineRoot'> | undefined;
+  private _engine: TServicesEngine | undefined;
+  /**
+   * The engine removers of the frame subscriptions made through these
+   * services that are still in place; {@link dispose} runs them.
+   */
+  private readonly _frameRemovers = new Set<() => void>();
   private _disposed = false;
 
   /**
@@ -84,21 +135,31 @@ export class EngineServices implements IEngineServices {
   }
 
   /**
-   * Supplies the engine whose root {@link getEngineRoot} returns.
+   * Supplies the engine whose root {@link getEngineRoot} returns and whose
+   * frames {@link onFrame} and {@link requestFrame} reach.
    *
    * @param engine - The engine these services belong to
    */
-  setEngine(engine: Pick<IEligiusEngine, 'engineRoot'>): void {
+  setEngine(engine: TServicesEngine): void {
     this._engine = engine;
   }
 
   /**
-   * Releases the actions and the engine. Every lookup throws afterwards.
+   * Removes the frame subscriptions still in place and releases the actions
+   * and the engine. Every lookup throws afterwards.
    */
   dispose(): void {
+    if (this._disposed) {
+      return;
+    }
     this._disposed = true;
     this._actions = undefined;
     this._engine = undefined;
+    const removers = [...this._frameRemovers];
+    this._frameRemovers.clear();
+    for (const remove of removers) {
+      remove();
+    }
   }
 
   getAction(systemName: string): IAction {
@@ -121,6 +182,25 @@ export class EngineServices implements IEngineServices {
 
   getEngineRoot(): JQuery<HTMLElement> {
     return this._require(this._engine, 'the engine is').engineRoot;
+  }
+
+  onFrame(
+    handler: TFrameHandler,
+    options?: IFrameSubscriptionOptions
+  ): () => void {
+    const engine = this._require(this._engine, 'the engine is');
+    const remove = engine.onFrame(handler, options);
+    this._frameRemovers.add(remove);
+    return () => {
+      // after dispose() the set is empty, so this does nothing
+      if (this._frameRemovers.delete(remove)) {
+        remove();
+      }
+    };
+  }
+
+  requestFrame(): void {
+    this._require(this._engine, 'the engine is').requestFrame();
   }
 
   private _assertLive(): void {
@@ -159,6 +239,8 @@ export function createUnavailableServices(context: string): IEngineServices {
     getImport: unavailable,
     createInstance: unavailable,
     getEngineRoot: unavailable,
+    onFrame: unavailable,
+    requestFrame: unavailable,
   };
 }
 

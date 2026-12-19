@@ -22,6 +22,7 @@ export * from '@action/types.ts';
 export * from '@adapters/index.ts';
 export {ConfigurationResolver} from '@configuration/configuration-resolver.ts';
 export * from '@configuration/types.ts';
+export {BaseController} from '@controllers/base-controller.ts';
 export * from '@controllers/index.ts';
 export * as ctrlmetadata from '@controllers/metadata/index.ts';
 export * from '@controllers/metadata/types.ts';

@@ -6,7 +6,8 @@ import type {IOperationScope, TOperation} from '@operation/types.ts';
 import $ from 'jquery';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {EngineFactory} from '@/engine-factory.ts';
-import {EngineServices} from '@/engine-services.ts';
+import {EngineServices, type IEngineServices} from '@/engine-services.ts';
+import {BaseController} from '@/index.ts';
 import type {IEngineFactoryResult} from '@/types.ts';
 
 /**
@@ -195,5 +196,37 @@ describe('Custom registrations through EngineFactory (integration)', () => {
     expect(services.getImport('empty')).toBe('');
     expect(services.getImport('off')).toBe(false);
     expect(() => services.getImport('missing')).toThrow();
+  });
+
+  test('given a host class extending BaseController, when it is registered under controllers, then registration succeeds', () => {
+    // given: only init and attach are its own; detach is inherited
+    class HostFrameController extends BaseController<Record<string, unknown>> {
+      name = 'HostFrameController';
+      init(operationData: Record<string, unknown>) {
+        this.operationData = operationData;
+      }
+      attach(bus: IEventbus, services: IEngineServices) {
+        this.beginAttach(bus);
+        this.addFrameListener(services, () => {});
+      }
+    }
+
+    // test
+    const importer = new EligiusResourceImporter({
+      controllers: {HostFrameController},
+    });
+
+    // expect
+    expect(importer.getControllerNames()).toContain('HostFrameController');
+    expect(importer.import('HostFrameController')).toEqual({
+      HostFrameController,
+    });
+  });
+
+  test('given the default importer, when its controller names are listed, then BaseController is not a built-in controller', () => {
+    const names = new EligiusResourceImporter().getControllerNames();
+
+    expect(names).not.toContain('BaseController');
+    expect(names).toContain('LabelController');
   });
 });

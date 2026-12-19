@@ -484,6 +484,31 @@ expect(manual.pending()).toBe(0);
 
 See `src/test/unit/util/frame-clock.spec.ts` for the full set.
 
+**Frame-driven controllers and operations** subscribe through `services.onFrame` (directly or with `BaseController.addFrameListener`). They need no clock and no scheduler: `createMockServices()` from `src/test/fixtures/engine-services-factory.ts` stores every `onFrame` handler per phase, and its `emitFrame(partial)` helper delivers one frame to them:
+
+```typescript
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
+
+const services = createMockServices();
+controller.attach(eventbus, services); // calls addFrameListener(services, ...)
+
+const frame = services.emitFrame({
+  position: 4,
+  positionDelta: 0.016,
+  progress: name => (name === 'Intro' ? 0.5 : undefined),
+});
+
+expect(frame.position).toBe(4); // emitFrame returns the delivered frame
+expect(services.requestFrame).not.toHaveBeenCalled();
+```
+
+- Defaults for the fields you leave out: `time`, `position`, `deltaTime`, `positionDelta` and `duration` 0, `playing` true, `cause` `'frame'`, `jump` false, `timelineUri` `'timeline'`, and a `progress` that returns `undefined`.
+- Phases run like the engine's: every `update` handler, then `render`, then `overlay`, each in subscription order. A handler removed during a frame is skipped.
+- `onlyOnChange` is emulated: such a handler that already received a frame skips a `'frame'` frame whose `positionDelta` is 0. Labelled causes (`'pause'`, `'seek'`, ...) always reach it.
+- `requestFrame` only records calls (it is a `vi.fn`); no frame follows. Call `emitFrame` yourself to play the `'invalidate'` frame the engine would deliver.
+
+Do not hand-roll an `onFrame` mock or wire a real engine to test a controller's frame handler; `emitFrame` already follows the engine's ordering and change filter.
+
 ---
 
 ## Timer Mocking

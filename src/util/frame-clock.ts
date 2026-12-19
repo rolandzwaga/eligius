@@ -120,8 +120,10 @@ function isJumpCause(cause: TFrameCause): boolean {
  *
  * Per frame the clock reads the position from its host; `undefined` holds the
  * frame (no handler runs and a pending cause is kept). The cause is the
- * pending one, else `complete` when the host stopped playing during a run,
- * else `gap` when the wall-clock gap exceeds `maxFrameDelta`, else `frame`.
+ * pending transport cause, else `complete` when the host stopped playing
+ * during a run, else `gap` when the wall-clock gap of a run exceeds
+ * `maxFrameDelta`, else the pending `subscribe` or `invalidate`, else
+ * `frame`.
  *
  * Handlers run in phase order (`update`, `render`, `overlay`). A handler that
  * throws is removed and reported once. After {@link FrameClock.destroy} no
@@ -136,6 +138,11 @@ export class FrameClock {
   private _destroyed = false;
   private _pendingHandle: number | undefined;
   private _pendingCause: TFrameRequestCause | undefined;
+  /**
+   * For a pending `start`: the position at which the source activated, or
+   * `undefined` to compare the first frame's own position.
+   */
+  private _startPosition: number | undefined;
   /** Timestamp of the last delivered frame of the current run. */
   private _lastTime: number | undefined;
   /** Position of the last delivered frame, of any run. */
@@ -175,6 +182,12 @@ export class FrameClock {
    * Adds a frame handler. While the clock is not running this requests a
    * `subscribe` frame, so the new handler can draw the resting position.
    *
+   * The first subscriber after a time without any starts afresh: its first
+   * frame has `deltaTime` and `positionDelta` 0. A clock that still counts
+   * as running although its host stopped playing meanwhile (the `pause` or
+   * `stop` request found nobody to deliver to) becomes idle, so that frame
+   * is a `subscribe` frame, not a `complete` one.
+   *
    * @param handler - Called once per delivered frame
    * @param options - Phase and change filter
    * @returns A function that removes the handler; calling it again does nothing
@@ -193,6 +206,14 @@ export class FrameClock {
       active: true,
       received: false,
     };
+    if (this._count === 0) {
+      // nobody received the frames since the last subscriber left
+      this._lastTime = undefined;
+      this._lastPosition = undefined;
+      if (this._running && !this._host.isPlaying()) {
+        this._running = false;
+      }
+    }
     this._setPhase(subscriber.phase, [
       ...this._getPhase(subscriber.phase),
       subscriber,
@@ -235,15 +256,34 @@ export class FrameClock {
    * `subscribe` and `invalidate` are only kept when nothing else is pending.
    * A held frame keeps its cause until a frame is delivered.
    *
+   * A `start` frame is a jump when the source activated at a position other
+   * than the last delivered frame's. Pass that activation position as
+   * `startPosition`: a clocked source has moved on by the time the first
+   * frame reads it, so that frame's own position nearly always differs.
+   * Without it, the frame's own position is compared.
+   *
    * @param cause - Why the frame is needed
+   * @param startPosition - For `start`: the position the source activated at
    */
-  request(cause: TFrameRequestCause): void {
+  request(cause: TFrameRequestCause, startPosition?: number): void {
     if (this._destroyed || this._count === 0) {
       return;
     }
     if (this._pendingCause === undefined || isTransportCause(cause)) {
       this._pendingCause = cause;
+      this._startPosition = cause === 'start' ? startPosition : undefined;
     }
+    this._schedule();
+  }
+
+  /**
+   * Tells the clock that its host stopped holding frames. A running clock
+   * retries a held frame on every frame anyway; an idle clock only retries on
+   * the next request, so this schedules the frame for a cause that a hold
+   * kept pending. Does nothing when no cause is pending or a frame is
+   * already scheduled.
+   */
+  releaseHold(): void {
     this._schedule();
   }
 
@@ -258,6 +298,7 @@ export class FrameClock {
     this._destroyed = true;
     this._running = false;
     this._pendingCause = undefined;
+    this._startPosition = undefined;
     this._cancel();
     for (const subscriber of this._all()) {
       subscriber.active = false;
@@ -319,14 +360,16 @@ export class FrameClock {
     const lastPosition = this._lastPosition;
     const wallDelta = lastTime === undefined ? 0 : (time - lastTime) / 1000;
     const cause = this._resolveCause(playing, wallDelta);
+    const startPosition = this._startPosition ?? position;
     // cleared before the handlers run, so a request they make is delivered
     // in the next frame
     this._pendingCause = undefined;
+    this._startPosition = undefined;
     const jump =
       isJumpCause(cause) ||
       (cause === 'start' &&
         lastPosition !== undefined &&
-        position !== lastPosition);
+        startPosition !== lastPosition);
 
     const frame = this._frame;
     // a 'frame' never has a wall delta above maxFrameDelta (that is a 'gap')
@@ -351,17 +394,27 @@ export class FrameClock {
     this._callPhase(this._overlay);
   }
 
+  /**
+   * A pending transport cause wins. Otherwise a running clock reports
+   * `complete` when the host stopped playing and `gap` after a long wall
+   * gap, also when a `subscribe` or `invalidate` is pending, so those never
+   * hide a discontinuity. An idle clock has no gaps: its last frame may be
+   * long ago.
+   */
   private _resolveCause(playing: boolean, wallDelta: number): TFrameCause {
-    if (this._pendingCause !== undefined) {
-      return this._pendingCause;
+    const pending = this._pendingCause;
+    if (pending !== undefined && isTransportCause(pending)) {
+      return pending;
     }
-    if (this._running && !playing) {
-      return 'complete';
+    if (this._running) {
+      if (!playing) {
+        return 'complete';
+      }
+      if (wallDelta > this._maxFrameDelta) {
+        return 'gap';
+      }
     }
-    if (wallDelta > this._maxFrameDelta) {
-      return 'gap';
-    }
-    return 'frame';
+    return pending ?? 'frame';
   }
 
   private _callPhase(subscribers: readonly IFrameSubscriber[]): void {
@@ -401,6 +454,7 @@ export class FrameClock {
     if (this._count === 0) {
       // nobody is left to receive a pending cause
       this._pendingCause = undefined;
+      this._startPosition = undefined;
       this._cancel();
     }
   }
