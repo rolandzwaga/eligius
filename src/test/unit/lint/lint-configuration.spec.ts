@@ -288,6 +288,43 @@ describe('lintConfiguration', () => {
       );
     });
 
+    test("given animateParameter with easing 'easeInOutQuart', when linted, then E120 lists the allowed easings", () => {
+      const diagnostic = only(
+        lintConfiguration(
+          withTimelineAction([
+            op('animateParameter', {
+              target: 'scene',
+              parameter: 'speed',
+              from: 0,
+              to: 1,
+              easing: 'easeInOutQuart',
+            }),
+          ])
+        ),
+        'E120'
+      );
+      expect(diagnostic.path).toBe(`${OPS}[0].operationData.easing`);
+      expect(diagnostic.message).toBe(
+        "animateParameter: 'easing' must be one of 'linear', 'easeInQuad', 'easeOutQuad', 'easeInOutQuad', 'easeInCubic', 'easeOutCubic', 'easeInOutCubic', 'easeInSine', 'easeOutSine', 'easeInOutSine', 'easeInExpo', 'easeOutExpo', 'easeInOutExpo', got 'easeInOutQuart'."
+      );
+    });
+
+    test('given animateParameter with a known easing and array values, when linted, then there are no diagnostics', () => {
+      expect(
+        lintConfiguration(
+          withTimelineAction([
+            op('animateParameter', {
+              target: 'scene',
+              parameter: 'color',
+              from: [0, 0, 0],
+              to: [1, 0.5, 0],
+              easing: 'easeInOutCubic',
+            }),
+          ])
+        )
+      ).toEqual([]);
+    });
+
     test('given a union value given as a property chain, when linted, then it is not checked', () => {
       expect(
         lintConfiguration(

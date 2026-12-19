@@ -1,6 +1,7 @@
 import type {IAction} from '@action/types.ts';
 import {Eventbus} from '@eventbus/index.ts';
 import {EligiusResourceImporter} from '@importer/eligius-resource-importer.ts';
+import {createMockTimelineAction} from '@test/fixtures/action-factory.ts';
 import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {createFrameRecorder} from '@test/fixtures/frame-scheduler-factory.ts';
 import $ from 'jquery';
@@ -10,7 +11,13 @@ import {
   EngineServices,
   importSystemEntry,
 } from '@/engine-services.ts';
-import type {IEligiusEngine, ISimpleResourceImporter} from '@/types.ts';
+import type {
+  IEligiusEngine,
+  IFrameInfo,
+  IParameterRegistry,
+  ISimpleResourceImporter,
+  TFrameHandler,
+} from '@/types.ts';
 
 function createServices(
   importer: ISimpleResourceImporter = new EligiusResourceImporter()
@@ -23,22 +30,68 @@ const showMenu = {name: 'ShowMenu'} as IAction;
 
 type TServicesEngine = Pick<
   IEligiusEngine,
-  'engineRoot' | 'onFrame' | 'requestFrame'
+  'engineRoot' | 'onFrame' | 'requestFrame' | 'currentTimelineUri'
 >;
 
 /**
- * An engine double whose every onFrame call returns a new remover spy.
+ * An engine double whose every onFrame call returns a new remover spy and
+ * records the handler, on timeline 'main'.
  */
 function createFrameEngine(root: JQuery<HTMLElement> = $('<div></div>')) {
   const removers: ReturnType<typeof vi.fn>[] = [];
-  const onFrame = vi.fn((..._args: Parameters<TServicesEngine['onFrame']>) => {
+  const handlers: TFrameHandler[] = [];
+  const onFrame = vi.fn((...args: Parameters<TServicesEngine['onFrame']>) => {
+    handlers.push(args[0]);
     const remover = vi.fn();
     removers.push(remover);
     return remover;
   });
   const requestFrame = vi.fn();
-  const engine: TServicesEngine = {engineRoot: root, onFrame, requestFrame};
-  return {engine, onFrame, requestFrame, removers};
+  const engine: TServicesEngine = {
+    engineRoot: root,
+    onFrame,
+    requestFrame,
+    currentTimelineUri: 'main',
+  };
+  return {engine, onFrame, requestFrame, removers, handlers};
+}
+
+/**
+ * A frame for the engine double's handlers.
+ */
+function createFrame(partial: Partial<IFrameInfo>): IFrameInfo {
+  return {
+    time: 0,
+    position: 0,
+    deltaTime: 0,
+    positionDelta: 0,
+    duration: 20,
+    playing: true,
+    cause: 'frame',
+    jump: false,
+    timelineUri: 'main',
+    progress: () => undefined,
+    ...partial,
+  };
+}
+
+/**
+ * Binds parameter 'p' of target 'x' from 0 to 100 over a started action
+ * with the range 0..10.
+ */
+function bindRamp(registry: IParameterRegistry) {
+  const action = createMockTimelineAction({start: 0, end: 10});
+  void action.start();
+  const remove = registry.bind({
+    target: 'x',
+    parameter: 'p',
+    from: 0,
+    to: 100,
+    easing: 'linear',
+    action,
+    runId: action.runId,
+  });
+  return {action, remove};
 }
 
 describe('EngineServices', () => {
@@ -211,6 +264,111 @@ describe('EngineServices', () => {
     expect(() => services.onFrame(() => {})).toThrow(notYet);
     expect(() => services.requestFrame()).toThrow(notYet);
   });
+
+  test('given services, when getParameterRegistry() is called twice, then the same registry is returned', () => {
+    const {services} = createServices();
+
+    const first = services.getParameterRegistry();
+
+    expect(services.getParameterRegistry()).toBe(first);
+  });
+
+  test("given two engines' services, when one registers target 'x', then the other cannot find it", () => {
+    const {services: first} = createServices();
+    const {services: second} = createServices();
+
+    first.getParameterRegistry().register('x', {setParameter: () => {}});
+
+    expect(first.getParameterRegistry().find('x')).toBeDefined();
+    expect(second.getParameterRegistry().find('x')).toBeUndefined();
+  });
+
+  test('given disposed services, when getParameterRegistry() is called, then it throws the engine was destroyed', () => {
+    const {services} = createServices();
+    services.setEngine(createFrameEngine().engine);
+    services.getParameterRegistry();
+
+    services.dispose();
+
+    expect(() => services.getParameterRegistry()).toThrow(
+      'EngineServices: the engine was destroyed'
+    );
+  });
+
+  test('given a binding, when it is made, then the registry subscribes through the services in the update phase', () => {
+    const {services} = createServices();
+    const {engine, onFrame} = createFrameEngine();
+    services.setEngine(engine);
+
+    bindRamp(services.getParameterRegistry());
+
+    expect(onFrame).toHaveBeenCalledTimes(1);
+    expect(onFrame).toHaveBeenCalledWith(expect.any(Function), {
+      phase: 'update',
+    });
+    expect((services as any)._frameRemovers.size).toBe(1);
+  });
+
+  test('given a binding and a target, when an engine frame arrives, then the target receives the value', () => {
+    const {services} = createServices();
+    const {engine, handlers} = createFrameEngine();
+    services.setEngine(engine);
+    const target = {setParameter: vi.fn()};
+    const registry = services.getParameterRegistry();
+    registry.register('x', target);
+    bindRamp(registry);
+
+    handlers[0](createFrame({position: 5, positionDelta: 0.1}));
+
+    expect(target.setParameter).toHaveBeenLastCalledWith('p', 50);
+  });
+
+  test("given a binding made on the engine's current timeline, when its action ended, then a frame of that timeline writes the final value and a frame of another timeline writes nothing", () => {
+    const write = (frameUri: string) => {
+      const {services} = createServices();
+      const {engine, handlers} = createFrameEngine();
+      services.setEngine(engine);
+      const target = {setParameter: vi.fn()};
+      const registry = services.getParameterRegistry();
+      registry.register('x', target);
+      const {action} = bindRamp(registry);
+      void action.end();
+      handlers[0](createFrame({position: 12, timelineUri: frameUri}));
+      return target.setParameter.mock.calls;
+    };
+
+    expect(write('main')).toEqual([['p', 100]]);
+    expect(write('other')).toEqual([]);
+  });
+
+  test('given the last binding is removed, when it is removed, then the services remove the frame subscription', () => {
+    const {services} = createServices();
+    const {engine, removers} = createFrameEngine();
+    services.setEngine(engine);
+
+    const {remove} = bindRamp(services.getParameterRegistry());
+    remove();
+
+    expect(removers[0]).toHaveBeenCalledTimes(1);
+    expect((services as any)._frameRemovers.size).toBe(0);
+  });
+
+  test('given a registry with a target and a binding, when dispose() is called, then the frame subscription is removed and the target is gone', () => {
+    const {services} = createServices();
+    const {engine, removers} = createFrameEngine();
+    services.setEngine(engine);
+    const registry = services.getParameterRegistry();
+    const target = {setParameter: vi.fn()};
+    registry.register('x', target);
+    bindRamp(registry);
+
+    services.dispose();
+
+    expect(removers).toHaveLength(1);
+    expect(removers[0]).toHaveBeenCalledTimes(1);
+    expect(registry.find('x')).toBeUndefined();
+    expect(target.setParameter).not.toHaveBeenCalled();
+  });
 });
 
 describe('createUnavailableServices', () => {
@@ -223,6 +381,7 @@ describe('createUnavailableServices', () => {
     expect(() => services.getImport('a')).toThrow(message);
     expect(() => services.createInstance('a')).toThrow(message);
     expect(() => services.getEngineRoot()).toThrow(message);
+    expect(() => services.getParameterRegistry()).toThrow(message);
   });
 
   test("given createUnavailableServices('lint'), when onFrame is called, then it throws naming lint", () => {
@@ -294,6 +453,50 @@ describe('createMockServices', () => {
     });
 
     expect(progress).toBe(0.5);
+  });
+
+  test('given createMockServices(), when a target is registered, a binding added and emitFrame called, then the target receives the value', () => {
+    const services = createMockServices();
+    const target = {setParameter: vi.fn()};
+    const registry = services.getParameterRegistry();
+    registry.register('x', target);
+    bindRamp(registry);
+
+    services.emitFrame({position: 5, positionDelta: 0.1, duration: 20});
+
+    expect(target.setParameter).toHaveBeenLastCalledWith('p', 50);
+  });
+
+  test('given createMockServices(), when getParameterRegistry() is called twice, then the same registry is returned', () => {
+    const services = createMockServices();
+
+    expect(services.getParameterRegistry()).toBe(
+      services.getParameterRegistry()
+    );
+  });
+
+  test("given createMockServices({currentTimelineUri: 'other'}), when a released binding meets a default frame, then the frame is on that timeline and the final value is written", () => {
+    const services = createMockServices({currentTimelineUri: 'other'});
+    const target = {setParameter: vi.fn()};
+    const registry = services.getParameterRegistry();
+    registry.register('x', target);
+    const {action} = bindRamp(registry);
+    void action.end();
+
+    const frame = services.emitFrame({position: 12, duration: 20});
+
+    expect(frame.timelineUri).toBe('other');
+    expect(target.setParameter.mock.calls).toEqual([['p', 100]]);
+  });
+
+  test('given createMockServices(), when a binding is made, then the registry subscribes through the onFrame mock', () => {
+    const services = createMockServices();
+
+    bindRamp(services.getParameterRegistry());
+
+    expect(services.onFrame).toHaveBeenCalledWith(expect.any(Function), {
+      phase: 'update',
+    });
   });
 });
 

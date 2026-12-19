@@ -173,7 +173,7 @@ function createServices(root: JQuery): IEngineServices {
     throw new Error('bench: only the engine root is available');
   };
   // asserted, so it type-checks against a dist/ built before and after
-  // IEngineServices gained the frame members
+  // IEngineServices gained the frame and parameter members
   return {
     getAction: unavailable,
     getImport: unavailable,
@@ -181,6 +181,7 @@ function createServices(root: JQuery): IEngineServices {
     getEngineRoot: () => root as JQuery<HTMLElement>,
     onFrame: unavailable,
     requestFrame: unavailable,
+    getParameterRegistry: unavailable,
   } as IEngineServices;
 }
 

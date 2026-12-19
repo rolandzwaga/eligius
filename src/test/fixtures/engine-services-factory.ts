@@ -1,9 +1,11 @@
 import type {IAction} from '@action/types.ts';
+import {ParameterRegistry} from '@util/parameter-registry.ts';
 import {vi} from 'vitest';
 import type {IEngineServices} from '@/engine-services.ts';
 import type {
   IFrameInfo,
   IFrameSubscriptionOptions,
+  IParameterRegistry,
   TFrameHandler,
 } from '@/types.ts';
 
@@ -17,6 +19,12 @@ export interface IMockServicesOptions {
   imports?: Record<string, unknown>;
   /** What `getEngineRoot` returns; without it, `getEngineRoot` throws */
   engineRoot?: JQuery<HTMLElement>;
+  /**
+   * The active timeline URI: the parameter registry records it for every
+   * binding, and `emitFrame` uses it as the default `timelineUri`.
+   * Defaults to `'timeline'`.
+   */
+  currentTimelineUri?: string;
 }
 
 export type TMockServices = {
@@ -36,8 +44,9 @@ export interface IMockServicesHelpers {
    * already received a frame skips a `frame` frame whose `positionDelta` is 0.
    *
    * Defaults: `time`, `position`, `deltaTime`, `positionDelta` and `duration`
-   * 0, `playing` true, `cause` `'frame'`, `jump` false, `timelineUri`
-   * `'timeline'`, and a `progress` that returns `undefined`.
+   * 0, `playing` true, `cause` `'frame'`, `jump` false, `timelineUri` the
+   * `currentTimelineUri` option (`'timeline'`), and a `progress` that returns
+   * `undefined`.
    *
    * @param partial - The frame values that differ from the defaults
    * @returns The delivered frame
@@ -57,14 +66,23 @@ interface IMockFrameSubscriber {
  * from `options` and throwing for anything it was not given, like the real
  * services do for unknown names. `onFrame` stores its handlers per phase for
  * {@link IMockServicesHelpers.emitFrame}; `requestFrame` only records calls.
+ * `getParameterRegistry` returns one real `ParameterRegistry` (created on the
+ * first call), subscribed through the `onFrame` mock, so `emitFrame` drives
+ * its bindings.
  *
- * @param options - The actions, imports and engine root to answer with
+ * @param options - The actions, imports, engine root and timeline URI to
+ * answer with
  * @returns Mock services
  */
 export function createMockServices(
   options: IMockServicesOptions = {}
 ): TMockServices & IEngineServices & IMockServicesHelpers {
-  const {actions = {}, imports = {}, engineRoot} = options;
+  const {
+    actions = {},
+    imports = {},
+    engineRoot,
+    currentTimelineUri = 'timeline',
+  } = options;
 
   const getImport = vi.fn((systemName: string): unknown => {
     if (Object.hasOwn(imports, systemName)) {
@@ -110,7 +128,7 @@ export function createMockServices(
       playing: true,
       cause: 'frame',
       jump: false,
-      timelineUri: 'timeline',
+      timelineUri: currentTimelineUri,
       progress: () => undefined,
       ...partial,
     };
@@ -131,6 +149,19 @@ export function createMockServices(
     return frame;
   };
 
+  const requestFrame = vi.fn();
+
+  let parameterRegistry: ParameterRegistry | undefined;
+  const getParameterRegistry = vi.fn((): IParameterRegistry => {
+    // through the mocks, so specs see the registry's subscription and requests
+    parameterRegistry ??= new ParameterRegistry({
+      onFrame: (handler, frameOptions) => onFrame(handler, frameOptions),
+      requestFrame: () => requestFrame(),
+      getTimelineUri: () => currentTimelineUri,
+    });
+    return parameterRegistry;
+  });
+
   return {
     getAction: vi.fn((systemName: string): IAction => {
       if (Object.hasOwn(actions, systemName)) {
@@ -150,7 +181,8 @@ export function createMockServices(
       return engineRoot;
     }),
     onFrame,
-    requestFrame: vi.fn(),
+    requestFrame,
+    getParameterRegistry,
     emitFrame,
   } as TMockServices & IEngineServices & IMockServicesHelpers;
 }

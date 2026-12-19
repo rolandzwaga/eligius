@@ -110,6 +110,7 @@ describe<MemoryTestContext>('Memory Leak Detection', () => {
 
     const controller = new LottieController();
     controller.init(operationData);
+    const services = createMockServices();
 
     // Track eventbus listener count (simplified - just count calls)
     let attachCount = 0;
@@ -126,7 +127,7 @@ describe<MemoryTestContext>('Memory Leak Detection', () => {
     // test: Perform 1000 attach/detach cycles
     for (let i = 0; i < 1000; i++) {
       // attach is async: it loads lottie-web on first use
-      await controller.attach(context.eventbus);
+      await controller.attach(context.eventbus, services);
 
       // Count removers before detach
       const removersBefore = (controller as any).eventListeners.length;

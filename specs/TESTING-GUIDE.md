@@ -502,10 +502,11 @@ expect(frame.position).toBe(4); // emitFrame returns the delivered frame
 expect(services.requestFrame).not.toHaveBeenCalled();
 ```
 
-- Defaults for the fields you leave out: `time`, `position`, `deltaTime`, `positionDelta` and `duration` 0, `playing` true, `cause` `'frame'`, `jump` false, `timelineUri` `'timeline'`, and a `progress` that returns `undefined`.
+- Defaults for the fields you leave out: `time`, `position`, `deltaTime`, `positionDelta` and `duration` 0, `playing` true, `cause` `'frame'`, `jump` false, `timelineUri` the `currentTimelineUri` option (`'timeline'`), and a `progress` that returns `undefined`.
 - Phases run like the engine's: every `update` handler, then `render`, then `overlay`, each in subscription order. A handler removed during a frame is skipped.
 - `onlyOnChange` is emulated: such a handler that already received a frame skips a `'frame'` frame whose `positionDelta` is 0. Labelled causes (`'pause'`, `'seek'`, ...) always reach it.
 - `requestFrame` only records calls (it is a `vi.fn`); no frame follows. Call `emitFrame` yourself to play the `'invalidate'` frame the engine would deliver.
+- `getParameterRegistry()` returns one real `ParameterRegistry` per mock, subscribed through the `onFrame` mock, so `emitFrame` drives its bindings (`register` a target, `bind` with `createMockTimelineAction` from `action-factory.ts`, then emit a frame with a `positionDelta` and a `duration`). The `currentTimelineUri` option (default `'timeline'`) is what the registry records for each binding and the default `timelineUri` of `emitFrame`.
 
 Do not hand-roll an `onFrame` mock or wire a real engine to test a controller's frame handler; `emitFrame` already follows the engine's ordering and change filter.
 

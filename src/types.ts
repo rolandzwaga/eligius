@@ -1,4 +1,4 @@
-import type {IAction} from '@action/types.ts';
+import type {IAction, ITimelineAction} from '@action/types.ts';
 import type {
   IEngineConfiguration,
   IResolvedEngineConfiguration,
@@ -11,6 +11,7 @@ import type {
   IPlaylist,
   IPositionSource,
 } from '@timelineproviders/types.ts';
+import type {TEasingName} from '@util/easing.ts';
 import type {IEngineServices} from './engine-services.ts';
 import type {ILocaleManager, TLanguageCode} from './locale/types.ts';
 
@@ -237,6 +238,147 @@ export interface IFrameScheduler {
    * @param handle - The handle returned by `requestFrame`
    */
   cancelFrame(handle: number): void;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Frame parameters
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * A value written to a parameter of an {@link IParameterTarget}.
+ *
+ * Animated parameters are numbers or number arrays. An array a target receives
+ * from an animated binding is a buffer the registry reuses on every frame:
+ * copy it when you need to keep it.
+ */
+export type TParameterValue = number | readonly number[] | string | boolean;
+
+/**
+ * An object whose parameters configuration drives by name, frame by frame: a
+ * WebGL scene, a 2D sketch, an SVG morph, an audio visualiser or a controller.
+ * Register it with {@link IParameterRegistry.register}.
+ *
+ * @example
+ * ```ts
+ * services.getParameterRegistry().register('globe', {
+ *   parameterNames: ['cameraDistance'],
+ *   setParameter: (name, value) => {
+ *     scene.cameraDistance = value as number;
+ *   },
+ * });
+ * ```
+ */
+export interface IParameterTarget {
+  /**
+   * Writes one parameter. Called synchronously, during a frame for animated
+   * parameters, so it must be cheap.
+   *
+   * @param name - The parameter name
+   * @param value - The new value
+   */
+  setParameter(name: string, value: TParameterValue): void;
+  /**
+   * The parameter names this target accepts. When given, writing any other
+   * name is an error (with a "did you mean" hint); when left out, every name
+   * is passed on.
+   */
+  readonly parameterNames?: readonly string[];
+}
+
+/**
+ * One animated parameter: a ramp from `from` to `to` over the duration of one
+ * run of a timeline action.
+ */
+export interface IParameterBindingInput {
+  /**
+   * The name the target was (or will be) registered under.
+   */
+  target: string;
+  /**
+   * The parameter name.
+   */
+  parameter: string;
+  /**
+   * The value at progress 0: a number, or a number array of the same length
+   * as `to`.
+   */
+  from: number | readonly number[];
+  /**
+   * The value at progress 1: a number, or a number array of the same length
+   * as `from`.
+   */
+  to: number | readonly number[];
+  /**
+   * The easing applied to the action progress before interpolating.
+   */
+  easing: TEasingName;
+  /**
+   * The timeline action whose progress drives the ramp.
+   */
+  action: ITimelineAction;
+  /**
+   * The run of `action` the binding belongs to: the `runId` of the operation
+   * scope that makes the binding (`action.runId` when its run started). Once
+   * the action ends or starts a new run, the binding is released.
+   */
+  runId: number;
+}
+
+/**
+ * The per-engine registry of parameter targets and animated parameter
+ * bindings, reached through the engine services.
+ *
+ * Bindings are evaluated in the `update` phase of every frame whose position
+ * changed, before render handlers draw. A binding whose action run ended
+ * (the action ended, or ended and restarted) is released in the next frame:
+ * on the same timeline it writes the value for that frame's position once
+ * (`to` after the range, `from` before it), unless an active binding drives
+ * the same parameter. A binding belongs to its action's timeline: a frame of
+ * another timeline (after a switch, also while the old timeline's action is
+ * still ending) releases it without writing. When several active bindings
+ * drive the same parameter of the same target, the one made last wins. A
+ * binding whose target is not registered yet waits for it.
+ */
+export interface IParameterRegistry {
+  /**
+   * Registers a parameter target under a name.
+   *
+   * @param name - The name configuration uses to address the target
+   * @param target - The target
+   * @returns A function that unregisters the target; calling it again does
+   * nothing
+   * @throws Error when the name is already registered, or when the target has
+   * no `setParameter` method
+   */
+  register(name: string, target: IParameterTarget): () => void;
+  /**
+   * Returns the target registered under a name.
+   *
+   * @param name - The target name
+   * @returns The target, or `undefined` when no target has that name
+   */
+  find(name: string): IParameterTarget | undefined;
+  /**
+   * Writes one parameter value immediately.
+   *
+   * @param target - The target name
+   * @param parameter - The parameter name
+   * @param value - The value
+   * @throws Error for an unknown target name, or for a parameter the target's
+   * `parameterNames` does not list, with a "did you mean" hint
+   */
+  set(target: string, parameter: string, value: TParameterValue): void;
+  /**
+   * Animates one parameter over a run of a timeline action. The value is
+   * applied in the next frame, also while the engine is paused.
+   *
+   * @param binding - The ramp, its action and run
+   * @returns A function that removes the binding without writing; calling it
+   * again does nothing
+   * @throws Error for an unknown easing, or when `from` and `to` are not both
+   * numbers or number arrays of the same length
+   */
+  bind(binding: IParameterBindingInput): () => void;
 }
 
 /**

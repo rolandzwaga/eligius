@@ -1,9 +1,11 @@
 import type {IAction} from '@action/types.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import {findClosestNames, formatDidYouMean} from '@util/find-closest-names.ts';
+import {ParameterRegistry} from '@util/parameter-registry.ts';
 import type {
   IEligiusEngine,
   IFrameSubscriptionOptions,
+  IParameterRegistry,
   ISimpleResourceImporter,
   TFrameHandler,
 } from './types.ts';
@@ -88,6 +90,29 @@ export interface IEngineServices {
    * when there is no engine (linting)
    */
   requestFrame(): void;
+  /**
+   * Returns the engine's parameter registry: the parameter targets that
+   * controllers and host code registered, and the animated parameter bindings
+   * of the `animateParameter` operation. Every engine has its own registry,
+   * created on the first call; later calls return the same one. Its frame
+   * subscription goes through {@link onFrame}, so it ends when the engine is
+   * destroyed, and so do its targets and bindings.
+   *
+   * @returns The registry of this engine
+   * @throws Error when the engine was destroyed, or when there is no engine
+   * (linting)
+   *
+   * @example
+   * ```ts
+   * attach(eventbus: IEventbus, services: IEngineServices) {
+   *   this.unregister = services.getParameterRegistry().register('globe', {
+   *     parameterNames: ['cameraDistance'],
+   *     setParameter: (name, value) => this.scene.set(name, value),
+   *   });
+   * }
+   * ```
+   */
+  getParameterRegistry(): IParameterRegistry;
 }
 
 /**
@@ -95,7 +120,7 @@ export interface IEngineServices {
  */
 type TServicesEngine = Pick<
   IEligiusEngine,
-  'engineRoot' | 'onFrame' | 'requestFrame'
+  'engineRoot' | 'onFrame' | 'requestFrame' | 'currentTimelineUri'
 >;
 
 /**
@@ -114,6 +139,7 @@ export class EngineServices implements IEngineServices {
    * services that are still in place; {@link dispose} runs them.
    */
   private readonly _frameRemovers = new Set<() => void>();
+  private _parameterRegistry: ParameterRegistry | undefined;
   private _disposed = false;
 
   /**
@@ -135,8 +161,9 @@ export class EngineServices implements IEngineServices {
   }
 
   /**
-   * Supplies the engine whose root {@link getEngineRoot} returns and whose
-   * frames {@link onFrame} and {@link requestFrame} reach.
+   * Supplies the engine whose root {@link getEngineRoot} returns, whose
+   * frames {@link onFrame} and {@link requestFrame} reach, and whose current
+   * timeline the parameter registry records for its bindings.
    *
    * @param engine - The engine these services belong to
    */
@@ -145,14 +172,17 @@ export class EngineServices implements IEngineServices {
   }
 
   /**
-   * Removes the frame subscriptions still in place and releases the actions
-   * and the engine. Every lookup throws afterwards.
+   * Disposes the parameter registry (its targets and bindings are dropped
+   * without writing), removes the frame subscriptions still in place and
+   * releases the actions and the engine. Every lookup throws afterwards.
    */
   dispose(): void {
     if (this._disposed) {
       return;
     }
     this._disposed = true;
+    this._parameterRegistry?.dispose();
+    this._parameterRegistry = undefined;
     this._actions = undefined;
     this._engine = undefined;
     const removers = [...this._frameRemovers];
@@ -203,6 +233,17 @@ export class EngineServices implements IEngineServices {
     this._require(this._engine, 'the engine is').requestFrame();
   }
 
+  getParameterRegistry(): IParameterRegistry {
+    this._assertLive();
+    this._parameterRegistry ??= new ParameterRegistry({
+      onFrame: (handler, options) => this.onFrame(handler, options),
+      requestFrame: () => this.requestFrame(),
+      getTimelineUri: () =>
+        this._require(this._engine, 'the engine is').currentTimelineUri,
+    });
+    return this._parameterRegistry;
+  }
+
   private _assertLive(): void {
     if (this._disposed) {
       throw new Error('EngineServices: the engine was destroyed');
@@ -241,6 +282,7 @@ export function createUnavailableServices(context: string): IEngineServices {
     getEngineRoot: unavailable,
     onFrame: unavailable,
     requestFrame: unavailable,
+    getParameterRegistry: unavailable,
   };
 }
 

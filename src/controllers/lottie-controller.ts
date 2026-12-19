@@ -8,7 +8,17 @@ import type {IEventbus} from '@eventbus/types.ts';
 // types. Public members use the structural types from controllers/types.ts,
 // which keeps lottie-web out of the published declarations.
 import type {AnimationConfigWithData, LottiePlayer} from 'lottie-web';
-import type {TLanguageCode} from '../types.ts';
+import type {IEngineServices} from '@/engine-services.ts';
+import type {
+  IParameterTarget,
+  TLanguageCode,
+  TParameterValue,
+} from '@/types.ts';
+
+/** The parameters a LottieController with a `target` accepts */
+const LOTTIE_PARAMETER_NAMES = Object.freeze(['progress', 'frame'] as const);
+
+type TLottieParameterName = (typeof LOTTIE_PARAMETER_NAMES)[number];
 
 let lottieLoader: Promise<LottiePlayer> | null = null;
 
@@ -90,6 +100,14 @@ export interface ILottieControllerMetadata extends IInnerMetadata {
    * @type=ParameterType:url
    */
   url?: string;
+  /**
+   * When set, the controller registers itself under this name as a parameter
+   * target, so `setParameter` and `animateParameter` can drive the animation
+   * from the timeline through the parameters `progress` (0..1 over all
+   * frames) and `frame` (a frame number). Setting either one stops autoplay
+   * playback: the timeline drives the animation from then on.
+   */
+  target?: string;
 }
 
 /**
@@ -100,6 +118,26 @@ export interface ILottieControllerMetadata extends IInnerMetadata {
  * lottie-web is an optional peer dependency. It is loaded with a dynamic
  * `import()` the first time a LottieController attaches, so applications that
  * never use this controller do not need it installed.
+ *
+ * With a `target` name the controller is also a parameter target (see
+ * `IEngineServices.getParameterRegistry`) with the parameters `progress` and
+ * `frame`, so the timeline can scrub the animation:
+ * - `progress` (0..1) shows frame `Math.round(progress * (totalFrames - 1))`
+ * - `frame` shows that frame number
+ *
+ * Both call the animation's `goToAndStop(frame, true)`, which stops autoplay
+ * playback: from the first value on, the timeline drives the animation. Frames
+ * count from the start of the current segment, as in lottie-web. A value that
+ * arrives while lottie-web is still loading is kept and applied once the
+ * animation exists; only the last one is applied. Detaching unregisters the
+ * target.
+ *
+ * @example
+ * ```json
+ * {"systemName": "animateParameter", "operationData": {
+ *   "target": "intro", "parameter": "progress", "from": 0, "to": 1
+ * }}
+ * ```
  */
 export class LottieController extends BaseController<ILottieControllerMetadata> {
   name = 'LottieController';
@@ -124,6 +162,18 @@ export class LottieController extends BaseController<ILottieControllerMetadata> 
   private _lottie: LottiePlayer | null = null;
   /** Incremented by detach() so an attach still loading lottie-web gives up */
   private _attachGeneration = 0;
+  /** The last parameter value set before the animation item existed */
+  private _pendingParameter: {
+    name: TLottieParameterName;
+    value: number;
+  } | null = null;
+  /** Registered under `target` while attached; see the class description */
+  private readonly _parameterTarget: IParameterTarget = {
+    parameterNames: LOTTIE_PARAMETER_NAMES,
+    setParameter: (name, value) => {
+      this._setParameter(name as TLottieParameterName, value);
+    },
+  };
 
   /**
    * @throws when neither `json` nor `animationData` is given
@@ -171,14 +221,24 @@ export class LottieController extends BaseController<ILottieControllerMetadata> 
    * Loads lottie-web (on first use), registers the language listener when
    * label ids are configured and creates the animation.
    *
+   * With a `target`, the controller registers as a parameter target before
+   * lottie-web loads, so values set in the meantime are kept and applied to
+   * the new animation.
+   *
    * If detach() is called before lottie-web has loaded, the attach is
    * abandoned: no listeners are registered and no animation is created.
+   * When the attach fails (lottie-web cannot be loaded, the animation cannot
+   * be created), the controller detaches itself before rejecting, which
+   * unregisters the `target`, so a later attach can use the name again.
    *
    * @param eventbus - The eventbus to request labels and language from
+   * @param services - The engine services; their parameter registry receives
+   * the `target`
    * @returns a promise that resolves once the animation has been created
-   * @throws when the optional peer dependency lottie-web cannot be loaded
+   * @throws when the optional peer dependency lottie-web cannot be loaded, or
+   * when another parameter target already has the `target` name
    */
-  async attach(eventbus: IEventbus): Promise<void> {
+  async attach(eventbus: IEventbus, services: IEngineServices): Promise<void> {
     if (!this.operationData) {
       return;
     }
@@ -187,6 +247,27 @@ export class LottieController extends BaseController<ILottieControllerMetadata> 
     // lottie-web) detaches first, which makes the earlier attach give up.
     this.beginAttach(eventbus);
     const generation = this._attachGeneration;
+    try {
+      await this._attachAnimation(eventbus, services, generation);
+    } catch (error) {
+      // Undo the partial attach (the parameter target above all), unless a
+      // later attach or a detach already replaced it
+      if (generation === this._attachGeneration) {
+        this.detach(eventbus);
+      }
+      throw error;
+    }
+  }
+
+  private async _attachAnimation(
+    eventbus: IEventbus,
+    services: IEngineServices,
+    generation: number
+  ): Promise<void> {
+    const target = this.operationData?.target;
+    if (target) {
+      this.addParameterTarget(services, target, this._parameterTarget);
+    }
     const lottie = await loadLottie();
     if (generation !== this._attachGeneration || !this.operationData) {
       return;
@@ -210,6 +291,12 @@ export class LottieController extends BaseController<ILottieControllerMetadata> 
       this._createTextDataLookup(labelCollections);
     }
     this._createAnimation();
+
+    const pending = this._pendingParameter;
+    this._pendingParameter = null;
+    if (pending) {
+      this._showParameter(pending.name, pending.value);
+    }
   }
 
   /**
@@ -224,6 +311,7 @@ export class LottieController extends BaseController<ILottieControllerMetadata> 
     super.detach(eventbus);
     this._attachGeneration++;
     this._eventbus = null;
+    this._pendingParameter = null;
 
     const animationItem = this.animationItem;
     if (!animationItem) {
@@ -244,6 +332,39 @@ export class LottieController extends BaseController<ILottieControllerMetadata> 
       animationItem.destroy();
       this.animationItem = null;
     }
+  }
+
+  /**
+   * Shows the frame for a parameter value, or keeps the value until the
+   * animation exists.
+   *
+   * @throws when the value is not a finite number
+   */
+  private _setParameter(name: TLottieParameterName, value: TParameterValue) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      const shown =
+        typeof value === 'number' ? String(value) : JSON.stringify(value);
+      throw new Error(
+        `${this.name}: parameter '${name}' needs a finite number, got ${shown}.`
+      );
+    }
+    if (this.animationItem) {
+      this._showParameter(name, value);
+    } else {
+      this._pendingParameter = {name, value};
+    }
+  }
+
+  private _showParameter(name: TLottieParameterName, value: number) {
+    const item = this.animationItem;
+    if (!item) {
+      return;
+    }
+    const frame =
+      name === 'progress'
+        ? Math.round(value * Math.max(0, item.totalFrames - 1))
+        : value;
+    item.goToAndStop(frame, true);
   }
 
   private _createAnimation() {

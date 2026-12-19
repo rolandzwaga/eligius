@@ -313,6 +313,7 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
     expect(resolvedAction.eventbus).toBe(eventbus);
     expect(resolvedAction.id).toBe(actionConfig.id);
     expect(resolvedAction.name).toBe(actionConfig.name);
+    expect(resolvedAction.timelineUri).toBe(timeline.uri);
   });
   test<ConfigurationResolverSuiteContext>('should resolve config: properties', context => {
     // given

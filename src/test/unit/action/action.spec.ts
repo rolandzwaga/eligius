@@ -2,9 +2,12 @@ import {Action, EndableAction} from '@action/index.ts';
 import type {IResolvedOperation} from '@configuration/types.ts';
 import {Eventbus} from '@eventbus/index.ts';
 import {endForEach} from '@operation/end-for-each.ts';
+import {endWhen} from '@operation/end-when.ts';
 import {forEach} from '@operation/for-each.ts';
 import type {IOperationScope} from '@operation/types.ts';
+import {when} from '@operation/when.ts';
 import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
+import {applyOperation} from '@util/apply-operation.ts';
 import {
   afterEach,
   beforeEach,
@@ -597,6 +600,106 @@ describe<ActionContext>('Action', () => {
       await action.start();
 
       expect(seen).toHaveLength(2);
+    });
+  });
+
+  describe('scope action', () => {
+    test('given an action whose start operation records this.action, when started, then this.action is the action', async () => {
+      // given
+      let seen: unknown = 'not called';
+      const action = new Action(
+        'owner',
+        [
+          {
+            id: 'record',
+            systemName: 'record',
+            operationData: {},
+            instance: function (this: IOperationScope, data: any) {
+              seen = this.action;
+              return data;
+            },
+          },
+        ],
+        new Eventbus(),
+        createMockServices()
+      );
+
+      // test
+      await action.start();
+
+      // expect
+      expect(seen).toBe(action);
+    });
+
+    test('given an operation inside a when block and one inside a forEach loop, when executed, then both see this.action as the owning action', async () => {
+      // given
+      const seen: unknown[] = [];
+      const record = (id: string): IResolvedOperation => ({
+        id,
+        systemName: id,
+        operationData: {},
+        instance: function (this: IOperationScope, data: any) {
+          seen.push(this.action);
+          return data;
+        },
+      });
+      const action = new Action(
+        'owner',
+        [
+          {
+            id: 'when',
+            systemName: 'when',
+            operationData: {expression: '1==1'},
+            instance: when as any,
+          },
+          record('in-when'),
+          {
+            id: 'end-when',
+            systemName: 'endWhen',
+            operationData: {},
+            instance: endWhen as any,
+          },
+          {
+            id: 'loop',
+            systemName: 'forEach',
+            operationData: {collection: [1, 2]},
+            instance: forEach as any,
+          },
+          record('in-loop'),
+          {
+            id: 'end-loop',
+            systemName: 'endForEach',
+            operationData: {},
+            instance: endForEach as any,
+          },
+        ],
+        new Eventbus(),
+        createMockServices()
+      );
+
+      // test
+      await action.start();
+
+      // expect: once inside the when block, twice inside the loop
+      expect(seen).toHaveLength(3);
+      for (const entry of seen) {
+        expect(entry).toBe(action);
+      }
+    });
+
+    test('given createDefaultScope, when applyOperation runs, then this.action is undefined', () => {
+      // given
+      let seen: unknown = 'not called';
+      const operation = function (this: IOperationScope, data: any) {
+        seen = this.action;
+        return data;
+      };
+
+      // test
+      applyOperation(operation, {});
+
+      // expect
+      expect(seen).toBeUndefined();
     });
   });
 });

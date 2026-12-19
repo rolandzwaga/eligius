@@ -1,6 +1,9 @@
 import {TimelineAction} from '@action/timeline-action.ts';
 import type {IResolvedOperation} from '@configuration/types.ts';
 import {Eventbus, type IEventbus} from '@eventbus/index.ts';
+import {endWhen} from '@operation/end-when.ts';
+import type {IOperationScope} from '@operation/types.ts';
+import {when} from '@operation/when.ts';
 import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {beforeEach, describe, expect, type TestContext, test, vi} from 'vitest';
 
@@ -14,6 +17,18 @@ function createMockOperation(
     operationData: {},
     instance: vi.fn().mockReturnValue(returnValue ?? {}),
   };
+}
+
+function deferred() {
+  let resolve!: (value?: unknown) => void;
+  const promise = new Promise(r => {
+    resolve = r;
+  });
+  return {promise, resolve};
+}
+
+function op(id: string, instance: (data: any) => any): IResolvedOperation {
+  return {id, systemName: id, operationData: {}, instance};
 }
 
 type TimelineActionSuiteContext = {
@@ -289,18 +304,6 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
     expect(startOp.instance).toHaveBeenCalledTimes(2);
   });
   describe('sequencing of start and end', () => {
-    function deferred() {
-      let resolve!: (value?: unknown) => void;
-      const promise = new Promise(r => {
-        resolve = r;
-      });
-      return {promise, resolve};
-    }
-
-    function op(id: string, instance: (data: any) => any): IResolvedOperation {
-      return {id, systemName: id, operationData: {}, instance};
-    }
-
     test<TimelineActionSuiteContext>('given start operations [async op awaiting a deferred, recordStart] and end operations [recordEnd], when end() is called before the deferred resolves, then recordEnd runs after recordStart', async context => {
       // given
       const log: string[] = [];
@@ -455,6 +458,155 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
       // expect
       expect(startOp).toHaveBeenCalledTimes(2);
       expect(action.active).toBe(true);
+    });
+  });
+
+  describe('runId', () => {
+    function createAction(
+      eventbus: IEventbus,
+      startOps: IResolvedOperation[] = [createMockOperation('start-1')]
+    ) {
+      return new TimelineAction(
+        'RunAction',
+        startOps,
+        [createMockOperation('end-1')],
+        {start: 0, end: 10},
+        eventbus,
+        createMockServices()
+      );
+    }
+
+    test<TimelineActionSuiteContext>('given a new TimelineAction, then runId is 0', context => {
+      // given
+      const action = createAction(context.eventbus);
+
+      // expect
+      expect(action.runId).toBe(0);
+    });
+
+    test<TimelineActionSuiteContext>('given a new TimelineAction, when start() is called, then runId is 1 synchronously', async context => {
+      // given
+      const action = createAction(context.eventbus);
+
+      // test
+      const started = action.start();
+
+      // expect
+      expect(action.runId).toBe(1);
+      await started;
+    });
+
+    test<TimelineActionSuiteContext>('given an active action, when end() and start() are called back to back, then runId is 2 and active is true', async context => {
+      // given
+      const action = createAction(context.eventbus);
+      await action.start();
+
+      // test
+      const ended = action.end();
+      const restarted = action.start();
+
+      // expect
+      expect(action.runId).toBe(2);
+      expect(action.active).toBe(true);
+      await Promise.all([ended, restarted]);
+    });
+
+    test<TimelineActionSuiteContext>('given an active action, when start() is called again, then runId does not change', async context => {
+      // given
+      const action = createAction(context.eventbus);
+      await action.start();
+
+      // test
+      await action.start();
+
+      // expect
+      expect(action.runId).toBe(1);
+    });
+
+    test<TimelineActionSuiteContext>('given an action whose start operations are still running, when end() and start() are queued behind them, then runId is 2 before the queued operations run', async context => {
+      // given
+      const gate = deferred();
+      const startOp = vi.fn((data: any) => gate.promise.then(() => data));
+      const action = createAction(context.eventbus, [op('wait', startOp)]);
+      const first = action.start();
+
+      // test
+      const ended = action.end();
+      const second = action.start();
+
+      // expect
+      expect(action.runId).toBe(2);
+      expect(startOp).toHaveBeenCalledTimes(1);
+      gate.resolve();
+      await Promise.all([first, ended, second]);
+      expect(action.runId).toBe(2);
+    });
+
+    test<TimelineActionSuiteContext>('given a run superseded while its start operations wait, when the queued operations of both runs execute, then each scope reports the runId of its own run', async context => {
+      // given
+      const gate = deferred();
+      const seen: Array<number | undefined> = [];
+      const action = createAction(context.eventbus, [
+        op('wait', data => gate.promise.then(() => data)),
+        op('record', function (this: IOperationScope, data: any) {
+          seen.push(this.runId);
+          return data;
+        }),
+      ]);
+      const first = action.start();
+      const ended = action.end();
+      const second = action.start();
+
+      // test
+      gate.resolve();
+      await Promise.all([first, ended, second]);
+
+      // expect: run 1 still reports 1, although runId was 2 when it resumed
+      expect(seen).toEqual([1, 2]);
+    });
+
+    test<TimelineActionSuiteContext>('given an operation inside a when block, when the action starts, then the nested scope reports the runId of the run', async context => {
+      // given
+      const seen: Array<number | undefined> = [];
+      const action = createAction(context.eventbus, [
+        {
+          id: 'when',
+          systemName: 'when',
+          operationData: {expression: '1==1'},
+          instance: when as any,
+        },
+        op('record', function (this: IOperationScope, data: any) {
+          seen.push(this.runId);
+          return data;
+        }),
+        {
+          id: 'end-when',
+          systemName: 'endWhen',
+          operationData: {},
+          instance: endWhen as any,
+        },
+      ]);
+
+      // test
+      await action.start();
+      await action.end();
+      await action.start();
+
+      // expect
+      expect(seen).toEqual([1, 2]);
+    });
+
+    test<TimelineActionSuiteContext>('given an inactive action, when end() is called, then runId does not change', async context => {
+      // given
+      const action = createAction(context.eventbus);
+      await action.start();
+      await action.end();
+
+      // test
+      await action.end();
+
+      // expect
+      expect(action.runId).toBe(1);
     });
   });
 });

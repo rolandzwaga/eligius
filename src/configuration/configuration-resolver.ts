@@ -575,7 +575,8 @@ function resolveTimelines(
             services,
             actionConfig,
             `${path}.timelineActions[${index}]`,
-            warn
+            warn,
+            config.uri
           )
         ),
       };
@@ -784,7 +785,8 @@ function resolveTimelineAction(
   services: IEngineServices,
   actionConfiguration: ITimelineActionConfiguration,
   path: string,
-  warn: TWarn
+  warn: TWarn,
+  timelineUri: string
 ) {
   const duration = resolveDuration(
     actionConfiguration.duration,
@@ -807,6 +809,7 @@ function resolveTimelineAction(
     services
   );
   action.id = id;
+  action.timelineUri = timelineUri;
   return action;
 }
 

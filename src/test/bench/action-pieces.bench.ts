@@ -28,7 +28,7 @@ const unavailable = (): never => {
 /**
  * None of the measured operations looks anything up. Asserted rather than
  * annotated, so it type-checks against a dist/ built before and after
- * IEngineServices gained the frame members.
+ * IEngineServices gained the frame and parameter members.
  */
 const services = {
   getAction: unavailable,
@@ -37,6 +37,7 @@ const services = {
   getEngineRoot: unavailable,
   onFrame: unavailable,
   requestFrame: unavailable,
+  getParameterRegistry: unavailable,
 } as IEngineServices;
 
 function resolved(

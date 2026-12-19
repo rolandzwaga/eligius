@@ -1,3 +1,4 @@
+import type {IAction} from '@action/types.ts';
 import type {IResolvedOperation} from '@configuration/types.ts';
 import type {IEventbus} from '@eventbus/index.ts';
 import type {IEngineServices} from '@/engine-services.ts';
@@ -44,6 +45,23 @@ export interface IOperationScope {
    * The list of operations that is currently being executed
    */
   operations: IResolvedOperation[];
+  /**
+   * The action whose operations are running. Scopes pushed for `when` and
+   * `forEach` blocks report the same action. Undefined when an operation
+   * runs outside an action, such as through `applyOperation` with
+   * `createDefaultScope`. For a timeline action it is an `ITimelineAction`,
+   * which carries `duration`, `active` and `runId`.
+   */
+  action?: IAction;
+  /**
+   * The run of a timeline action these operations belong to: the action's
+   * `runId` at the moment `start()` or `end()` was called. It can differ from
+   * the action's current `runId` when this run's operations were queued or
+   * are still awaiting something while the action ended and started again
+   * (a scrub, a loop wrap). Scopes pushed for `when` and `forEach` blocks
+   * report the same value. Undefined outside a timeline action.
+   */
+  runId?: number;
   /**
    * The result of the last when evaluation, if any
    */

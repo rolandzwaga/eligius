@@ -625,6 +625,118 @@ The configuration attaches it like any controller, here in an init action, and a
 
 Host controllers have no generated metadata, so the JSON schema does not type their operation data. `BaseController` itself is not a built-in controller and cannot be named in a configuration.
 
+## Declarative frame parameters
+
+A frame handler is code. To keep a presentation declarative, configuration (and the Eligian DSL) can instead drive named *parameters* of host objects frame by frame: a camera distance in a WebGL scene, the radius of a canvas 2D sketch, a morph weight of an SVG, the frame of a Lottie animation. Two operations do this, `setParameter` and `animateParameter`, and they reach their objects through the engine's parameter registry.
+
+### Parameter targets
+
+A parameter target is any object with a `setParameter(name, value)` method (`IParameterTarget`). It may list the names it accepts in `parameterNames`; any other name is then an error with a "did you mean" hint. Values are numbers, number arrays, strings or booleans (`TParameterValue`). `setParameter` runs synchronously, for animated parameters inside a frame, so keep it cheap: store the value and use it when you draw. An array value from an animation is a buffer that is reused every frame; copy it if you keep it.
+
+Every engine has its own registry, `services.getParameterRegistry()`. Target names are unique per engine: registering a taken name throws. A controller registers with `BaseController.addParameterTarget(services, name, target)`, which unregisters the target again in `detach()`:
+
+```ts
+import {
+  BaseController,
+  EligiusResourceImporter,
+  type IEngineServices,
+  type IEventbus,
+  type IFrameInfo,
+  type TOperationData,
+  type TParameterValue,
+} from 'eligius';
+
+interface IGlobeData extends TOperationData {
+  selectedElement: JQuery;
+  target: string;
+}
+
+export class GlobeController extends BaseController<IGlobeData> {
+  name = 'GlobeController';
+  private cameraDistance = 12;
+
+  init(operationData: IGlobeData): void {
+    this.operationData = operationData;
+  }
+
+  attach(eventbus: IEventbus, services: IEngineServices): void {
+    this.beginAttach(eventbus);
+    this.addParameterTarget(services, this.operationData!.target, {
+      parameterNames: ['cameraDistance'],
+      setParameter: (_name: string, value: TParameterValue) => {
+        this.cameraDistance = value as number;
+      },
+    });
+    // 'update' handlers (the parameters) run before 'render' handlers
+    this.addFrameListener(services, this.draw, {onlyOnChange: true});
+  }
+
+  private draw(frame: IFrameInfo): void {
+    // render the scene with this.cameraDistance
+  }
+}
+
+const importer = new EligiusResourceImporter({controllers: {GlobeController}});
+```
+
+Host code without a controller registers directly; `register` returns the function that unregisters:
+
+```ts
+const unregister = services.getParameterRegistry().register('hud', {
+  setParameter: (name, value) => hud.set(name, value),
+});
+```
+
+The built-in `LottieController` is a target too: give it a `target` name and it accepts `progress` (0..1, over the frames of the current segment) and `frame` (a frame number). Both stop the animation at that frame (`goToAndStop`), so once a value arrives the timeline drives the animation instead of autoplay. A value that arrives while lottie-web is still loading is applied once the animation exists.
+
+### `setParameter`
+
+Writes one value once, immediately, when the operation runs. Any operation list can use it.
+
+```json
+{"id": "p1", "systemName": "setParameter", "operationData": {"target": "globe", "parameter": "cameraDistance", "value": 12}}
+```
+
+An unknown target, or a parameter the target does not list, throws an error that starts with `setParameter:` and carries a "did you mean" hint.
+
+### `animateParameter`
+
+Ramps a parameter from `from` to `to` over the range of the timeline action whose start operations contain it. It only works there: in an init action, an event action or any other action it throws an error that starts with `animateParameter:`.
+
+```json
+{
+  "id": "ta1", "name": "OrbitIn", "duration": {"start": 0, "end": 8}, "endOperations": [],
+  "startOperations": [
+    {"id": "a1", "systemName": "animateParameter", "operationData": {
+      "target": "globe", "parameter": "cameraDistance", "from": 12, "to": 4, "easing": "easeInOutCubic"}},
+    {"id": "a2", "systemName": "animateParameter", "operationData": {
+      "target": "intro", "parameter": "progress", "from": 0, "to": 1}}
+  ]
+}
+```
+
+- `from` and `to` are both numbers, or both number arrays of the same length (a colour, a position); arrays are interpolated element by element.
+- `easing` is optional and defaults to `linear`. The easings are `linear` and the `In`, `Out` and `InOut` variants of `Quad`, `Cubic`, `Sine` and `Expo` (`easeInQuad` ... `easeInOutExpo`). Each returns exactly 0 at 0 and exactly 1 at 1, so a ramp starts exactly at `from` and ends exactly at `to`. The linter reports any other name (E120), and the JSON schema lists them.
+- The value of a frame is `interpolate(from, to, easing(progress))`, where `progress` is the action's progress at the frame position (`getActionProgress`, see "Action progress"). It depends only on the position, so pauses, seeks, scrubbing and backward jumps show the right value without any code.
+- Values are written in the `update` phase of every frame whose position changed, before render handlers draw. A frame without movement writes nothing, and a binding made while the engine is paused is applied in the next frame.
+
+The same helpers are exported for host code: `easings` (a frozen table of the easing functions, keyed by `TEasingName`) and `interpolateValue(from, to, t, out?)`, which writes array results into `out` when given, so a per-frame caller can reuse one buffer.
+
+### Release rules
+
+An `animateParameter` binding belongs to one *run* of its action. `TimelineAction.runId` counts the action's starts and changes synchronously in `start()`, so an action that ends and starts again within one tick (a loop wrap, two quick seeks) is a new run before any frame sees it. In the next frame after a run ends, its binding is released:
+
+- On the same timeline, it writes the value for that frame's position once, then it is dropped: `to` when the playhead passed the end of the range, `from` when a seek went back before its start. When another binding of the same parameter is still active, that binding writes instead, so a short ramp that ends inside a longer one hands the parameter back to the longer one.
+- After `switchTimeline`, it writes nothing: the frame belongs to the other timeline. A binding belongs to the timeline of its action, so it is also released without writing when a frame of another timeline arrives while its action is still ending.
+- A binding made late by a run that was already superseded (its start operations were still awaiting something when the action ended and started again) belongs to that old run, and is released in the next frame without overwriting the current run's value.
+- When the action started again, the new run's start operations bind again, and the frame shows the new run's value. A loop wrap therefore shows the values near the start of the ramp, never a flash of `to`.
+
+So bindings never pile up, whatever the loops, seeks and switches. When several active bindings drive the same parameter of the same target, the one made last writes. A binding whose target is not registered yet waits for it, with one `console.warn` per target name, and writes as soon as the target registers. A binding for a parameter the target does not list, or whose `setParameter` throws, is removed with one `console.error`. Destroying the engine drops every target and binding without writing anything more.
+
+### Start latency
+
+A binding starts when its action's start operations run, and those run when the engine dispatches the action: on the first position update at or after the start of its range. Display frames run between position updates, so up to one dispatch interval (100 ms for `RafPositionSource` by default, a `timeupdate` interval for video) of the ramp's beginning can pass before the binding exists. The binding then evaluates at the current position: the skipped part is not replayed from `from`. Ramps that must show their first frames exactly should start on a dispatch boundary, or begin with a `setParameter` in an earlier action.
+
 ## Configuration API
 
 Obviously having to type all of that JSON by hand can be a tad overwhelming and time consuming. Check out the [ConfigurationFactory](https://rolandzwaga.github.io/eligius/classes/ConfigurationFactory.html) for a strongly typed, fluent and extensible API to construct a configuration programmatically.

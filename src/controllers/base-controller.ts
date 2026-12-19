@@ -7,7 +7,11 @@ import type {
 } from '@eventbus/types.js';
 import type {TOperationData} from '@operation/types.js';
 import type {IEngineServices} from '@/engine-services.ts';
-import type {IFrameSubscriptionOptions, TFrameHandler} from '@/types.ts';
+import type {
+  IFrameSubscriptionOptions,
+  IParameterTarget,
+  TFrameHandler,
+} from '@/types.ts';
 
 /**
  * Abstract base class for controllers providing standardized event listener management
@@ -17,6 +21,7 @@ import type {IFrameSubscriptionOptions, TFrameHandler} from '@/types.ts';
  * - Automatic binding of event handlers to controller instance
  * - Handler arguments are type checked against the event's argument tuple
  * - Display-rate frame subscriptions ({@link BaseController.addFrameListener})
+ *   and parameter targets ({@link BaseController.addParameterTarget})
  *   tracked and released like event listeners
  * - Centralized cleanup preventing memory leaks
  * - An attached-state guard, so a second attach never duplicates listeners
@@ -125,6 +130,53 @@ export abstract class BaseController<T extends TOperationData>
   ): void {
     const boundHandler: TFrameHandler = handler.bind(this);
     const remover = services.onFrame(boundHandler, options);
+    this.eventListeners.push(remover);
+  }
+
+  /**
+   * Register an object as a parameter target of the engine's parameter
+   * registry (see `IEngineServices.getParameterRegistry`), so the
+   * `setParameter` and `animateParameter` operations can drive it by name.
+   * The remover joins the event listeners, so {@link BaseController.detach},
+   * and the detach that {@link BaseController.beginAttach} runs when the
+   * controller is attached again, unregister the target.
+   *
+   * @param services - The engine services passed to `attach`
+   * @param name - The name configuration uses to address the target; unique
+   * per engine
+   * @param target - The target; its `setParameter` is called synchronously,
+   * during a frame for animated parameters
+   * @throws Error when the name is already registered, when the target has
+   * no `setParameter` method, or when the engine was destroyed or there is
+   * no engine (linting)
+   *
+   * @example
+   * ```typescript
+   * class SceneController extends BaseController<ISceneOperationData> {
+   *   name = 'SceneController';
+   *
+   *   init(operationData: ISceneOperationData): void {
+   *     this.operationData = operationData;
+   *   }
+   *
+   *   attach(eventbus: IEventbus, services: IEngineServices): void {
+   *     this.beginAttach(eventbus);
+   *     this.addParameterTarget(services, 'globe', {
+   *       parameterNames: ['cameraDistance'],
+   *       setParameter: (name, value) => {
+   *         this.cameraDistance = value as number;
+   *       },
+   *     });
+   *   }
+   * }
+   * ```
+   */
+  protected addParameterTarget(
+    services: IEngineServices,
+    name: string,
+    target: IParameterTarget
+  ): void {
+    const remover = services.getParameterRegistry().register(name, target);
     this.eventListeners.push(remover);
   }
 

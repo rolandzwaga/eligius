@@ -1,6 +1,7 @@
 import {BaseController} from '@controllers/base-controller.js';
 import type {IEventbus} from '@eventbus/types.js';
 import type {TOperationData} from '@operation/types.js';
+import {createMockTimelineAction} from '@test/fixtures/action-factory.ts';
 import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {createMockEventbus} from '@test/fixtures/eventbus-factory.js';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
@@ -8,7 +9,9 @@ import type {IEngineServices} from '@/engine-services.ts';
 import type {
   IFrameInfo,
   IFrameSubscriptionOptions,
+  IParameterTarget,
   TFrameHandler,
+  TParameterValue,
 } from '@/types.ts';
 
 // Concrete implementation for testing that exposes protected methods through public attach()
@@ -284,6 +287,90 @@ describe('BaseController', () => {
       frameController.detach(mockEventbus);
 
       expect(log).toEqual(['subscribe 0', 'remove 0']);
+    });
+  });
+
+  describe('addParameterTarget', () => {
+    class SceneController extends BaseController<TOperationData> {
+      name = 'SceneController';
+      readonly values: Array<[string, TParameterValue]> = [];
+      readonly target: IParameterTarget = {
+        parameterNames: ['distance'],
+        setParameter: (name, value) => {
+          this.values.push([name, value]);
+        },
+      };
+
+      init(operationData: TOperationData): void {
+        this.operationData = operationData;
+      }
+
+      attach(eventbus: IEventbus, services: IEngineServices): void {
+        this.beginAttach(eventbus);
+        this.addParameterTarget(services, 'globe', this.target);
+      }
+    }
+
+    it('given an attached controller, when addParameterTarget was called, then the registry finds the target', () => {
+      const services = createMockServices();
+      const scene = new SceneController();
+
+      scene.attach(mockEventbus, services);
+
+      expect(services.getParameterRegistry().find('globe')).toBe(scene.target);
+    });
+
+    it('given a controller that called addParameterTarget, when detached, then the target is unregistered', () => {
+      const services = createMockServices();
+      const scene = new SceneController();
+      scene.attach(mockEventbus, services);
+
+      scene.detach(mockEventbus);
+
+      expect(services.getParameterRegistry().find('globe')).toBeUndefined();
+    });
+
+    it('given an attached controller, when attach runs again, then the target is registered again without a duplicate-name error', () => {
+      const services = createMockServices();
+      const scene = new SceneController();
+      scene.attach(mockEventbus, services);
+
+      expect(() => scene.attach(mockEventbus, services)).not.toThrow();
+      expect(services.getParameterRegistry().find('globe')).toBe(scene.target);
+    });
+
+    it('given a target name that is already registered, when addParameterTarget is called, then it throws and the listener list is unchanged', () => {
+      const services = createMockServices();
+      services
+        .getParameterRegistry()
+        .register('globe', {setParameter: () => {}});
+      const scene = new SceneController();
+
+      expect(() => scene.attach(mockEventbus, services)).toThrow(
+        "A parameter target named 'globe' is already registered"
+      );
+      expect((scene as any).eventListeners).toHaveLength(0);
+    });
+
+    it('given a controller registered as a target, when a binding is added and a frame emitted, then the controller receives the value', () => {
+      const services = createMockServices();
+      const scene = new SceneController();
+      scene.attach(mockEventbus, services);
+      const action = createMockTimelineAction({start: 0, end: 10});
+      void action.start();
+
+      services.getParameterRegistry().bind({
+        target: 'globe',
+        parameter: 'distance',
+        from: 10,
+        to: 20,
+        easing: 'linear',
+        action,
+        runId: action.runId,
+      });
+      services.emitFrame({position: 5, positionDelta: 0.1, duration: 20});
+
+      expect(scene.values).toEqual([['distance', 15]]);
     });
   });
 
