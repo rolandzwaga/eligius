@@ -1,12 +1,12 @@
 export const meta = {
   name: 'webgl-support',
-  description: 'Design (research, plans, critique, roadmap) or implement one roadmap phase of WebGL support: frame clock, action progress, canvas controller, scene parameters, asset preloading, 3D-pinned labels, shader resources',
-  whenToUse: 'Feature work for WebGL in Eligius presentations. Run {mode: "design", date} first; the main agent writes specs/008-webgl-support/ (including roadmap.json) from the result. After the owner approves the roadmap, run {mode: "implement", date, phase: <one phase object from roadmap.json>} once per phase on a feature branch, then commit.',
+  description: 'Design (research, plans, critique, roadmap), replan one phase, or implement one roadmap phase of WebGL support: frame clock, action progress, canvas controller, scene parameters, asset preloading, 3D-pinned labels, shader resources',
+  whenToUse: 'Feature work for WebGL in Eligius presentations. Run {mode: "design", date} first; the main agent writes specs/008-webgl-support/ (including roadmap.json) from the result. After the owner approves the roadmap, run {mode: "implement", date, phase: <one phase object from roadmap.json>} once per phase on a feature branch, then commit. When owner decisions invalidate a planned phase, run {mode: "replan", date, phaseNumber, decisions} (6 agents) and splice the returned api_markdown, phase_markdown and phase into roadmap.md and roadmap.json.',
   phases: [
     {title: 'Research', detail: 'design: 3 Sonnet code readers', model: 'sonnet'},
     {title: 'Plan', detail: 'design: 2 planners with opposite angles (core only vs complete)'},
     {title: 'Critique', detail: 'design: 3 adversarial critics (timing, performance, API)'},
-    {title: 'Roadmap', detail: 'design: 1 synthesizer writes the roadmap with structured phases and increments'},
+    {title: 'Roadmap', detail: 'design: 1 synthesizer writes the roadmap with structured phases and increments (replan: 1 reader, 2 planners, 2 critics, 1 synthesizer for one phase)'},
     {title: 'Implement', detail: 'implement: per increment, one TDD implementer then one independent gate checker, sequential'},
     {title: 'Review', detail: 'implement: 3 reviewers with distinct lenses, then 1 verifier refutes their findings'},
     {title: 'Fix', detail: 'implement: 1 fixer applies confirmed findings and runs the full gates'},
@@ -76,6 +76,58 @@ powershell.exe -Command "cd '${ROOT}' ; npm.cmd run fix ; npm.cmd run typecheck 
 If you added or changed an operation, controller, event or a configuration type, run npm.cmd run metadata and
 npm.cmd run generate-schema BEFORE the gates.`
 
+// ================================================================ shared schemas
+const INCREMENT = {
+  type: 'object',
+  properties: {
+    id: {type: 'string', description: 'Like "1.2": phase number, increment number'},
+    name: {type: 'string'},
+    description: {type: 'string', description: 'What to build, concrete enough for an implementer who has only this text and the roadmap'},
+    files: {type: 'array', items: {type: 'string'}, description: 'Repo-relative files to create or change'},
+    tests: {type: 'array', items: {type: 'string'}, description: 'Spec files and Given-When-Then test names to write first'},
+    exit_criteria: {type: 'string'},
+  },
+  required: ['id', 'name', 'description', 'files', 'tests', 'exit_criteria'],
+}
+
+const PHASE = {
+  type: 'object',
+  properties: {
+    number: {type: 'number'},
+    name: {type: 'string'},
+    goal: {type: 'string'},
+    increments: {type: 'array', items: INCREMENT, description: 'Ordered; each leaves all gates green'},
+    estimate: {type: 'string', description: 'Concrete units, e.g. "2 days for one developer with an AI assistant"'},
+  },
+  required: ['number', 'name', 'goal', 'increments', 'estimate'],
+}
+
+const VERDICT = {
+  type: 'object',
+  properties: {
+    score: {type: 'number', description: '1 (do not build) to 10 (build as written)'},
+    fatal_flaws: {type: 'array', items: {type: 'string'}, description: 'Each with the evidence from the codebase'},
+    major_issues: {type: 'array', items: {type: 'string'}},
+    minor_issues: {type: 'array', items: {type: 'string'}},
+    what_is_good: {type: 'array', items: {type: 'string'}},
+  },
+  required: ['score', 'fatal_flaws', 'major_issues', 'minor_issues', 'what_is_good'],
+}
+
+const CRITIQUE_SCHEMA = {
+  type: 'object',
+  properties: {
+    lens: {type: 'string'},
+    plan_a: VERDICT,
+    plan_b: VERDICT,
+    preferred: {type: 'string', description: '"A", "B", "hybrid" or "neither", with the reason'},
+    things_to_cut: {type: 'array', items: {type: 'string'}},
+    things_missing: {type: 'array', items: {type: 'string'}},
+    recommendations: {type: 'array', items: {type: 'string'}},
+  },
+  required: ['lens', 'plan_a', 'plan_b', 'preferred', 'things_to_cut', 'things_missing', 'recommendations'],
+}
+
 // ================================================================ design mode
 if (mode === 'design') {
   const RESEARCH_SCHEMA = {
@@ -102,31 +154,6 @@ if (mode === 'design') {
     required: ['area', 'summary', 'findings', 'gap_verdicts', 'hazards', 'open_questions'],
   }
 
-  const INCREMENT = {
-    type: 'object',
-    properties: {
-      id: {type: 'string', description: 'Like "1.2": phase number, increment number'},
-      name: {type: 'string'},
-      description: {type: 'string', description: 'What to build, concrete enough for an implementer who has only this text and the roadmap'},
-      files: {type: 'array', items: {type: 'string'}, description: 'Repo-relative files to create or change'},
-      tests: {type: 'array', items: {type: 'string'}, description: 'Spec files and Given-When-Then test names to write first'},
-      exit_criteria: {type: 'string'},
-    },
-    required: ['id', 'name', 'description', 'files', 'tests', 'exit_criteria'],
-  }
-
-  const PHASE = {
-    type: 'object',
-    properties: {
-      number: {type: 'number'},
-      name: {type: 'string'},
-      goal: {type: 'string'},
-      increments: {type: 'array', items: INCREMENT, description: 'Ordered; each leaves all gates green'},
-      estimate: {type: 'string', description: 'Concrete units, e.g. "2 days for one developer with an AI assistant"'},
-    },
-    required: ['number', 'name', 'goal', 'increments', 'estimate'],
-  }
-
   const PLAN_SCHEMA = {
     type: 'object',
     properties: {
@@ -144,32 +171,6 @@ if (mode === 'design') {
       open_decisions: {type: 'array', items: {type: 'string'}},
     },
     required: ['title', 'angle', 'pitch', 'goals', 'non_goals', 'api_design', 'semantics', 'configuration_example', 'testing_strategy', 'phases', 'risks', 'open_decisions'],
-  }
-
-  const VERDICT = {
-    type: 'object',
-    properties: {
-      score: {type: 'number', description: '1 (do not build) to 10 (build as written)'},
-      fatal_flaws: {type: 'array', items: {type: 'string'}, description: 'Each with the evidence from the codebase'},
-      major_issues: {type: 'array', items: {type: 'string'}},
-      minor_issues: {type: 'array', items: {type: 'string'}},
-      what_is_good: {type: 'array', items: {type: 'string'}},
-    },
-    required: ['score', 'fatal_flaws', 'major_issues', 'minor_issues', 'what_is_good'],
-  }
-
-  const CRITIQUE_SCHEMA = {
-    type: 'object',
-    properties: {
-      lens: {type: 'string'},
-      plan_a: VERDICT,
-      plan_b: VERDICT,
-      preferred: {type: 'string', description: '"A", "B", "hybrid" or "neither", with the reason'},
-      things_to_cut: {type: 'array', items: {type: 'string'}},
-      things_missing: {type: 'array', items: {type: 'string'}},
-      recommendations: {type: 'array', items: {type: 'string'}},
-    },
-    required: ['lens', 'plan_a', 'plan_b', 'preferred', 'things_to_cut', 'things_missing', 'recommendations'],
   }
 
   const ROADMAP_SCHEMA = {
@@ -309,8 +310,140 @@ field must agree exactly. Put every decision the owner must make before phase 1 
   return {mode, specDir: SPEC_DIR, research: reports, plans, critiques, roadmap}
 }
 
+// ================================================================ replan mode
+if (mode === 'replan') {
+  const n = (args && args.phaseNumber) || 3
+  const decisions = (args && args.decisions) || 'See the "Open decisions for the owner" section of the roadmap.'
+
+  const CONTEXT = `
+REPLAN OF ROADMAP PHASE ${n}. Read ${SPEC_DIR}/roadmap.md in full first, and ${SPEC_DIR}/critiques.md for the critics' findings
+on the original phase ${n}. The current phase ${n} section and its "Phase ${n} additions" API section are the pre-decision design,
+marked "Needs re-plan"; they are input, not a constraint. Phases before ${n} are implemented and committed on this branch
+(git log main..HEAD lists them): design against the code as built, not against the roadmap text for earlier phases.
+
+OWNER DECISIONS THAT DRIVE THIS REPLAN (binding; do not argue them away, design the best version of them):
+${decisions}
+`
+
+  const REPLAN_RESEARCH_SCHEMA = {
+    type: 'object',
+    properties: {
+      summary: {type: 'string', description: 'What exists after the earlier phases that phase ${n} builds on, 2-4 paragraphs'},
+      findings: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            topic: {type: 'string'},
+            detail: {type: 'string', description: 'With file:line citations'},
+            implication: {type: 'string', description: 'What it means for the replanned phase'},
+          },
+          required: ['topic', 'detail', 'implication'],
+        },
+      },
+      hazards: {type: 'array', items: {type: 'string'}},
+      open_questions: {type: 'array', items: {type: 'string'}},
+    },
+    required: ['summary', 'findings', 'hazards', 'open_questions'],
+  }
+
+  const REPLAN_PLAN_SCHEMA = {
+    type: 'object',
+    properties: {
+      title: {type: 'string'},
+      angle: {type: 'string'},
+      pitch: {type: 'string', description: 'One paragraph'},
+      api_design: {type: 'string', description: 'Markdown. Every new or changed public type, method, registration kind, controller and operation with its TypeScript signature and where it is exported'},
+      configuration_example: {type: 'string', description: 'Markdown. A complete JSON configuration fragment plus the host code that registers a renderer'},
+      eligian_handoff: {type: 'string', description: 'Markdown. What the Eligian DSL and its grammar must change, concretely'},
+      testing_strategy: {type: 'string', description: 'Markdown. How each piece is tested under jsdom (mocked getContext, ResizeObserver, IntersectionObserver, manual frame scheduler)'},
+      phase: PHASE,
+      risks: {type: 'array', items: {type: 'string'}},
+      open_decisions: {type: 'array', items: {type: 'string'}},
+    },
+    required: ['title', 'angle', 'pitch', 'api_design', 'configuration_example', 'eligian_handoff', 'testing_strategy', 'phase', 'risks', 'open_decisions'],
+  }
+
+  const REPLAN_SCHEMA = {
+    type: 'object',
+    properties: {
+      decision_summary: {type: 'string', description: 'Markdown, under 250 words: what was taken from which plan and what the critics changed'},
+      api_markdown: {type: 'string', description: `The complete replacement for the roadmap's "### Phase ${n} additions" API subsection, starting with that heading (### level), TypeScript signatures in code blocks`},
+      phase_markdown: {type: 'string', description: `The complete replacement for the roadmap's "### Phase ${n}: ..." section, starting with that heading (### level): goal, estimate, then each increment as "#### ${n}.M name" with description, files, tests and exit criteria, exactly matching the phase field`},
+      phase: PHASE,
+      new_open_decisions: {type: 'array', items: {type: 'string'}, description: 'Decisions the owner must make before this phase starts; empty when none'},
+    },
+    required: ['decision_summary', 'api_markdown', 'phase_markdown', 'phase', 'new_open_decisions'],
+  }
+
+  phase('Research')
+  const research = await agent(`${IDEA}\n${RULES}\nDate: ${today}.\n${CONTEXT}
+You are the code reader for this replan. Do not modify any file. Read the code the earlier phases added (src/util/frame-clock.ts,
+src/util/parameter-registry.ts, src/util/easing.ts, src/engine-services.ts, src/controllers/base-controller.ts and the engine's onFrame wiring)
+and the code the decisions touch:
+- Registration kinds: src/importer/ (EligiusResourceImporter, createImporter, registration-shape.ts), src/lint/lint-importer.ts and
+  src/lint/built-in-names.ts, src/engine-services.ts createInstance, and how a controller name in configuration is resolved to a class
+  (getControllerInstance, the resolver). What would a new 'renderers' kind touch, end to end, and how would a built-in controller look one up by name?
+- Controller metadata: src/tools/ (the ctrls-metadata generator and property-type mapping). Which property types can controller metadata
+  express? The original plan's pinned-label tuple type broke metadata generation (critiques.md); find what shapes work for a 3D anchor.
+- Labels: src/controllers/label-controller.ts, src/util/sanitize-html.ts, language-change handling.
+- Canvas concerns: how resize reaches controllers today (timeline-resize events), devicePixelRatio, and what jsdom lacks (getContext, ResizeObserver, IntersectionObserver).
+- Eligian: F:\\projects\\eligian if present locally (how controllers and their arguments are expressed in the grammar); otherwise say so.
+Report precisely, with file:line.`,
+    {label: 'replan:research', phase: 'Research', model: 'sonnet', schema: REPLAN_RESEARCH_SCHEMA})
+  if (!research) return {error: 'replan research failed'}
+  const DOSSIER = `\nREPLAN DOSSIER (Sonnet reader; verify anything surprising):\n${JSON.stringify(research, null, 1)}\n`
+
+  phase('Plan')
+  const RP_ANGLES = [
+    {key: 'A', angle: 'LEAN. The smallest correct version of the decisions: a renderer interface that a host class implements (lifecycle, resize, render per frame, dispose, optional parameter target), registered under a new renderers kind and created by a built-in CanvasController by name; a built-in pinned-label controller with an anchor shape the metadata generator can express and a projection provided by the renderer. No new lint codes unless a renderer name check is nearly free. Fewest increments that keep every gate green.'},
+    {key: 'B', angle: 'COMPLETE. The decisions done thoroughly: renderers as a first-class kind everywhere (importer, createImporter, lint stub importer, lint rule for unknown renderer names, metadata for renderer parameter names so setParameter targets can be checked), CanvasController with context loss, resize, off-screen skip and DPR, pinned labels with occlusion, off-screen hiding and batched transform writes, F7 shader templates locked by tests, the F5 recipe, release 4.4.0 and the Eligian hand-off document.'},
+  ]
+  const rplans = (await parallel(RP_ANGLES.map(a => () =>
+    agent(`${IDEA}\n${RULES}\nDate: ${today}.\n${CONTEXT}\n${DOSSIER}
+You are a planner for phase ${n}. Do not modify any file. Verify the dossier against the code before relying on it.
+Split the phase into increments of half a day or less, each naming its files and the Given-When-Then tests to write first, ordered so
+each leaves typecheck, lint and all tests green. Increment ids are "${n}.1", "${n}.2", ... Estimates in days for one developer with an AI assistant.
+YOUR ANGLE (${a.key}): ${a.angle}`,
+      {label: `replan:plan:${a.key}`, phase: 'Plan', effort: 'high', schema: REPLAN_PLAN_SCHEMA})
+      .then(r => r && {...r, key: a.key})))).filter(Boolean)
+  log(`Replan plans: ${rplans.map(p => `${p.key} (${p.phase.increments.length} increments)`).join(', ') || 'none'}`)
+  if (rplans.length === 0) return {error: 'no replan plans', research}
+  const RPLANS = rplans.map(p => `\n=== PLAN ${p.key} (${p.angle.split('.')[0]}) ===\n${JSON.stringify(p, null, 1)}`).join('\n')
+
+  phase('Critique')
+  const RP_LENSES = [
+    {key: 'runtime', lens: 'RUNTIME: per-frame cost and DOM writes of pinned labels (reflow, transforms only), canvas resize and devicePixelRatio, WebGL context loss and restore, off-screen and paused rendering, renderer lifecycle across attach/detach/re-attach and engine destroy, several engines on a page, interaction with the frame clock phases and the parameter registry as built.'},
+    {key: 'api', lens: 'API, TOOLING AND ELIGIAN: the renderers kind consistent across EligiusResourceImporter, createImporter, registration-shape and the lint stub importer; whether the controller metadata generator can really express every new controller property (the original pinned-label plan failed here); schema and lint impact; Eligian grammar changes; breaking changes; whether each increment is testable under jsdom and small enough.'},
+  ]
+  const rcrits = (await parallel(RP_LENSES.map(l => () =>
+    agent(`${IDEA}\n${RULES}\nDate: ${today}.\n${CONTEXT}\n${DOSSIER}\n${RPLANS}
+You are an ADVERSARIAL critic. Do not modify any file. Your lens: ${l.lens}
+Assume both plans are flawed and prove it with evidence from the code. Score each 1-10, separate fatal flaws from major and minor issues,
+and say which plan (or hybrid) you prefer. The owner decisions are fixed; attack the designs, not the decisions.`,
+      {label: `replan:critique:${l.key}`, phase: 'Critique', effort: 'high', schema: CRITIQUE_SCHEMA})
+      .then(r => r && {...r, key: l.key})))).filter(Boolean)
+  log(`Replan critiques: ${rcrits.map(c => `${c.key} A=${c.plan_a.score} B=${c.plan_b.score}`).join(' | ')}`)
+
+  phase('Roadmap')
+  const replan = await agent(`${IDEA}\n${RULES}\nDate: ${today}.\n${CONTEXT}\n${DOSSIER}\n${RPLANS}
+
+=== CRITIQUES ===
+${rcrits.map(c => JSON.stringify(c, null, 1)).join('\n\n')}
+
+You are the synthesizer. Do not modify any file. Produce the replacement for phase ${n} that an automated implementer will run one
+increment at a time, seeing only one increment, the phase goal and the roadmap file. Every fatal flaw a critic raised is fixed or
+argued down with code evidence (open the files). Take the best of both plans. Increments are small (half a day or less), self-contained,
+list files and tests to write first, and leave all gates green. The last increment covers the release notes for 4.4.0 and the Eligian
+hand-off. phase_markdown, api_markdown and the phase field must agree exactly. Put every decision the owner must make in new_open_decisions.`,
+    {label: 'replan:synthesize', phase: 'Roadmap', effort: 'high', schema: REPLAN_SCHEMA})
+
+  log(`Replan: ${replan ? `${replan.phase.increments.length} increments, ${replan.phase.estimate}; ${replan.new_open_decisions.length} new open decisions` : 'synthesizer failed'}`)
+  return {mode, phaseNumber: n, research, plans: rplans, critiques: rcrits, replan}
+}
+
 // ================================================================ implement mode
-if (mode !== 'implement') return {error: `unknown mode "${mode}"; use "design" or "implement"`}
+if (mode !== 'implement') return {error: `unknown mode "${mode}"; use "design", "replan" or "implement"`}
 
 const ph = args && args.phase
 if (!ph || !Array.isArray(ph.increments) || ph.increments.length === 0) {
