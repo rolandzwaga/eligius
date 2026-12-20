@@ -1,5 +1,11 @@
 # Change Log
 
+## 4.4.1
+
+### Fixed
+
+- A released `animateParameter` binding whose parameter target was unregistered before the frame that would write its release value (for example a `stop()` whose end operations remove the controller right after a seek ended the ramp) no longer warns that the target "is registered yet; its animated parameters are applied once it is". It is dropped without writing. An active binding whose target is not registered yet still waits for it with one warning per target name.
+
 ## 4.4.0
 
 This minor release breaks the public API on purpose: Eligian is its only consumer.

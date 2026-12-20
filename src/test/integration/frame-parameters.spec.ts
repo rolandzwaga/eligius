@@ -72,6 +72,12 @@ interface IRampOptions {
   end: number;
   from: number;
   to: number;
+  /**
+   * Adds a timeline action `Scene` over the whole timeline whose end
+   * operations remove the SceneController, so `stop()` unregisters the
+   * parameter target.
+   */
+  removeSceneOnStop?: boolean;
 }
 
 /**
@@ -109,6 +115,16 @@ function createConfiguration(ramp: IRampOptions) {
       from: ramp.from,
       to: ramp.to,
     });
+
+  if (ramp.removeSceneOnStop) {
+    factory
+      .createTimelineAction('main', 'Scene')
+      .addDuration(0, ramp.duration)
+      .addEndOperation('selectElement', {selector: '#stage'})
+      .addEndOperation('removeControllerFromElement', {
+        controllerName: 'SceneController',
+      });
+  }
 
   return factory.getConfiguration();
 }
@@ -386,6 +402,37 @@ describe('Declarative frame parameters (integration)', () => {
       playing: false,
     });
     expect(written).toEqual([expect.closeTo(rampValue(engine.position), 9)]);
+  });
+
+  test('given a ramp that ended through a seek and a stop() whose end operations remove the target controller before the next frame, when that frame arrives, then nothing is written or warned and no binding is left', async () => {
+    // given
+    const warn = vi.spyOn(console, 'warn');
+    const {engine} = await createEngine({...RAMP, removeSceneOnStop: true});
+    await engine.start();
+    await advanceTicks(30);
+    flushFrame();
+    engine.pause();
+    await settle();
+    flushFrame();
+    expect(registry().bindingCount).toBe(1);
+    expect(registry().find(TARGET)).toBeDefined();
+    const writeCount = writes.length;
+
+    // when: seek past the ramp (releases its binding), then stop before
+    // the frame that would write the release value
+    await engine.seek(7);
+    await settle();
+    await engine.stop();
+    await settle();
+    expect(registry().find(TARGET)).toBeUndefined();
+    flushFrame();
+
+    // then
+    expect(warn).not.toHaveBeenCalledWith(
+      expect.stringContaining('registered yet')
+    );
+    expect(writes).toHaveLength(writeCount);
+    expect(registry().bindingCount).toBe(0);
   });
 
   test('given destroy(), then later frame callbacks write nothing', async () => {

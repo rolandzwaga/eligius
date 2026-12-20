@@ -340,7 +340,8 @@ export interface IParameterBindingInput {
  * another timeline (after a switch, also while the old timeline's action is
  * still ending) releases it without writing. When several active bindings
  * drive the same parameter of the same target, the one made last wins. A
- * binding whose target is not registered yet waits for it.
+ * binding whose target is not registered yet waits for it; a released binding
+ * whose target is gone is dropped without writing.
  */
 export interface IParameterRegistry {
   /**
