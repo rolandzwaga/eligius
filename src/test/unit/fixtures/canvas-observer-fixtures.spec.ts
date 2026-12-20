@@ -15,6 +15,16 @@ import {
 import {describe, expect, test, vi} from 'vitest';
 import type {IProjectedPoint} from '@/controllers/types.ts';
 
+// The globals as the environment provides them, before any test stubs one.
+// jsdom has none of the three constructors locally, but the cleanup check
+// must not depend on that: it only checks that unstubGlobals restored them.
+const originalGlobals = {
+  ResizeObserver: globalThis.ResizeObserver,
+  IntersectionObserver: globalThis.IntersectionObserver,
+  matchMedia: globalThis.matchMedia,
+  devicePixelRatio: globalThis.devicePixelRatio,
+};
+
 function createCanvas(): HTMLCanvasElement {
   return document.createElement('canvas');
 }
@@ -461,10 +471,12 @@ describe('observer-factory', () => {
 });
 
 describe('observer-factory cleanup', () => {
-  test('given stubs installed by earlier tests in this file, then unstubGlobals removed them and devicePixelRatio is jsdom 1 again', () => {
-    expect(globalThis.ResizeObserver).toBeUndefined();
-    expect(globalThis.IntersectionObserver).toBeUndefined();
-    expect(globalThis.matchMedia).toBeUndefined();
-    expect(globalThis.devicePixelRatio).toBe(1);
+  test('given stubs installed by earlier tests in this file, then unstubGlobals restored the globals the environment provided', () => {
+    expect(globalThis.ResizeObserver).toBe(originalGlobals.ResizeObserver);
+    expect(globalThis.IntersectionObserver).toBe(
+      originalGlobals.IntersectionObserver
+    );
+    expect(globalThis.matchMedia).toBe(originalGlobals.matchMedia);
+    expect(globalThis.devicePixelRatio).toBe(originalGlobals.devicePixelRatio);
   });
 });
