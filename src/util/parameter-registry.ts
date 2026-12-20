@@ -110,8 +110,8 @@ const noop = () => {};
  * binding of the parameter writes its first value. The frame that `set()`
  * itself requests therefore does not undo it, whether the engine is paused
  * or plays at rest.
- * 4. A binding whose target is not registered waits (logged once per target
- *    name). A parameter the target's `parameterNames` does not list, or a
+ * 4. An active binding whose target is not registered waits (logged once per
+ *    target name); a released one is dropped without a write. A parameter the target's `parameterNames` does not list, or a
  *    `setParameter` that throws, drops the binding with one `console.error`;
  *    the frame handler itself never throws.
  *
@@ -367,12 +367,16 @@ export class ParameterRegistry implements IParameterRegistry {
         }
       }
       // Released bindings, last registered first: write the value for this
-      // frame's position when nothing active drives the parameter.
+      // frame's position when nothing active drives the parameter. A
+      // released binding never waits for its target: when the target is
+      // gone (unregistered before this frame) it is dropped without a write
+      // and without the "registered yet" warning.
       for (let i = 0; i < released.length; i++) {
         const binding = released[i];
         if (
           !binding.removed &&
           frame.timelineUri === binding.uri &&
+          this._targets.has(binding.target) &&
           binding.slot.stamp !== stamp &&
           (moved || !binding.slot.held)
         ) {

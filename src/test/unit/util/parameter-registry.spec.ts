@@ -406,6 +406,41 @@ describe('ParameterRegistry', () => {
       expect(ctx.removers[0]).toHaveBeenCalledOnce();
     });
 
+    test('given a released binding whose target was unregistered before the next frame, when that frame arrives, then nothing is written, nothing is logged and the binding is dropped', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const target = createTarget();
+      const unregister = ctx.registry.register('t', target);
+      const action = await startAction();
+      bindTo(ctx, action);
+      ctx.emitFrame({position: 5, positionDelta: 0.1});
+      target.setParameter.mockClear();
+      await action.end();
+      unregister();
+
+      ctx.emitFrame({position: 10, positionDelta: 0.1});
+
+      expect(target.setParameter).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+      expect(ctx.registry.bindingCount).toBe(0);
+      expect(ctx.removers[0]).toHaveBeenCalledOnce();
+    });
+
+    test('given a released binding of an unregistered target that logged nothing, when a later active binding of that target waits for it, then that binding still warns once', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const unregister = ctx.registry.register('t', createTarget());
+      const first = await startAction();
+      bindTo(ctx, first);
+      await first.end();
+      unregister();
+      ctx.emitFrame({position: 10, positionDelta: 0.1});
+
+      bindTo(ctx, await startAction({start: 10, end: 20}));
+      ctx.emitFrame({position: 11, positionDelta: 0.1});
+
+      expect(warn).toHaveBeenCalledOnce();
+      expect(warn.mock.calls[0][0]).toContain('registered yet');
+    });
+
     test('given a binding whose action ended through a backward seek, when the seek frame arrives before the range, then setParameter receives the from value', async () => {
       const target = createTarget();
       ctx.registry.register('t', target);
