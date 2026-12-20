@@ -78,7 +78,7 @@ eligius/
     vitest.config.ts        # Vitest config (lives in src/, not root)
   build/                    # Importer template
   dist/                     # Build output
-  docs/                     # Generated TypeDoc site
+  docs/                     # Generated TypeDoc site (gitignored, deployed to GitHub Pages by .github/workflows/docs.yml)
   jsonschema/               # Generated configuration schema
   specs/                    # Feature specs and TESTING-GUIDE.md
   tsdown.config.ts          # Four independent builds: index+runtime (one build, shared chunks), metadata, configuration-api, lint
@@ -486,7 +486,7 @@ const config = factory.getConfiguration();
 - Record breaking changes and migration steps in `CHANGELOG.md`.
 
 ### TypeDoc
-All public APIs carry TypeDoc comments with `@param`, `@returns`, `@throws`, and an `@example` for non-trivial APIs. Operations use `@category`. Docs are generated into `docs/` by `npm run typedoc` (two configs: `typedoc.json` and `typedoc-metadata.json`).
+All public APIs carry TypeDoc comments with `@param`, `@returns`, `@throws`, and an `@example` for non-trivial APIs. Operations use `@category`. Docs are generated into `docs/` by `npm run typedoc` (two configs: `typedoc.json` and `typedoc-metadata.json`). `docs/` is not committed: `.github/workflows/docs.yml` runs `npm run metadata` and `npm run docs` on every push to `main` that touches code or doc config (or by hand, `workflow_dispatch`) and deploys the result to GitHub Pages, which must have its source set to "GitHub Actions".
 
 ## Research and Documentation Standards
 
