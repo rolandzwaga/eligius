@@ -1,0 +1,8 @@
+{
+  // TypeDoc's program: the sources without specs and benchmarks. Some of
+  // those import the package by its own name ('eligius', 'eligius/lint'),
+  // which only resolves after a build, and none of them is documented.
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*"],
+  "exclude": ["src/test/**/*"]
+}
