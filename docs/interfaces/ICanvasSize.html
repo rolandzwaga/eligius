@@ -16,7 +16,7 @@ in place before <a href="IRenderer.html#resize" class="tsd-kind-method">IRendere
 </div></section>
 <div class="tsd-signature"><span class="tsd-signature-keyword">interface</span> <span class="tsd-kind-interface">ICanvasSize</span> <span class="tsd-signature-symbol">{</span><br/>    <a class="tsd-kind-property" href="#cssheight">cssHeight</a><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#csswidth">cssWidth</a><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#height">height</a><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#pixelratio">pixelRatio</a><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#width">width</a><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/><span class="tsd-signature-symbol">}</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/types.ts#L45">controllers/types.ts:45</a></li></ul></aside>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/79eba7b91186932a0b6bce1ce7b9ef977f312366/src/controllers/types.ts#L45">controllers/types.ts:45</a></li></ul></aside>
 <section class="tsd-panel-group tsd-index-group">
 <section class="tsd-panel tsd-index-panel">
 <details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
@@ -39,35 +39,35 @@ in place before <a href="IRenderer.html#resize" class="tsd-kind-method">IRendere
 <div class="tsd-comment tsd-typography"><p><code>canvas.clientHeight</code>: the host element's padding box, in CSS pixels.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/types.ts#L53">controllers/types.ts:53</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/79eba7b91186932a0b6bce1ce7b9ef977f312366/src/controllers/types.ts#L53">controllers/types.ts:53</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="csswidth"><code class="tsd-tag">Readonly</code><span>css<wbr/>Width</span><a href="#csswidth" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">cssWidth</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span></div>
 <div class="tsd-comment tsd-typography"><p><code>canvas.clientWidth</code>: the host element's padding box, in CSS pixels.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/types.ts#L51">controllers/types.ts:51</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/79eba7b91186932a0b6bce1ce7b9ef977f312366/src/controllers/types.ts#L51">controllers/types.ts:51</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="height"><code class="tsd-tag">Readonly</code><span>height</span><a href="#height" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">height</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span></div>
 <div class="tsd-comment tsd-typography"><p><code>canvas.height</code> in device pixels: <code>max(1, round(cssHeight * pixelRatio))</code>.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/types.ts#L49">controllers/types.ts:49</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/79eba7b91186932a0b6bce1ce7b9ef977f312366/src/controllers/types.ts#L49">controllers/types.ts:49</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="pixelratio"><code class="tsd-tag">Readonly</code><span>pixel<wbr/>Ratio</span><a href="#pixelratio" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">pixelRatio</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span></div>
 <div class="tsd-comment tsd-typography"><p><code>min(devicePixelRatio || 1, maxPixelRatio)</code>.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/types.ts#L55">controllers/types.ts:55</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/79eba7b91186932a0b6bce1ce7b9ef977f312366/src/controllers/types.ts#L55">controllers/types.ts:55</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="width"><code class="tsd-tag">Readonly</code><span>width</span><a href="#width" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">width</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span></div>
 <div class="tsd-comment tsd-typography"><p><code>canvas.width</code> in device pixels: <code>max(1, round(cssWidth * pixelRatio))</code>.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/types.ts#L47">controllers/types.ts:47</a></li></ul></aside></section></section></details></div>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/79eba7b91186932a0b6bce1ce7b9ef977f312366/src/controllers/types.ts#L47">controllers/types.ts:47</a></li></ul></aside></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">
