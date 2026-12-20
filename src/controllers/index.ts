@@ -18,6 +18,8 @@ export type {
 export {MutationObserverController} from '@controllers/mutation-observer-controller.ts';
 export type {INavigationControllerOperationData} from '@controllers/navigation-controller.ts';
 export {NavigationController} from '@controllers/navigation-controller.ts';
+export type {IPinnedLabelControllerOperationData} from '@controllers/pinned-label-controller.ts';
+export {PinnedLabelController} from '@controllers/pinned-label-controller.ts';
 export type {IProgressbarControllerOperationData} from '@controllers/progressbar-controller.ts';
 export {ProgressbarController} from '@controllers/progressbar-controller.ts';
 export type {IRoutingControllerOperationData} from '@controllers/routing-controller.ts';

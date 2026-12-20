@@ -17,6 +17,8 @@ This is a list of all the available controllers with links to their respective d
 
 - [NavigationController](https://rolandzwaga.github.io/eligius/classes/NavigationController.html "Renders a navigation menu in the selected element and keeps it in sync with the active navigation entry.")
 
+- [PinnedLabelController](https://rolandzwaga.github.io/eligius/classes/PinnedLabelController.html "This controller pins the selected element, a DOM label, to a point of a scene drawn by a `CanvasController`. The `target` property names the CanvasController's `target`, whose renderer projects the anchor to a position on the canvas; the label is moved there in every frame that changed the projection, and hidden while the anchor is behind the camera, off the canvas, or not known to the renderer.")
+
 - [ProgressbarController](https://rolandzwaga.github.io/eligius/classes/ProgressbarController.html "This controller renders a progressbar that displays the progress of the current timeline in the given selected element.")
 
 - [RoutingController](https://rolandzwaga.github.io/eligius/classes/RoutingController.html "Keeps the browser history in sync with the navigation entries: each entry gets a `#/<id>/<position>` URL, and back/forward navigation requests the entry in the URL.")

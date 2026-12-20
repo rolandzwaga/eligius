@@ -543,7 +543,9 @@ export class CanvasController extends BaseController<ICanvasControllerOperationD
    * Releases the attachment: aborts the renderer's signal, removes listeners,
    * frame subscriptions and the parameter target, disposes the renderer once
    * its `setup` has settled, loses a WebGL context this controller created,
-   * removes the canvas and restores the host's inline position.
+   * removes the canvas and restores the host's inline position. Then it
+   * requests one frame, so pinned labels on its target hide also while the
+   * engine is paused.
    *
    * Idempotent and safe after a partial attach. Every step runs even when an
    * earlier one throws. A renderer whose `setup` or context restore is still
@@ -573,6 +575,7 @@ export class CanvasController extends BaseController<ICanvasControllerOperationD
     const host = this._host;
     const previousPosition = this._previousPosition;
     const releases = this._releases;
+    const services = this._services;
 
     this._releases = [];
     this._abortController = null;
@@ -619,6 +622,14 @@ export class CanvasController extends BaseController<ICanvasControllerOperationD
       run(() => {
         host.style.position = previousPosition;
       });
+    }
+    // The target is unregistered now. One frame lets the remaining frame
+    // subscribers see that, so pinned labels hide also while the engine is
+    // paused, stopped or not started.
+    try {
+      services?.requestFrame();
+    } catch {
+      // the engine was destroyed
     }
 
     if (errors.length === 1) {

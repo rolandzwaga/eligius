@@ -35,7 +35,19 @@ export interface ILintContext {
   actionNames: ReadonlySet<string>;
   /** Names declared through the `customOperations` option */
   customOperations: ReadonlySet<string>;
+  /**
+   * Names declared through the `customRenderers` option, `undefined` when
+   * the option was left out (renderer names are then not checked)
+   */
+  customRenderers: ReadonlySet<string> | undefined;
 }
+
+/**
+ * The name of the built-in controller whose `renderer` E320 checks. A string
+ * constant, not an import of the controller, so the lint entry stays free of
+ * jquery and lottie-web.
+ */
+export const CANVAS_CONTROLLER_NAME = 'CanvasController';
 
 type TOperation = IOperationConfiguration<TOperationData>;
 type TMetadata = IOperationMetadata<Record<string, unknown>>;
@@ -200,6 +212,9 @@ export function lintOperationList(
   }
 
   const flow = new DataFlow(list.startsEmpty);
+  // The controller the last getControllerInstance with a literal systemName
+  // asked for; any other getControllerInstance clears it
+  let controller: string | undefined;
 
   list.operations.forEach((operation, index) => {
     if (!isOperationConfiguration(operation)) {
@@ -287,6 +302,20 @@ export function lintOperationList(
     }
     if (systemName === 'requestAction') {
       lintRequestAction(data, dataPath, context, report);
+    }
+    if (systemName === 'getControllerInstance') {
+      const name = data?.systemName;
+      controller =
+        typeof name === 'string' && getParsedChain(name) === null
+          ? name
+          : undefined;
+    }
+    if (
+      systemName === 'addControllerToElement' &&
+      controller === CANVAS_CONTROLLER_NAME &&
+      context.customRenderers !== undefined
+    ) {
+      lintCanvasRenderer(data, dataPath, context.customRenderers, report);
     }
 
     if (metadata !== undefined) {
@@ -481,6 +510,31 @@ function lintRequestAction(
     'error',
     childPath(dataPath, 'systemName'),
     `requestAction: there is no action named '${name}'. ${didYouMean || 'Action names come from actions[].name and eventActions[].name.'}`
+  );
+}
+
+function lintCanvasRenderer(
+  data: Record<string, unknown> | undefined,
+  dataPath: string,
+  customRenderers: ReadonlySet<string>,
+  report: TReport
+): void {
+  const renderer = data?.renderer;
+  if (
+    typeof renderer !== 'string' ||
+    getParsedChain(renderer) !== null ||
+    customRenderers.has(renderer)
+  ) {
+    return;
+  }
+  const didYouMean = formatDidYouMean(
+    findClosestNames(renderer, [...customRenderers])
+  );
+  report(
+    'E320',
+    'error',
+    childPath(dataPath, 'renderer'),
+    `addControllerToElement: ${CANVAS_CONTROLLER_NAME} renderer '${renderer}' is not in the customRenderers lint option. ${didYouMean || 'Register it under renderers and add it to customRenderers.'}`
   );
 }
 

@@ -1,6 +1,10 @@
 import {lintConfiguration} from '@lint/lint-configuration.ts';
 import type {ILintDiagnostic} from '@lint/types.ts';
 import {
+  createCanvasSceneConfiguration,
+  GLOBE_SHADER_NAME,
+} from '@test/fixtures/canvas-scene-configuration.ts';
+import {
   createValidConfiguration,
   endableAction,
   eventAction,
@@ -503,6 +507,176 @@ describe('lintConfiguration', () => {
       ).toBe(
         "requestAction: there is no action named 'X'. Action names come from actions[].name and eventActions[].name."
       );
+    });
+  });
+
+  describe('CanvasController renderer names (E320)', () => {
+    const canvasList = (renderer: unknown, controller = 'CanvasController') =>
+      withTimelineAction([
+        op('selectElement', {selector: '#stage'}),
+        op('getControllerInstance', {systemName: controller}),
+        op('addControllerToElement', {renderer}),
+      ]);
+
+    test('given customRenderers [Globe] and a CanvasController with renderer Glob, when linted, then E320 is reported at the renderer and suggests Globe', () => {
+      const diagnostic = only(
+        lintConfiguration(canvasList('Glob'), {customRenderers: ['Globe']}),
+        'E320'
+      );
+      expect(diagnostic).toEqual({
+        code: 'E320',
+        severity: 'error',
+        path: `${OPS}[2].operationData.renderer`,
+        message:
+          "addControllerToElement: CanvasController renderer 'Glob' is not in the customRenderers lint option. Did you mean 'Globe'?",
+      });
+    });
+
+    test('given customRenderers and a renderer unlike any of them, when linted, then the E320 message says to register it', () => {
+      expect(
+        only(
+          lintConfiguration(canvasList('Zzzzzzzz'), {
+            customRenderers: ['Globe'],
+          }),
+          'E320'
+        ).message
+      ).toBe(
+        "addControllerToElement: CanvasController renderer 'Zzzzzzzz' is not in the customRenderers lint option. Register it under renderers and add it to customRenderers."
+      );
+    });
+
+    test('given customRenderers [Globe] and a CanvasController with renderer Globe, when linted, then there are no diagnostics', () => {
+      expect(
+        lintConfiguration(canvasList('Globe'), {customRenderers: ['Globe']})
+      ).toEqual([]);
+    });
+
+    test('given no customRenderers option, when a CanvasController names any renderer, then there is no E320', () => {
+      expect(codes(lintConfiguration(canvasList('Glob')))).not.toContain(
+        'E320'
+      );
+    });
+
+    test('given customRenderers [Globe] and a LottieController with renderer svg, when linted, then there is no E320', () => {
+      expect(
+        codes(
+          lintConfiguration(canvasList('svg', 'LottieController'), {
+            customRenderers: ['Globe'],
+          })
+        )
+      ).not.toContain('E320');
+    });
+
+    test('given customRenderers [Globe] and a CanvasController renderer $operationdata.rendererName, when linted, then there is no E320', () => {
+      expect(
+        codes(
+          lintConfiguration(canvasList('$operationdata.rendererName'), {
+            customRenderers: ['Globe'],
+          })
+        )
+      ).not.toContain('E320');
+    });
+
+    test('given customRenderers [Globe] and a missing or non-string renderer, when linted, then there is no E320', () => {
+      for (const renderer of [undefined, 5, {name: 'Glob'}]) {
+        expect(
+          codes(
+            lintConfiguration(canvasList(renderer), {
+              customRenderers: ['Globe'],
+            })
+          )
+        ).not.toContain('E320');
+      }
+    });
+
+    test('given getControllerInstance CanvasController then LabelController before an addControllerToElement with renderer Glob, when linted with customRenderers [Globe], then there is no E320 (last one wins)', () => {
+      const configuration = withTimelineAction([
+        op('selectElement', {selector: '#stage'}),
+        op('getControllerInstance', {systemName: 'CanvasController'}),
+        op('getControllerInstance', {systemName: 'LabelController'}),
+        op('addControllerToElement', {renderer: 'Glob'}),
+      ]);
+      expect(
+        codes(lintConfiguration(configuration, {customRenderers: ['Globe']}))
+      ).not.toContain('E320');
+    });
+
+    test('given getControllerInstance CanvasController then one with a chain as systemName, when linted with customRenderers [Globe], then there is no E320', () => {
+      const configuration = withTimelineAction([
+        op('selectElement', {selector: '#stage'}),
+        op('getControllerInstance', {systemName: 'CanvasController'}),
+        op('getControllerInstance', {systemName: '$globaldata.controller'}),
+        op('addControllerToElement', {renderer: 'Glob'}),
+      ]);
+      expect(
+        codes(lintConfiguration(configuration, {customRenderers: ['Globe']}))
+      ).not.toContain('E320');
+    });
+
+    test('given a CanvasController in another operation list, when linted with customRenderers [Globe], then the controller is not carried over and there is no E320', () => {
+      const configuration = withTimelineAction(
+        [
+          op('selectElement', {selector: '#stage'}),
+          op('getControllerInstance', {systemName: 'CanvasController'}),
+        ],
+        [
+          op('selectElement', {selector: '#stage'}),
+          op('addControllerToElement', {renderer: 'Glob'}),
+        ]
+      );
+      expect(
+        codes(lintConfiguration(configuration, {customRenderers: ['Globe']}))
+      ).not.toContain('E320');
+    });
+
+    test('given customRenderers [Globe] and Globe as an operation systemName, when linted, then E001 says Globe is a renderer, not an operation', () => {
+      expect(
+        only(
+          lintConfiguration(withTimelineAction([op('Globe')]), {
+            customRenderers: ['Globe'],
+          }),
+          'E001'
+        ).message
+      ).toContain(
+        "'Globe' is a renderer, not an operation: name it in the renderer property of a CanvasController."
+      );
+    });
+  });
+
+  describe('shader templates (F7)', () => {
+    test('given templates [shader/a.frag], when CanvasController rendererOptions reference template:shader/b.frag, then E001 suggests shader/a.frag', () => {
+      const configuration = withTimelineAction([
+        op('selectElement', {selector: '#stage'}),
+        op('getControllerInstance', {systemName: 'CanvasController'}),
+        op('addControllerToElement', {
+          renderer: 'Globe',
+          rendererOptions: {fragmentShader: 'template:shader/b.frag'},
+        }),
+      ]);
+      const path = `${OPS}[2].operationData.rendererOptions.fragmentShader`;
+
+      expect(
+        lintConfiguration(configuration, {
+          customRenderers: ['Globe'],
+          templates: ['shader/a.frag'],
+        })
+      ).toEqual([
+        {
+          code: 'E001',
+          severity: 'error',
+          path,
+          message: `Unable to resolve placeholder 'template:shader/b.frag' at ${path}: eligius/lint: unknown template 'shader/b.frag'. Did you mean 'shader/a.frag'?`,
+        },
+      ]);
+    });
+
+    test('given the canvas and pinned-label configuration with customRenderers [Globe, Sketch] and templates [shader/globe.frag], when linted, then there are no diagnostics', () => {
+      expect(
+        lintConfiguration(createCanvasSceneConfiguration(), {
+          customRenderers: ['Globe', 'Sketch'],
+          templates: [GLOBE_SHADER_NAME],
+        })
+      ).toEqual([]);
     });
   });
 

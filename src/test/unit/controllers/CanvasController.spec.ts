@@ -1347,6 +1347,47 @@ describe('CanvasController', () => {
 
       controller.detach(eventbus);
     });
+
+    test("given an attached controller with target 'globe', when detached, then requestFrame is called once, after 'globe' was unregistered, so pinned labels hide also while the engine is paused", async () => {
+      // given
+      const {services, eventbus, controller} = await attached(
+        {},
+        {target: 'globe'}
+      );
+      services.requestFrame.mockClear();
+      const registeredWhenRequested: boolean[] = [];
+      services.requestFrame.mockImplementation(() => {
+        registeredWhenRequested.push(
+          services.getParameterRegistry().find('globe') !== undefined
+        );
+      });
+
+      // test
+      controller.detach(eventbus);
+
+      // expect
+      expect(services.requestFrame).toHaveBeenCalledTimes(1);
+      expect(registeredWhenRequested).toEqual([false]);
+
+      // a second detach has nothing left to release
+      controller.detach(eventbus);
+      expect(services.requestFrame).toHaveBeenCalledTimes(1);
+    });
+
+    test('given services whose requestFrame throws because the engine was destroyed, when detached, then detach does not throw and the canvas is removed', async () => {
+      // given
+      const {services, eventbus, controller, host} = await attached(
+        {},
+        {target: 'globe'}
+      );
+      services.requestFrame.mockImplementation(() => {
+        throw new Error('The engine was destroyed.');
+      });
+
+      // test + expect
+      expect(() => controller.detach(eventbus)).not.toThrow();
+      expect(host.querySelector('canvas')).toBeNull();
+    });
   });
 
   describe('resize and device pixel ratio', () => {
@@ -2515,8 +2556,10 @@ describe('CanvasController', () => {
       // test
       controller.detach(eventbus);
 
-      // expect
+      // expect: detach itself requests one frame for the pinned labels
       expect(renderer.spies.dispose).not.toHaveBeenCalled();
+      expect(services.requestFrame).toHaveBeenCalledTimes(1);
+      services.requestFrame.mockClear();
 
       // test
       restored.resolve();

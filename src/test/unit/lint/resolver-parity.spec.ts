@@ -267,16 +267,14 @@ function seed(
   configuration.timelines[0].timelineActions.push(timelineAction(operations));
 }
 
-function runtimeError(configuration: IEngineConfiguration): string {
+function runtimeError(
+  configuration: IEngineConfiguration,
+  importer = new EligiusResourceImporter()
+): string {
   try {
-    new ConfigurationResolver(
-      new EligiusResourceImporter(),
-      new Eventbus(),
-      createMockServices(),
-      {
-        onWarning: () => {},
-      }
-    ).process(deepCopy(configuration), new ActionRegistryEventbusListener());
+    new ConfigurationResolver(importer, new Eventbus(), createMockServices(), {
+      onWarning: () => {},
+    }).process(deepCopy(configuration), new ActionRegistryEventbusListener());
   } catch (error) {
     return (error as Error).message;
   }
@@ -305,4 +303,26 @@ describe('lint and runtime resolver parity', () => {
       );
     }
   );
+
+  test('given a renderer Globe named as an operation systemName, when linted with customRenderers [Globe] and resolved with renderers {Globe}, then the E001 message is the runtime error', () => {
+    class Globe {
+      setup(): void {}
+      render(): void {}
+      dispose(): void {}
+    }
+    const configuration = createValidConfiguration();
+    seed(configuration, op('Globe'));
+
+    const resolverDiagnostics = lintConfiguration(configuration, {
+      customRenderers: ['Globe'],
+    }).filter(d => d.code === 'E001');
+
+    expect(resolverDiagnostics).toHaveLength(1);
+    const runtimeMessage = runtimeError(
+      configuration,
+      new EligiusResourceImporter({renderers: {Globe}})
+    );
+    expect(runtimeMessage).toContain("'Globe' is a renderer, not an operation");
+    expect(resolverDiagnostics[0].message).toBe(runtimeMessage);
+  });
 });

@@ -14,6 +14,7 @@ export interface ILabelControllerMetadata {
   /**
    * Translation key for rosetta-based locale system.
    * Example: 'nav.home', 'buttons.submit'
+   * @type=ParameterType:labelId
    * @required
    */
   translationKey: string;

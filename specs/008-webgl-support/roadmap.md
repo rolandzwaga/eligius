@@ -17,11 +17,14 @@ This spec adds the following, in three phases. Each phase can ship on its own.
 2. **Declarative frame parameters (F4).** Phase 2.
    - A per-engine parameter registry and the operations `setParameter` and `animateParameter` (with easing) drive any object that implements `setParameter`. That can be a WebGL scene, a 2D sketch, an SVG morph, or the built-in LottieController through its new `target` property.
    - Bindings are keyed on a per-run id. They are evaluated in an `'update'` phase before rendering and released when their run ends, so they never leak across loop wraps or scrubs.
-3. **Canvas base and resources (F3, F7, recipes for F5 and F6).** Phase 3.
-   - An abstract `CanvasControllerBase` handles the canvas, device pixel ratio, resize, off-screen skipping, WebGL context loss and teardown, for `2d`, `webgl`, `webgl2` or `none` contexts.
-   - Hosts extend it and register it under `controllers`. No importer change and no Eligian grammar change are needed.
-   - Shaders are `template:` resources, locked by tests.
-   - Asset preloading and pinned 3D labels are documented host recipes built on the frame clock.
+3. **Built-in canvas rendering, pinned labels and resources (F3, F6, F7; recipe for F5).** Phase 3, re-planned after owner decisions 9 and 10.
+   - Hosts register renderer classes (`IRenderer`: `setup`, `render`, `dispose`, optional `resize`, `setParameter`, `project`, `contextLost`, `contextRestored`) under a new registration kind, `renderers`, with both importers (`getRendererNames()`; names unique across kinds, `override` never applies).
+   - The built-in `CanvasController(renderer, target?, rendererOptions?, maxPixelRatio?, renderWhenHidden?)` owns the canvas: layout, device pixel ratio, resize, off-screen skipping, context loss and restore, teardown, for `2d`, `webgl`, `webgl2` (default) or `none` contexts. It drives the renderer from the frame clock, redraws after parameter writes also while paused, and registers an `IProjectionTarget` under `target`.
+   - The built-in `PinnedLabelController(target, anchor, translationKey?)` pins translated, sanitised DOM labels to world points or named anchors the renderer projects, in the `overlay` phase, writing only `transform` and `visibility`.
+   - Built-in controllers declare `configurationKeys`, which `addControllerToElement` erases after attach, so they no longer leak to later operations.
+   - The linter checks `CanvasController` renderer names against `ILintOptions.customRenderers` (E320).
+   - Shaders are `template:` resources, locked by tests. Asset preloading is a documented host recipe built on init actions and the renderer's `setup`.
+   - The Eligian grammar gains a `renderer` host declaration (specs/008-webgl-support/eligian-handoff.md).
 
 Action dispatch keeps its tick granularity, and `timeline-time` is unchanged. Eligius takes no WebGL dependency. Everything is testable under jsdom through an injected frame scheduler and canvas and observer fixtures.
 
@@ -46,10 +49,10 @@ Action dispatch keeps its tick granularity, and `timeline-time` is unchanged. El
 | D15 | `TimelineAction.runId` is incremented synchronously in `start()`; bindings are keyed on it | API and performance critics (B fatal flaw fixed) | On a loop wrap, end and restart happen inside one tick (raf-position-source.ts:207-221, timeline-action.ts:56-75). |
 | D16 | `IOperationScope.action`, proxied in `_pushScope` | B | Operations cannot see their action today (action.ts `_createScopeStack`, `_pushScope`). |
 | D17 | The per-engine ParameterRegistry is owned by EngineServices and disposed with it | B, reshaped | Module state would leak between engines. |
-| D18 | F3 is an abstract `CanvasControllerBase` in `src/controllers/helper/`, exported from index and runtime and not from the controllers barrel | API critic | No new registration kind (registration-shape.ts:43 accepts inherited methods). The metadata generator scans only `src/controllers/*.ts`. The barrel is the built-in set (eligius-resource-importer.ts:1). |
+| D18 | F3 is a built-in `CanvasController` in `src/controllers/canvas-controller.ts`, in the controllers barrel with generated metadata, driving host renderer classes registered under a new `renderers` kind (`TRendererClass`, `TRegisteredResourceKind` `'renderer'`, `getRendererNames()`) | Owner decision 9 (overrules the API critic's abstract `CanvasControllerBase`) | Configuration and the Eligian DSL can attach a canvas by name, with no host controller subclass. The renderer shape check reuses registration-shape.ts (prototype `setup`, `render`, `dispose`; inherited methods count). Renderer names cannot shadow built-ins, even with `override`, so `createInstance('LabelController')` can never build a renderer. |
 | D19 | `BaseController` is exported from index and runtime | New finding | It is not exported today (src/index.ts:1-32), so hosts cannot write controllers. |
-| D20 | F5 (preloading) and F6 (pinned labels) are recipes; F7 is `template:` | A, all critics | PinnedElementController's tuple type breaks metadata generation (property-type.ts). AssetStore would keep every asset for the engine's whole life. `template:` already works (configuration-resolver.ts:915-923). |
-| D21 | No lint codes beyond the existing E120 (easing) and E001 (templates) | API critic | E320 and E340 would match property names in generic controller data and give false positives. |
+| D20 | F6 is a built-in `PinnedLabelController` with `anchor: number[] \| string` (point or named anchor); F5 (preloading) stays a recipe; F7 is `template:` | Owner decisions 10 and 16 (overrule the recipe for F6) | The explicit `@type=ParameterType:array\|ParameterType:string` gives a union the metadata generator handles (the type forEach's `collection` has), where PinnedElementController's tuple type broke it (property-type.ts). AssetStore would keep every asset for the engine's whole life. `template:` already works (configuration-resolver.ts:915-923) and is locked by tests. |
+| D21 | One new lint code, E320, scoped to `CanvasController` and active only when `ILintOptions.customRenderers` is given; otherwise the existing E120 (easing) and E001 (templates) | Owner decision 20 (overrules no lint code) | Keyed on the controller name (the last literal `getControllerInstance` in the same list) and on literal renderers only, so LottieController's own `renderer` and generic controller data never match. Without the option renderer names are not checked, like `templates`. No code for targets or parameter names (E340 stays out). |
 
 ## Goals and non-goals
 
@@ -67,10 +70,11 @@ Action dispatch keeps its tick granularity, and `timeline-time` is unchanged. El
 
 - A WebGL, 3D or canvas library dependency.
 - Changing dispatch granularity or `timeline-time` cadence.
-- A `renderers` registration kind or a built-in concrete CanvasController.
-- PinnedElementController, AssetStore, `preloadAssets` and asset events. These are recipes in phase 3.
-- A dedicated `shaders` key.
-- Lint codes for targets, parameters or renderers.
+- An abstract `CanvasControllerBase` for hosts to extend (replaced by the built-in `CanvasController` and the `renderers` kind, decision 9).
+- AssetStore, `preloadAssets` and asset events. Asset preloading is a recipe in phase 3.
+- A dedicated `shaders` key. Shaders are `template:` resources.
+- Lint codes for targets or parameter names, and renderer checks outside `CanvasController` or without `customRenderers` (E320 is the only new code).
+- A renderer lookup through `controllers`, or renderers named in configuration anywhere but `CanvasController.renderer`.
 - prefers-reduced-motion, pausing on `visibilitychange`, OffscreenCanvas and WebGPU.
 - Progress for event and init actions.
 - A frame loop shared across engines.
@@ -501,6 +505,7 @@ export class PinnedLabelController extends BaseController<IPinnedLabelController
 5. **Render errors** (decision 18)
    - Errors are caught. The first error of a streak goes to `eventbus.reportError`, or to `console.error` when there is none, and rendering is suspended.
    - A frame whose cause is not `'frame'`, a resize or a context restore retries.
+   - As implemented (3.7 to 3.9): the error is reported once until a render succeeds, and a parameter write through the target and the canvas coming back on screen also retry, without a new report.
    - The handler never throws, so the frame clock never removes it.
 6. **Target**
    - Registered after setup.
@@ -512,7 +517,7 @@ export class PinnedLabelController extends BaseController<IPinnedLabelController
      - otherwise returns the renderer's result, and makes a point outside `[0, cssWidth] x [0, cssHeight]` not visible.
 7. **Context loss**
    - Events: `webglcontextlost`/`webglcontextrestored` for `webgl`, `webgl2` and `none`; `contextlost`/`contextrestored` for `2d`.
-   - On loss: `preventDefault`, then `contextLost?()`.
+   - On loss: `preventDefault` for `webglcontextlost` only (as implemented in 3.9: canceling a 2D `contextlost` would stop the browser from restoring the 2D context), then `contextLost?()`.
    - On restore: `contextRestored?(ctx)`.
      - Without it, `dispose()` then `setup(ctx)` for `2d`, `webgl` and `webgl2`.
      - Never dispose for `none`.
@@ -1859,7 +1864,7 @@ Exit criteria: The hand-off lists every new or changed operation and controller 
 
 ## Open decisions for the owner
 
-Resolved by the owner on 2026-12-19. Decisions 9 and 10 overrule the proposal; phase 3 must be re-planned before it is implemented (see the note at the top of Phase 3). Phases 1 and 2 are not affected.
+Resolved by the owner on 2026-12-19. Decisions 9 and 10 overrule the proposal; phase 3 was re-planned on 2026-12-19 (replan-phase-3.md, decisions 16 to 22 below) and implemented as increments 3.1 to 3.15. Phases 1 and 2 are not affected.
 
 1. Pause policy: **exact position** (proposed). RAF and video latch the exact position and the engine dispatches up to it at pause.
 2. Natural end: **hold at duration** (proposed). The 'complete' frame holds at the duration while engine.position is 0.
@@ -1879,10 +1884,12 @@ Resolved by the owner on 2026-12-19. Decisions 9 and 10 overrule the proposal; p
 
 ### Phase 3 re-plan decisions (resolved by the owner on 2026-12-19)
 
-16. Pinned label anchor: **point or named anchor** (owner, overrules point only). `anchor: number[] | string`; a string names an anchor the renderer resolves, so a label follows a moving object. `project()` returns false for an unknown anchor; the label hides and the name is reported once.
-17. Shader delivery from Eligian: **templates map** (proposed). Eligian emits .frag and .vert files as a templates map and references them as 'template:' names.
-18. Render error policy: report the first error of a streak once, retry on the next non-'frame' cause, a resize or a context restore (proposed default, accepted).
-19. No timeout on renderer.setup, documented (proposed default, accepted).
-20. Lint: **scoped E320** (owner, overrules no lint code). ILintOptions.customRenderers; E320 fires for a CanvasController renderer not in it, only when the option is given.
-21. Operation-data leakage: **fix all built-in controllers generically** (owner). Each built-in controller declares static configurationKeys; addControllerToElement erases them after a successful attach.
-22. Default contextType when a renderer declares none: 'webgl2' (proposed default, accepted).
+All seven are resolved and implemented in phase 3 (status 2026-12-20).
+
+16. Pinned label anchor: **point or named anchor** (owner, overrules point only). `anchor: number[] | string`; a string names an anchor the renderer resolves, so a label follows a moving object. `project()` returns false for an unknown anchor; the label hides and the name is reported once. **Resolved**, implemented in 3.10 and 3.11.
+17. Shader delivery from Eligian: **templates map** (proposed). Eligian emits .frag and .vert files as a templates map and references them as 'template:' names. **Resolved**; F7 locked in 3.13, the Eligian side is in eligian-handoff.md step 6.
+18. Render error policy: report the first error of a streak once, retry on the next non-'frame' cause, a resize or a context restore (proposed default, accepted). **Resolved**, implemented in 3.7 and 3.9, slightly wider than written: a render error is reported once until a render succeeds, and a parameter write through the target, a non-'frame' cause, a resize, a context restore or the canvas coming back on screen retries render without a new report.
+19. No timeout on renderer.setup, documented (proposed default, accepted). **Resolved**, implemented in 3.6 and documented in the README.
+20. Lint: **scoped E320** (owner, overrules no lint code). ILintOptions.customRenderers; E320 fires for a CanvasController renderer not in it, only when the option is given. **Resolved**, implemented in 3.12.
+21. Operation-data leakage: **fix all built-in controllers generically** (owner). Each built-in controller declares static configurationKeys; addControllerToElement erases them after a successful attach. **Resolved**, implemented in 3.2 (CanvasController and PinnedLabelController declare their lists in 3.5 and 3.10).
+22. Default contextType when a renderer declares none: 'webgl2' (proposed default, accepted). **Resolved**, implemented in 3.6.

@@ -347,6 +347,21 @@ const corpus: ISeededCase[] = [
     code: 'E310',
     path: `${OPS}[0].operationData.systemName`,
   },
+  {
+    name: 'CanvasController renderer missing from customRenderers',
+    seed: c => {
+      c.timelines[0].timelineActions.push(
+        timelineAction([
+          op('selectElement', {selector: '#stage'}),
+          op('getControllerInstance', {systemName: 'CanvasController'}),
+          op('addControllerToElement', {renderer: 'Glob'}),
+        ])
+      );
+      (c as any).__options = {customRenderers: ['Globe']};
+    },
+    code: 'E320',
+    path: `${OPS}[2].operationData.renderer`,
+  },
   // Warnings
   {
     name: 'addClass without a selected element',
