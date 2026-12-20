@@ -9,6 +9,8 @@ on:
       - main
     paths:
       - 'src/**'
+      # Specs, fixtures and benchmarks are not part of the documented API.
+      - '!src/test/**'
       - 'README.md'
       - 'package.json'
       - 'package-lock.json'
