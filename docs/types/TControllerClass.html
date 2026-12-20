@@ -10,14 +10,47 @@
 <ul class="tsd-breadcrumb" aria-label="Breadcrumb">
 <li><a href="" aria-current="page">TControllerClass</a></li></ul>
 <h1>Type Alias TControllerClass</h1></div>
-<div class="tsd-signature"><span class="tsd-kind-type-alias">TControllerClass</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-keyword">new</span> <span class="tsd-signature-symbol">(</span><span class="tsd-signature-symbol">...</span><span class="tsd-kind-parameter">args</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">)</span> <span class="tsd-signature-symbol">=&gt;</span> <a href="../interfaces/IController.html" class="tsd-signature-type tsd-kind-interface">IController</a><span class="tsd-signature-symbol">&lt;</span><a href="TOperationData.html" class="tsd-signature-type tsd-kind-type-alias">TOperationData</a><span class="tsd-signature-symbol">&gt;</span></div>
+<div class="tsd-signature"><span class="tsd-kind-type-alias">TControllerClass</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-keyword">new</span> <span class="tsd-signature-symbol">(</span><span class="tsd-signature-symbol">...</span><span class="tsd-kind-parameter">args</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">)</span> <span class="tsd-signature-symbol">=&gt;</span> <a href="../interfaces/IController.html" class="tsd-signature-type tsd-kind-interface">IController</a><span class="tsd-signature-symbol">&lt;</span><a href="TOperationData.html" class="tsd-signature-type tsd-kind-type-alias">TOperationData</a><span class="tsd-signature-symbol">&gt;</span> <span class="tsd-signature-symbol">&amp;</span> <span class="tsd-signature-symbol">{</span><br/>    <span class="tsd-kind-property">configurationKeys</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-keyword">readonly</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/><span class="tsd-signature-symbol">}</span></div>
 <div class="tsd-comment tsd-typography"><p>A controller class that can be registered with the
 <code>EligiusResourceImporter</code>. The engine constructs a new instance, with
 the eventbus as its only argument, each time the <code>getControllerInstance</code>
 operation asks for it.</p>
-</div><aside class="tsd-sources">
+<p>Every built-in controller declares a static <code>configurationKeys</code> list. A
+host controller may declare the same static to opt in; without it nothing
+changes and its keys stay in the operation data.</p>
+</div>
+<div class="tsd-type-declaration">
+<h4>Type Declaration</h4>
+<ul class="tsd-parameters">
+<li class="tsd-parameter-signature">
+<ul class="tsd-signatures">
+<li class="tsd-signature"><span class="tsd-signature-keyword">new</span> <span class="tsd-signature-symbol">(</span><span class="tsd-signature-symbol">...</span><span class="tsd-kind-parameter">args</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/IController.html" class="tsd-signature-type tsd-kind-interface">IController</a><span class="tsd-signature-symbol">&lt;</span><a href="TOperationData.html" class="tsd-signature-type tsd-kind-type-alias">TOperationData</a><span class="tsd-signature-symbol">&gt;</span></li>
+<li class="tsd-description">
+<div class="tsd-parameters">
+<h4 class="tsd-parameters-title">Parameters</h4>
+<ul class="tsd-parameter-list">
+<li><span><span class="tsd-signature-symbol">...</span><span class="tsd-kind-parameter">args</span>: <span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">[]</span></span></li></ul></div>
+<h4 class="tsd-returns-title">Returns <a href="../interfaces/IController.html" class="tsd-signature-type tsd-kind-interface">IController</a><span class="tsd-signature-symbol">&lt;</span><a href="TOperationData.html" class="tsd-signature-type tsd-kind-type-alias">TOperationData</a><span class="tsd-signature-symbol">&gt;</span></h4></li></ul></li></ul>
+<ul class="tsd-parameters">
+<li class="tsd-parameter">
+<h5><code class="tsd-tag">Optional</code> <code class="tsd-tag">Readonly</code><span class="tsd-kind-property">configurationKeys</span><span class="tsd-signature-symbol">?: </span><span class="tsd-signature-keyword">readonly</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span></h5>
+<div class="tsd-comment tsd-typography"><p>The operation data keys a configuration sets for this controller, never
+a <code>@dependency</code> key. After a successful attach, <code>addControllerToElement</code>
+deletes the ones the configuration set (in the configured operation data
+of that step or an earlier one in the list) from the operation data, so
+they do not reach later operations in the same list. A value an earlier
+operation produced, such as <code>json</code> from <code>loadJson</code>, stays. A controller that keeps the data it
+receives in <code>init</code> must therefore copy it. Optional: a controller
+without it keeps the old behaviour.</p>
+</div></li></ul></div>
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-example">
+<h4 class="tsd-anchor-link" id="example">Example<a href="#example" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><pre><code class="typescript"><span class="hl-6">class</span><span class="hl-0"> </span><span class="hl-12">GaugeController</span><span class="hl-0"> </span><span class="hl-6">extends</span><span class="hl-0"> </span><span class="hl-12">BaseController</span><span class="hl-0">&lt;</span><span class="hl-12">IGaugeOperationData</span><span class="hl-0">&gt; {</span><br/><span class="hl-0">  </span><span class="hl-6">static</span><span class="hl-0"> </span><span class="hl-6">readonly</span><span class="hl-0"> </span><span class="hl-8">configurationKeys</span><span class="hl-0"> = [</span><span class="hl-3">&#39;min&#39;</span><span class="hl-0">, </span><span class="hl-3">&#39;max&#39;</span><span class="hl-0">] </span><span class="hl-7">as</span><span class="hl-0"> </span><span class="hl-6">const</span><span class="hl-0">;</span><br/><span class="hl-0">  </span><span class="hl-8">name</span><span class="hl-0"> = </span><span class="hl-3">&#39;GaugeController&#39;</span><span class="hl-0">;</span><br/><br/><span class="hl-0">  </span><span class="hl-10">init</span><span class="hl-0">(</span><span class="hl-8">operationData</span><span class="hl-0">: </span><span class="hl-12">IGaugeOperationData</span><span class="hl-0">): </span><span class="hl-12">void</span><span class="hl-0"> {</span><br/><span class="hl-0">    </span><span class="hl-11">// copy: the keys are deleted from the passed object after attach</span><br/><span class="hl-0">    </span><span class="hl-6">this</span><span class="hl-0">.</span><span class="hl-8">operationData</span><span class="hl-0"> = {...</span><span class="hl-8">operationData</span><span class="hl-0">};</span><br/><span class="hl-0">  }</span><br/><span class="hl-0">  </span><span class="hl-11">// ...</span><br/><span class="hl-0">}</span>
+</code><button type="button">Copy</button></pre>
+
+</div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/b9fc801ded0106415ac63b5b09adc39dc8baf796/src/types.ts#L450">types.ts:450</a></li></ul></aside></div>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/types.ts#L907">types.ts:907</a></li></ul></aside></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">

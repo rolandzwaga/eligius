@@ -342,6 +342,9 @@
           "$ref": "operations/add-globals-to-operation.json"
         },
         {
+          "$ref": "operations/animate-parameter.json"
+        },
+        {
           "$ref": "operations/animate-with-class.json"
         },
         {
@@ -532,6 +535,9 @@
         },
         {
           "$ref": "operations/set-operation-data.json"
+        },
+        {
+          "$ref": "operations/set-parameter.json"
         },
         {
           "$ref": "operations/set-style.json"
@@ -836,6 +842,9 @@
       "type": "object",
       "additionalProperties": {
         "$ref": "#/definitions/TLocaleEntry"
+      },
+      "propertyNames": {
+        "description": "IETF language tag format (e.g., 'en-US', 'nl-NL')"
       },
       "description": "Top-level configuration object for all locales. Keys are language codes, values are inline data or external references."
     },

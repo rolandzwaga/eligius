@@ -16,13 +16,31 @@
 have succeeded. When <code>attach</code> returns a promise, the controller is registered before
 that promise settles (so detaching the element can still reach it) and is removed from
 the element again when the promise rejects.</p>
+<p>When <code>attach</code> throws or its promise rejects, the controller is detached before the
+error is passed on, so whatever it registered before failing is released. This holds
+for every controller, built in or host provided; <code>detach</code> must therefore be safe to
+call after a partial <code>attach</code>.</p>
+<p>After a successful attach (a synchronous return, or the promise returned by
+<code>attach</code> resolving), the keys the controller's class lists in its static
+<code>configurationKeys</code> are deleted from the operation data, before a value the
+attach promise resolved with is merged in. A controller's configuration
+therefore does not reach later operations in the same list, such as the
+next controller. Every built-in controller declares the list; a host
+controller class without it erases nothing. When <code>init</code> or <code>attach</code> fails,
+nothing is erased.</p>
+<p>Only keys the configuration set are erased: a key is erased when the
+configured operation data of this operation or of an earlier one in the
+same list has it. A key that an earlier operation produced stays, so
+<code>loadJson</code> followed by a <code>NavigationController</code> and a <code>RoutingController</code>
+hands the loaded <code>json</code> to both. Run on its own (<code>applyOperation</code>), every
+listed key is erased.</p>
 </div>
 <div class="tsd-comment tsd-typography">
 <div class="tsd-tag-throws">
 <h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>When the controller's <code>init</code> or <code>attach</code> throws, or the promise returned by <code>attach</code> rejects.</p>
 </div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/b9fc801ded0106415ac63b5b09adc39dc8baf796/src/operation/add-controller-to-element.ts#L47">operation/add-controller-to-element.ts:47</a></li></ul></aside></div>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/operation/add-controller-to-element.ts#L132">operation/add-controller-to-element.ts:132</a></li></ul></aside></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">

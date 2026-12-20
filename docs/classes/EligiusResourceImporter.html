@@ -14,14 +14,16 @@
 <div class="tsd-comment tsd-typography"><p>The default resource importer. It provides every operation, controller,
 timeline provider and eventbus export of Eligius, plus the <code>EligiusEngine</code>
 class.</p>
-<p>Custom operations, functions, controllers, templates and JSON can be
-registered by passing an <a href="../interfaces/IEligiusResourceRegistrations.html" class="tsd-kind-interface">IEligiusResourceRegistrations</a> map to the
-constructor. Registered operations and controllers are listed by
+<p>Custom operations, functions, controllers, templates, JSON and renderers
+can be registered by passing an <a href="../interfaces/IEligiusResourceRegistrations.html" class="tsd-kind-interface">IEligiusResourceRegistrations</a> map to
+the constructor. Registered operations and controllers are listed by
 <a href="#getoperationnames" class="tsd-kind-method">getOperationNames</a> and <a href="#getcontrollernames" class="tsd-kind-method">getControllerNames</a>, so the
 configuration resolver accepts them and includes them in its &quot;did you mean&quot;
-hints. Registered functions serve <code>customFunction</code>, and registered
-templates and JSON serve the <code>template:</code> and <code>json:</code> placeholders;
-<code>getImport</code> can retrieve any registered resource.</p>
+hints. Registered functions serve <code>customFunction</code>, registered templates
+and JSON serve the <code>template:</code> and <code>json:</code> placeholders, and registered
+renderers (listed by <a href="#getrenderernames" class="tsd-kind-method">getRendererNames</a>) serve the <code>renderer</code>
+property of a <code>CanvasController</code>; <code>getImport</code> can retrieve any registered
+resource.</p>
 <p>For resources that cannot be registered this way (custom position sources,
 container providers or playlists), pass a custom <a href="../interfaces/IResourceImporter.html" class="tsd-kind-interface">IResourceImporter</a>
 to the <code>EngineFactory</code>, for example one that delegates to this importer for
@@ -38,7 +40,7 @@ the other names.</p>
 <ul class="tsd-hierarchy">
 <li><a href="../interfaces/IResourceImporter.html" class="tsd-signature-type tsd-kind-interface">IResourceImporter</a></li></ul></section><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/b9fc801ded0106415ac63b5b09adc39dc8baf796/src/importer/eligius-resource-importer.ts#L65">importer/eligius-resource-importer.ts:65</a></li></ul></aside>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/importer/eligius-resource-importer.ts#L69">importer/eligius-resource-importer.ts:69</a></li></ul></aside>
 <section class="tsd-panel-group tsd-index-group">
 <section class="tsd-panel tsd-index-panel">
 <details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
@@ -58,6 +60,7 @@ the other names.</p>
 <a href="#getfunctionnames" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Function<wbr/>Names</span></a>
 <a href="#getoperationnames" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Operation<wbr/>Names</span></a>
 <a href="#getprovidernames" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Provider<wbr/>Names</span></a>
+<a href="#getrenderernames" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Renderer<wbr/>Names</span></a>
 <a href="#import" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>import</span></a>
 </div></section></div></details></section></section>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Constructors"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
@@ -81,12 +84,13 @@ the other names.</p>
 <div class="tsd-tag-throws">
 <h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error when a registered value has the wrong shape for its kind
 (for example a class registered as an operation), when a name is
-registered in more than one map, or when a name clashes with a built-in
-name and <code>override</code> is not <code>true</code>. The message names the map and the
-name.</p>
+registered in more than one map, when a name clashes with a built-in
+name and <code>override</code> is not <code>true</code>, or when a renderer uses a built-in
+name (<code>override</code> does not apply to renderers). The message names the map
+and the name.</p>
 </div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/b9fc801ded0106415ac63b5b09adc39dc8baf796/src/importer/eligius-resource-importer.ts#L78">importer/eligius-resource-importer.ts:78</a></li></ul></aside></div></li></ul></section></section></details>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/importer/eligius-resource-importer.ts#L83">importer/eligius-resource-importer.ts:83</a></li></ul></aside></div></li></ul></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Properties"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="properties-1">Properties<a href="#properties-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -94,7 +98,7 @@ name.</p>
 <h3 class="tsd-anchor-link" id="engines"><span>engines</span><a href="#engines" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">engines</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Map</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol"> = ...</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/b9fc801ded0106415ac63b5b09adc39dc8baf796/src/importer/eligius-resource-importer.ts#L66">importer/eligius-resource-importer.ts:66</a></li></ul></aside></section></section></details>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/importer/eligius-resource-importer.ts#L70">importer/eligius-resource-importer.ts:70</a></li></ul></aside></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="methods-1">Methods<a href="#methods-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -108,7 +112,7 @@ name.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/IResourceImporter.html">IResourceImporter</a>.<a href="../interfaces/IResourceImporter.html#getcontrollernames">getControllerNames</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/b9fc801ded0106415ac63b5b09adc39dc8baf796/src/importer/eligius-resource-importer.ts#L93">importer/eligius-resource-importer.ts:93</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/importer/eligius-resource-importer.ts#L98">importer/eligius-resource-importer.ts:98</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getfunctionnames"><span>get<wbr/>Function<wbr/>Names</span><a href="#getfunctionnames" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -119,7 +123,7 @@ name.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/IResourceImporter.html">IResourceImporter</a>.<a href="../interfaces/IResourceImporter.html#getfunctionnames">getFunctionNames</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/b9fc801ded0106415ac63b5b09adc39dc8baf796/src/importer/eligius-resource-importer.ts#L107">importer/eligius-resource-importer.ts:107</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/importer/eligius-resource-importer.ts#L112">importer/eligius-resource-importer.ts:112</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getoperationnames"><span>get<wbr/>Operation<wbr/>Names</span><a href="#getoperationnames" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -130,7 +134,7 @@ name.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/IResourceImporter.html">IResourceImporter</a>.<a href="../interfaces/IResourceImporter.html#getoperationnames">getOperationNames</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/b9fc801ded0106415ac63b5b09adc39dc8baf796/src/importer/eligius-resource-importer.ts#L86">importer/eligius-resource-importer.ts:86</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/importer/eligius-resource-importer.ts#L91">importer/eligius-resource-importer.ts:91</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getprovidernames"><span>get<wbr/>Provider<wbr/>Names</span><a href="#getprovidernames" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -141,7 +145,19 @@ name.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/IResourceImporter.html">IResourceImporter</a>.<a href="../interfaces/IResourceImporter.html#getprovidernames">getProviderNames</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/b9fc801ded0106415ac63b5b09adc39dc8baf796/src/importer/eligius-resource-importer.ts#L100">importer/eligius-resource-importer.ts:100</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/importer/eligius-resource-importer.ts#L105">importer/eligius-resource-importer.ts:105</a></li></ul></aside></div></li></ul></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="getrenderernames"><span>get<wbr/>Renderer<wbr/>Names</span><a href="#getrenderernames" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<ul class="tsd-signatures">
+<li class="">
+<div class="tsd-signature tsd-anchor-link" id="getrenderernames-1"><span class="tsd-kind-call-signature">getRendererNames</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><a href="#getrenderernames-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-description">
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span></h4><p>The names of the registered renderers (for the <code>renderer</code>
+property of a <code>CanvasController</code>)</p>
+<aside class="tsd-sources">
+<p>Implementation of <a href="../interfaces/IResourceImporter.html">IResourceImporter</a>.<a href="../interfaces/IResourceImporter.html#getrenderernames">getRendererNames</a></p>
+<ul>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/importer/eligius-resource-importer.ts#L120">importer/eligius-resource-importer.ts:120</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="import"><span>import</span><a href="#import" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -174,7 +190,7 @@ there are any, when <code>name</code> is not provided by this importer.</p>
 </div></div><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/IResourceImporter.html">IResourceImporter</a>.<a href="../interfaces/IResourceImporter.html#import">import</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/b9fc801ded0106415ac63b5b09adc39dc8baf796/src/importer/eligius-resource-importer.ts#L129">importer/eligius-resource-importer.ts:129</a></li></ul></aside></div></li></ul></section></section></details></div>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/importer/eligius-resource-importer.ts#L142">importer/eligius-resource-importer.ts:142</a></li></ul></aside></div></li></ul></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">
@@ -194,7 +210,7 @@ there are any, when <code>name</code> is not provided by this importer.</p>
 <details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Properties"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Properties</summary>
 <div><a href="#engines"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>engines</span></a></div></details>
 <details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Methods</summary>
-<div><a href="#getcontrollernames"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Controller<wbr/>Names</span></a><a href="#getfunctionnames"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Function<wbr/>Names</span></a><a href="#getoperationnames"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Operation<wbr/>Names</span></a><a href="#getprovidernames"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Provider<wbr/>Names</span></a><a href="#import"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>import</span></a></div></details></div></details></div>
+<div><a href="#getcontrollernames"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Controller<wbr/>Names</span></a><a href="#getfunctionnames"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Function<wbr/>Names</span></a><a href="#getoperationnames"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Operation<wbr/>Names</span></a><a href="#getprovidernames"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Provider<wbr/>Names</span></a><a href="#getrenderernames"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Renderer<wbr/>Names</span></a><a href="#import"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>import</span></a></div></details></div></details></div>
 <div class="site-menu">
 <nav class="tsd-navigation"><a href="../modules.html">eligius</a>
 <ul class="tsd-small-nested-navigation" id="tsd-nav-container">
