@@ -22,11 +22,12 @@ the same parameter. A binding belongs to its action's timeline: a frame of
 another timeline (after a switch, also while the old timeline's action is
 still ending) releases it without writing. When several active bindings
 drive the same parameter of the same target, the one made last wins. A
-binding whose target is not registered yet waits for it.</p>
+binding whose target is not registered yet waits for it; a released binding
+whose target is gone is dropped without writing.</p>
 </div></section>
 <div class="tsd-signature"><span class="tsd-signature-keyword">interface</span> <span class="tsd-kind-interface">IParameterRegistry</span> <span class="tsd-signature-symbol">{</span><br/>    <a class="tsd-kind-call-signature" href="#bind-1">bind</a><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">binding</span><span class="tsd-signature-symbol">:</span> <a href="IParameterBindingInput.html" class="tsd-signature-type tsd-kind-interface">IParameterBindingInput</a><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-symbol">()</span> <span class="tsd-signature-symbol">=&gt;</span> <span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-call-signature" href="#find-1">find</a><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">name</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="IParameterTarget.html" class="tsd-signature-type tsd-kind-interface">IParameterTarget</a> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">undefined</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-call-signature" href="#register-1">register</a><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">name</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">target</span><span class="tsd-signature-symbol">:</span> <a href="IParameterTarget.html" class="tsd-signature-type tsd-kind-interface">IParameterTarget</a><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-symbol">()</span> <span class="tsd-signature-symbol">=&gt;</span> <span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-call-signature" href="#set-1">set</a><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">target</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">parameter</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">value</span><span class="tsd-signature-symbol">:</span> <a href="../types/TParameterValue.html" class="tsd-signature-type tsd-kind-type-alias">TParameterValue</a><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">;</span><br/><span class="tsd-signature-symbol">}</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/types.ts#L345">types.ts:345</a></li></ul></aside>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/79eba7b91186932a0b6bce1ce7b9ef977f312366/src/types.ts#L346">types.ts:346</a></li></ul></aside>
 <section class="tsd-panel-group tsd-index-group">
 <section class="tsd-panel tsd-index-panel">
 <details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
@@ -66,7 +67,7 @@ again does nothing</p>
 numbers or number arrays of the same length</p>
 </div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/types.ts#L398">types.ts:398</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/79eba7b91186932a0b6bce1ce7b9ef977f312366/src/types.ts#L399">types.ts:399</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="find"><span>find</span><a href="#find" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -84,7 +85,7 @@ numbers or number arrays of the same length</p>
 <h4 class="tsd-returns-title">Returns <a href="IParameterTarget.html" class="tsd-signature-type tsd-kind-interface">IParameterTarget</a> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">undefined</span></h4><p>The target, or <code>undefined</code> when no target has that name</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/types.ts#L363">types.ts:363</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/79eba7b91186932a0b6bce1ce7b9ef977f312366/src/types.ts#L364">types.ts:364</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="register"><span>register</span><a href="#register" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -111,7 +112,7 @@ nothing</p>
 no <code>setParameter</code> method</p>
 </div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/types.ts#L356">types.ts:356</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/79eba7b91186932a0b6bce1ce7b9ef977f312366/src/types.ts#L357">types.ts:357</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="set"><span>set</span><a href="#set" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -151,7 +152,7 @@ whose <code>parameterNames</code> is empty has no parameters, so every <code>set
 throws.</p>
 </div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/types.ts#L387">types.ts:387</a></li></ul></aside></div></li></ul></section></section></details></div>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/79eba7b91186932a0b6bce1ce7b9ef977f312366/src/types.ts#L388">types.ts:388</a></li></ul></aside></div></li></ul></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">
