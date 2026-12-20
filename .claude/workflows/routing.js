@@ -1,7 +1,7 @@
 export const meta = {
   name: 'routing',
   description: 'Design (research, plans, critique, roadmap) or implement one roadmap phase of routing for linear Eligius presentations: named routes, deep links, browser back/forward',
-  whenToUse: 'Feature work for routing in Eligius presentations. Run {mode: "design", date} first; the main agent writes specs/009-routing/ (research.md, plans.md, critiques.md, roadmap.md, roadmap.json, README.md) from the result. After the owner approves the roadmap, run {mode: "implement", date, phase: <one phase object from roadmap.json>} once per phase on the feature branch, then commit.',
+  whenToUse: 'Feature work for routing in Eligius presentations. Run {mode: "design", date} first; the main agent writes specs/009-routing/ (research.md, plans.md, critiques.md, roadmap.md, roadmap.json, README.md) from the result. After the owner approves the roadmap, run {mode: "implement", date, phase: <one phase object from roadmap.json>} (or {mode: "implement", date, phaseNumber, phaseName, increments: [{id, name}]}) once per phase on the feature branch, then commit.',
   phases: [
     {title: 'Research', detail: 'design: 3 Sonnet code readers', model: 'sonnet'},
     {title: 'Plan', detail: 'design: 2 planners with opposite angles (minimal vs complete)'},
@@ -342,9 +342,28 @@ open_decisions.`,
 // ================================================================ implement mode
 if (mode !== 'implement') return {error: `unknown mode "${mode}"; use "design" or "implement"`}
 
-const ph = args && args.phase
+// Either the whole phase object from roadmap.json (args.phase), or, to keep the arguments small, its number, name and
+// increment ids/names (args.phaseNumber, args.phaseName, args.increments): each agent then reads its increment's
+// description, files, tests and exit criteria from roadmap.json itself.
+let ph = args && args.phase
+if (!ph && args && args.phaseNumber && Array.isArray(args.increments)) {
+  const where = `phase ${args.phaseNumber} in ${SPEC_DIR}/roadmap.json`
+  ph = {
+    number: args.phaseNumber,
+    name: args.phaseName || `phase ${args.phaseNumber}`,
+    goal: `the goal of ${where}`,
+    increments: args.increments.map(i => ({
+      id: i.id,
+      name: i.name,
+      description: `Read increment ${i.id} of ${where} (description, files, tests, exit_criteria) and its section in ${SPEC_DIR}/roadmap.md. That text is your task.`,
+      files: [`the files listed for increment ${i.id} in roadmap.json`],
+      tests: [`the tests listed for increment ${i.id} in roadmap.json`],
+      exit_criteria: `the exit_criteria of increment ${i.id} in roadmap.json`,
+    })),
+  }
+}
 if (!ph || !Array.isArray(ph.increments) || ph.increments.length === 0) {
-  return {error: 'implement mode needs args.phase: one phase object from roadmap.json, with increments'}
+  return {error: 'implement mode needs args.phase (one phase object from roadmap.json) or args.phaseNumber with args.increments [{id, name}]'}
 }
 const roadmapPath = (args && args.roadmapPath) || `${SPEC_DIR}/roadmap.md`
 
