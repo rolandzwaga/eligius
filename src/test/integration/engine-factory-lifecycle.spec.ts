@@ -366,7 +366,7 @@ describe('EngineFactory lifecycle (integration)', () => {
     expect(probes).toEqual(['A-start', 'A-end', 'A-start']);
   });
 
-  test('given a reused factory, when an engine with event actions is destroyed, then its event actions and interceptor are removed', async () => {
+  test('given a reused factory, when an engine with event actions is destroyed, then its event actions and eventbus listeners are removed', async () => {
     const withEventAction = createConfig({
       eventActions: [
         {
@@ -387,14 +387,15 @@ describe('EngineFactory lifecycle (integration)', () => {
     await first.destroy();
     $('<div id="engine-root"></div>').appendTo(document.body);
     await create(createConfig());
-    const before = countCalls(eventbus, 'before-request-timeline-uri');
+    const commandErrors = countCalls(eventbus, 'engine-command-error');
 
     eventbus.broadcast('probe-trigger' as any, []);
     eventbus.broadcast('request-timeline-uri', ['unknown-uri']);
     await flush();
 
+    // Only the second engine answers: one failed switch, not two
     expect(probes).toEqual(['event-action']);
-    expect(before).toHaveBeenCalledTimes(1);
+    expect(commandErrors).toHaveBeenCalledTimes(1);
   });
 
   test('given a $ref locale entry, when the engine is initialised, then the referenced file is loaded into the locale manager', async () => {
@@ -870,7 +871,7 @@ describe('EngineFactory lifecycle (integration)', () => {
       }
     });
 
-    test('given an engine option that makes the engine constructor throw, when createEngine throws, then its event action, interceptor and registrations are removed again', () => {
+    test('given an engine option that makes the engine constructor throw, when createEngine throws, then its event action and registrations are removed again', () => {
       const failingFactory = new EngineFactory(
         new EligiusResourceImporter(),
         window,
@@ -891,18 +892,15 @@ describe('EngineFactory lifecycle (integration)', () => {
       try {
         expect(() => failingFactory.createEngine(config)).toThrow(/maxCatchUp/);
 
-        const before = countCalls(eventbus, 'before-request-timeline-uri');
         eventbus.broadcast('probe-trigger' as any, []);
-        eventbus.broadcast('request-timeline-uri', ['t1']);
         expect(probes).toEqual([]);
-        expect(before).not.toHaveBeenCalled();
         expect(trackedRegistrations(failingFactory)).toBe(removersBefore);
       } finally {
         failingFactory.destroy();
       }
     });
 
-    test('given a configuration whose event action name duplicates an action name, when createEngine throws, then neither the event action nor an interceptor is left on the eventbus', () => {
+    test('given a configuration whose event action name duplicates an action name, when createEngine throws, then the event action is not left on the eventbus', () => {
       const removersBefore = trackedRegistrations(factory);
       const config = createConfig({
         actions: [
@@ -925,11 +923,8 @@ describe('EngineFactory lifecycle (integration)', () => {
 
       expect(() => factory.createEngine(config)).toThrow(/Duplicate action/);
 
-      const before = countCalls(eventbus, 'before-request-timeline-uri');
       eventbus.broadcast('probe-trigger' as any, []);
-      eventbus.broadcast('request-timeline-uri', ['t1']);
       expect(probes).toEqual([]);
-      expect(before).not.toHaveBeenCalled();
       expect(trackedRegistrations(factory)).toBe(removersBefore);
     });
 
@@ -1173,13 +1168,25 @@ describe('EngineFactory lifecycle (integration)', () => {
       endOperations: [],
     } as any;
 
-    test('given a factory-created engine, when it is destroyed with engine.destroy() instead of the factory destroy(), then its resize listener and eventbus registrations are removed and the live engine count drops once', async () => {
+    test('given a factory-created engine with an event action, when it is destroyed with engine.destroy() instead of the factory destroy(), then its resize listener and eventbus registrations are removed and the live engine count drops once', async () => {
       const {setGlobals, getGlobals} = await import(
         '@operation/helper/globals.ts'
       );
       const removeListener = vi.spyOn(window, 'removeEventListener');
       const removersBefore = trackedRegistrations(factory);
-      const created = await create(createConfig({actions: [showMenu]}));
+      const created = await create(
+        createConfig({
+          actions: [showMenu],
+          eventActions: [
+            {
+              id: 'event-action-direct-destroy',
+              name: 'OnTrigger',
+              eventName: 'probe-trigger',
+              startOperations: [probe('event-action')],
+            },
+          ],
+        })
+      );
       result = undefined;
       setGlobals({shared: 'value'});
       expect(trackedRegistrations(factory)).toBeGreaterThan(removersBefore);
@@ -1210,7 +1217,7 @@ describe('EngineFactory lifecycle (integration)', () => {
       expect(getGlobals('shared')).toBe('second');
     });
 
-    test('given a configuration whose resolver throws on an unknown operation, when createEngine is retried with a valid configuration on the same factory, then only the retried engine answers events and interceptors', async () => {
+    test('given a configuration whose resolver throws on an unknown operation, when createEngine is retried with a valid configuration on the same factory, then only the retried engine answers events', async () => {
       // EngineEventbusAdapter logs the switch to the unknown URI
       vi.spyOn(console, 'error').mockImplementation(() => {});
       const removersBefore = trackedRegistrations(factory);
@@ -1242,13 +1249,13 @@ describe('EngineFactory lifecycle (integration)', () => {
       expect(trackedRegistrations(factory)).toBe(removersBefore);
 
       await create(createConfig({eventActions: [eventAction('Retried')]}));
-      const before = countCalls(eventbus, 'before-request-timeline-uri');
+      const commandErrors = countCalls(eventbus, 'engine-command-error');
       eventbus.broadcast('probe-trigger' as any, []);
       eventbus.broadcast('request-timeline-uri', ['unknown-uri']);
       await flush();
 
       expect(probes).toEqual(['Retried']);
-      expect(before).toHaveBeenCalledTimes(1);
+      expect(commandErrors).toHaveBeenCalledTimes(1);
     });
 
     test('given an action whose end operation fails and no engine-error listener, when the clock crosses its end, then the engine logs the error message with its cause once', async () => {

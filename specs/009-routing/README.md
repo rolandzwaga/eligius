@@ -12,14 +12,14 @@ Scope (owner decision): linear presentations only; deep links and browser Back/F
 
 Verdict: go with conditions: phase 1 is buildable and delivers deep links and Back/Forward on its own. Before it starts, the owner has to confirm the open decisions (mainly the D3 classification of seeks and Eligian's existing navigate). The manual browser checklist from increment 1.14 has to pass in Chrome, Firefox and Safari before 4.5.0 is published, and the Eligian hand-off has to be scheduled in the same release window.
 
-Estimate: Phase 1: 7 days. Phase 2: 1.5 days. Phase 3 (deferred, only on request): 3 days. That is 11.5 days for one developer with an AI assistant, or 8.5 days without phase 3, plus about 1 day of Eligian work outside this repository.
+Estimate: Phase 1: 7 days. Phase 2: 1 day. Phase 3: 3 days. That is 11 days for one developer with an AI assistant, plus about 1 day of Eligian work outside this repository.
 
 Phases:
 1. Deep links and Back/Forward (14 increments, 7 days for one developer with an AI assistant (14 increments of half a day or less), plus about 1 day in Eligian outside this repository)
-2. Configuration reach: route event, lint rules, fluent API (3 increments, 1.5 days for one developer with an AI assistant)
-3. Menu from routes and legacy navigation removal (deferred, run only on request) (5 increments, 3 days for one developer with an AI assistant, plus Eligian fixture updates)
+2. Configuration reach: route event, lint rules (2 increments, 1 day for one developer with an AI assistant)
+3. Menu from routes and legacy navigation removal (5 increments, 3 days for one developer with an AI assistant, plus Eligian fixture updates)
 
-Open decisions: all 13 resolved on 2026-12-20 (roadmap.md, last section). 1 to 12 accepted as recommended; 13 changed: Eligian work is out of scope here, increment 1.14 writes a self-contained eligian-handoff.md for a session in the Eligian repository. Phase 3 runs only on request.
+Open decisions: all 13 resolved on 2026-12-20 (roadmap.md, last section). 1 to 12 accepted as recommended; 13 changed: Eligian work is out of scope here, increment 1.14 writes a self-contained eligian-handoff.md for a session in the Eligian repository. Phase 2 (without the fluent API increment 2.3) and phase 3 are both wanted.
 
 First action: Increment 1.1: write src/test/unit/configuration/route-resolution.spec.ts (the valid-resolution cases) and the generate-schemas.spec.ts routes/timelineFlow assertion. Then add the route types to src/configuration/types.ts, create src/configuration/route-resolution.ts with resolveRoutes, wire it into ConfigurationResolver.process in place of timelineFlow (configuration-resolver.ts:171), swap 'timelineFlow' for 'routes' in TOP_LEVEL_KEYS (lint-configuration.ts:145), fix the two timelineFlow test literals, and run generate-schema with all gates green.
 
@@ -40,7 +40,7 @@ First action: Increment 1.1: write src/test/unit/configuration/route-resolution.
 - `navigateToRoute` replaces inside timeline actions.
 - Plan B's autoNext continuation, services `onRouteChange`, `ParameterType:routeName`, the bench gate and the required resolved `routes` were cut.
 - The `timeline-route-change` event name follows the event convention.
-- The menu rebuild and legacy removal are deferred to phase 3.
+- The menu rebuild and legacy removal are phase 3.
 
 **Open:** see open_decisions. The most important is D3 for seeks and for Eligian's `request-timeline-uri` navigate.
 

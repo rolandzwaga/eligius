@@ -11,7 +11,8 @@ import type {IAdapter} from './types.ts';
  *
  * This adapter:
  * - Forwards engine events to eventbus broadcasts (the engine `error` event
- *   becomes `engine-error`)
+ *   becomes `engine-error`, `routeChange` becomes `timeline-route-change`
+ *   with the route names and the cause)
  * - Forwards eventbus commands to engine methods; a command that fails is
  *   logged and broadcast as `engine-command-error` with the command name and
  *   the error
@@ -105,6 +106,15 @@ export class EngineEventbusAdapter implements IAdapter {
 
     this._onEngineEvent('timelineRestart', () => {
       this._eventbus.broadcast('timeline-restart', []);
+    });
+
+    // Names only: route objects and the history mode stay on the engine.
+    this._onEngineEvent('routeChange', (route, previous, cause) => {
+      this._eventbus.broadcast('timeline-route-change', [
+        route?.name,
+        previous?.name,
+        cause,
+      ]);
     });
 
     // Forward-only: the engine still logs errors nobody else subscribes to,

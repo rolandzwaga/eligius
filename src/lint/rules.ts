@@ -33,6 +33,13 @@ export interface ILintContext {
   diagnostics: ILintDiagnostic[];
   /** `actions[].name` and `eventActions[].name`, the names `requestAction` accepts */
   actionNames: ReadonlySet<string>;
+  /** `routes[].name`, the names `navigateToRoute` accepts */
+  routeNames: ReadonlySet<string>;
+  /**
+   * The lists the engine runs on its own, with the reason in words (see
+   * `findAutomaticLists`); W331 reports a navigation in them
+   */
+  automaticLists: ReadonlyMap<IOperationList, string>;
   /** Names declared through the `customOperations` option */
   customOperations: ReadonlySet<string>;
   /**
@@ -55,9 +62,16 @@ type TMetadata = IOperationMetadata<Record<string, unknown>>;
 /**
  * Scope fields the engine uses to run an action. Writing them with `setData`
  * breaks the action; `newIndex` is left out because writing it is the
- * documented way to jump.
+ * documented way to jump. The run context (`action`, `rootAction`,
+ * `automatic`, `runId`, `services`) is read-only in the scopes of `when`
+ * and `forEach` blocks, and `setData` refuses to write it at run time.
  */
 const RESERVED_SCOPE_KEYS: ReadonlySet<string> = new Set([
+  'action',
+  'rootAction',
+  'automatic',
+  'runId',
+  'services',
   'eventbus',
   'operations',
   'currentIndex',
@@ -303,6 +317,16 @@ export function lintOperationList(
     if (systemName === 'requestAction') {
       lintRequestAction(data, dataPath, context, report);
     }
+    if (systemName === 'navigateToRoute') {
+      lintNavigateToRoute(
+        data,
+        operationPath,
+        dataPath,
+        context.automaticLists.get(list),
+        context,
+        report
+      );
+    }
     if (systemName === 'getControllerInstance') {
       const name = data?.systemName;
       controller =
@@ -510,6 +534,48 @@ function lintRequestAction(
     'error',
     childPath(dataPath, 'systemName'),
     `requestAction: there is no action named '${name}'. ${didYouMean || 'Action names come from actions[].name and eventActions[].name.'}`
+  );
+}
+
+/**
+ * E330 for a literal route name that no route has, W331 for a navigation in
+ * a list the engine runs on its own.
+ *
+ * @param automaticReason - Why the engine runs the list on its own, or
+ * undefined when only user input runs it
+ */
+function lintNavigateToRoute(
+  data: Record<string, unknown> | undefined,
+  operationPath: string,
+  dataPath: string,
+  automaticReason: string | undefined,
+  context: ILintContext,
+  report: TReport
+): void {
+  if (automaticReason !== undefined) {
+    report(
+      'W331',
+      'warning',
+      operationPath,
+      `navigateToRoute: ${automaticReason} Navigate from user input instead: an action that a DOMEventListenerController or KeyboardController runs.`
+    );
+  }
+  const name = data?.routeName;
+  if (
+    typeof name !== 'string' ||
+    getParsedChain(name) !== null ||
+    context.routeNames.has(name)
+  ) {
+    return;
+  }
+  const didYouMean = formatDidYouMean(
+    findClosestNames(name, [...context.routeNames])
+  );
+  report(
+    'E330',
+    'error',
+    childPath(dataPath, 'routeName'),
+    `navigateToRoute: there is no route named '${name}'. ${didYouMean || 'Route names come from routes[].name.'}`
   );
 }
 

@@ -155,6 +155,38 @@ describe('setData', () => {
     expect(result.sum).toBe(2);
   });
 
+  test.each(['automatic', 'rootAction', 'action', 'runId', 'services'])(
+    "given setData targeting the run context field '$scope.%s', when it runs, then it throws and the scope keeps its value",
+    field => {
+      // given
+      const original = {kept: true};
+      const scope = {[field]: original} as unknown as IOperationScope;
+      const operationData = {
+        properties: {[`$scope.${field}`]: false},
+      } as ISetDataOperationData;
+
+      // test & expect
+      expect(() => applyOperation(setData, operationData, scope)).toThrow(
+        `setData: cannot write '$scope.${field}': the run context (action, rootAction, automatic, runId, services) is read-only. Use $scope.variables.${field} for your own value.`
+      );
+      expect((scope as any)[field]).toBe(original);
+    }
+  );
+
+  test("given setData writing '$scope.variables.automatic', when it runs, then the variable is set (only the run context field itself is refused)", () => {
+    // given
+    const scope = {variables: {}} as IOperationScope;
+    const operationData = {
+      properties: {'$scope.variables.automatic': false},
+    } as ISetDataOperationData;
+
+    // test
+    applyOperation(setData, operationData, scope);
+
+    // expect
+    expect(scope.variables).toEqual({automatic: false});
+  });
+
   test('given a target whose parent does not resolve to an object, when setData runs, then it throws naming setData and the target', () => {
     // given
     const operationData = {

@@ -1,8 +1,14 @@
+import type {IResolvedRoute} from '@configuration/types.ts';
 import {Eventbus} from '@eventbus/eventbus.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import {beforeEach, describe, expect, type TestContext, test, vi} from 'vitest';
 import {EngineEventbusAdapter} from '../../../adapters/engine-eventbus-adapter.ts';
-import type {IEligiusEngine, IEngineActionError} from '../../../types.ts';
+import type {
+  IEligiusEngine,
+  IEngineActionError,
+  TRouteChangeCause,
+  TRouteHistoryMode,
+} from '../../../types.ts';
 import {createMockEventbus} from '../../fixtures/eventbus-factory.ts';
 
 type EngineEventHandlers = {
@@ -18,6 +24,12 @@ type EngineEventHandlers = {
   timelineRestart: () => void;
   duration: (duration: number) => void;
   error: (error: IEngineActionError) => void;
+  routeChange: (
+    route: IResolvedRoute | undefined,
+    previous: IResolvedRoute | undefined,
+    cause: TRouteChangeCause,
+    history: TRouteHistoryMode
+  ) => void;
 };
 
 /**
@@ -41,6 +53,7 @@ function createEngineEventCapture(): {
     timelineRestart: () => {},
     duration: () => {},
     error: () => {},
+    routeChange: () => {},
   };
 
   const mockOnImpl = (
@@ -76,6 +89,11 @@ describe<AdapterSuiteContext>('EngineEventbusAdapter', () => {
       currentTimelineUri: 'timeline-1',
       container: undefined,
       engineRoot: {} as JQuery<HTMLElement>,
+      routes: [],
+      currentRoute: undefined,
+      navigationPending: false,
+      pushNavigationPending: false,
+      navigate: vi.fn(() => Promise.resolve()),
       on: vi.fn(() => vi.fn()),
       onFrame: vi.fn(() => vi.fn()),
       requestFrame: vi.fn(),
@@ -481,6 +499,79 @@ describe<AdapterSuiteContext>('EngineEventbusAdapter', () => {
       expect(calls).toEqual([['engine-error', [error]]]);
     });
   });
+  describe('engine routeChange → timeline-route-change', () => {
+    const routeA: IResolvedRoute = Object.freeze({
+      name: 'a',
+      timelineUri: 'timeline-1',
+      position: 0,
+      menu: true,
+    });
+    const routeB: IResolvedRoute = Object.freeze({
+      name: 'b',
+      timelineUri: 'timeline-1',
+      position: 10,
+      menu: true,
+    });
+
+    function routeChangeBroadcasts(eventbus: IEventbus): unknown[][] {
+      return (eventbus.broadcast as any).mock.calls.filter(
+        (call: any[]) => call[0] === 'timeline-route-change'
+      );
+    }
+
+    test<AdapterSuiteContext>("given a connected adapter, when the engine emits routeChange(b, a, 'playback', 'replace'), then timeline-route-change is broadcast with ['b', 'a', 'playback']", context => {
+      const {adapter, engine, eventbus} = context;
+      const {handlers, mockOnImpl} = createEngineEventCapture();
+      (engine.on as any).mockImplementation(mockOnImpl);
+
+      adapter.connect();
+      handlers.routeChange(routeB, routeA, 'playback', 'replace');
+
+      expect(routeChangeBroadcasts(eventbus)).toEqual([
+        ['timeline-route-change', ['b', 'a', 'playback']],
+      ]);
+    });
+
+    test<AdapterSuiteContext>('given a route change to undefined, when forwarded, then the first argument is undefined', context => {
+      const {adapter, engine, eventbus} = context;
+      const {handlers, mockOnImpl} = createEngineEventCapture();
+      (engine.on as any).mockImplementation(mockOnImpl);
+
+      adapter.connect();
+      handlers.routeChange(undefined, routeA, 'stop', 'replace');
+
+      expect(routeChangeBroadcasts(eventbus)).toEqual([
+        ['timeline-route-change', [undefined, 'a', 'stop']],
+      ]);
+    });
+
+    test<AdapterSuiteContext>('given a disconnected adapter, when routeChange fires, then nothing is broadcast', context => {
+      const {adapter, engine, eventbus} = context;
+      const listeners = new Map<string, Set<(...args: any[]) => void>>();
+      (engine.on as any).mockImplementation(
+        (event: string, handler: (...args: any[]) => void) => {
+          let handlers = listeners.get(event);
+          if (!handlers) {
+            handlers = new Set();
+            listeners.set(event, handlers);
+          }
+          handlers.add(handler);
+          return () => handlers.delete(handler);
+        }
+      );
+
+      adapter.connect();
+      expect(listeners.get('routeChange')?.size).toBe(1);
+      adapter.disconnect();
+      for (const handler of listeners.get('routeChange') ?? []) {
+        handler(routeB, routeA, 'navigate', 'push');
+      }
+
+      expect(listeners.get('routeChange')?.size).toBe(0);
+      expect(routeChangeBroadcasts(eventbus)).toEqual([]);
+    });
+  });
+
   describe('idempotent connect and failure reporting', () => {
     test<AdapterSuiteContext>('given a connected adapter, when connect() is called again, then a command reaches the engine once', context => {
       const {adapter, engine, eventbus} = context;
@@ -539,6 +630,11 @@ describe('EngineEventbusAdapter rejected seek and switchTimeline commands', () =
       currentTimelineUri: 'timeline-1',
       container: undefined,
       engineRoot: {} as JQuery<HTMLElement>,
+      routes: [],
+      currentRoute: undefined,
+      navigationPending: false,
+      pushNavigationPending: false,
+      navigate: vi.fn(() => Promise.resolve()),
       on: vi.fn(() => vi.fn()),
       onFrame: vi.fn(() => vi.fn()),
       requestFrame: vi.fn(),

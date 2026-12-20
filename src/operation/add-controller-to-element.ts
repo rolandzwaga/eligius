@@ -121,8 +121,8 @@ function eraseKeys(keys: string[], operationData: TOperationData): void {
  * Only keys the configuration set are erased: a key is erased when the
  * configured operation data of this operation or of an earlier one in the
  * same list has it. A key that an earlier operation produced stays, so
- * `loadJson` followed by a `NavigationController` and a `RoutingController`
- * hands the loaded `json` to both. Run on its own (`applyOperation`), every
+ * `loadJson` followed by two controllers that both declare `json` hands the
+ * loaded `json` to both. Run on its own (`applyOperation`), every
  * listed key is erased.
  *
  * @throws When the controller's `init` or `attach` throws, or the promise returned by `attach` rejects.

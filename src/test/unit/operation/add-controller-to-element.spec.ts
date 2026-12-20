@@ -4,9 +4,6 @@ import {BaseController} from '@controllers/base-controller.ts';
 import {CanvasController} from '@controllers/canvas-controller.ts';
 import {LabelController} from '@controllers/label-controller.ts';
 import {LottieController} from '@controllers/lottie-controller.ts';
-import {NavigationController} from '@controllers/navigation-controller.ts';
-import {RoutingController} from '@controllers/routing-controller.ts';
-import type {IController} from '@controllers/types.ts';
 import {Eventbus} from '@eventbus/eventbus.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import {addControllerToElement} from '@operation/add-controller-to-element.ts';
@@ -22,7 +19,7 @@ import {
 import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {applyOperation, createDefaultScope} from '@util/apply-operation.ts';
 import $ from 'jquery';
-import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import {beforeEach, describe, expect, test, vi} from 'vitest';
 
 function createMockElement() {
   const storedData: any[] = [];
@@ -541,13 +538,35 @@ describe('addControllerToElement', () => {
     });
 
     describe('in an action', () => {
-      const navigationJson = {
-        navigationData: [
-          {id: 'nav1', timelineUri: 'one', visible: true},
-          {id: 'nav2', timelineUri: 'two', visible: true},
-        ],
-        roots: ['nav1', 'nav2'],
-      };
+      const loadedJson = {entries: ['one', 'two']};
+      const configuredJson = {entries: ['configured']};
+
+      /**
+       * Test-local controllers that declare `json` as a configuration key, so
+       * the erase rules of addControllerToElement are tested without a
+       * built-in controller that reads json.
+       */
+      class FirstJsonController {
+        static readonly configurationKeys = ['json'] as const;
+        name = 'FirstJsonController';
+        json: unknown;
+        init(operationData: TOperationData) {
+          this.json = operationData.json;
+        }
+        attach() {}
+        detach() {}
+      }
+
+      class SecondJsonController {
+        static readonly configurationKeys = ['json'] as const;
+        name = 'SecondJsonController';
+        json: unknown;
+        init(operationData: TOperationData) {
+          this.json = operationData.json;
+        }
+        attach() {}
+        detach() {}
+      }
 
       function operation(
         systemName: string,
@@ -562,7 +581,7 @@ describe('addControllerToElement', () => {
         return operationData;
       };
 
-      let controllers: IController<any>[];
+      let controllers: Array<FirstJsonController | SecondJsonController>;
       let eventbus: Eventbus;
 
       beforeEach(() => {
@@ -573,46 +592,39 @@ describe('addControllerToElement', () => {
           'fetch',
           vi.fn(async () => ({
             ok: true,
-            json: async () => structuredClone(navigationJson),
+            json: async () => structuredClone(loadedJson),
           }))
         );
       });
 
-      afterEach(() => {
-        for (const controller of controllers) {
-          controller.detach(eventbus);
-        }
-        window.history.replaceState(null, '', '/');
-      });
-
       function createServices() {
         const services = createMockServices({
-          imports: {LabelController, NavigationController, RoutingController},
+          imports: {FirstJsonController, SecondJsonController},
         });
         const create = services.createInstance.getMockImplementation();
         services.createInstance.mockImplementation((name: string) => {
-          const instance = create?.(name) as IController<any>;
-          if (name !== 'LabelController') {
-            controllers.push(instance);
-          }
+          const instance = create?.(name) as
+            | FirstJsonController
+            | SecondJsonController;
+          controllers.push(instance);
           return instance;
         });
         return services;
       }
 
-      test('given loadJson -> NavigationController -> RoutingController, when the action runs, then both controllers receive the loaded json', async () => {
+      test('given loadJson followed by two controllers with configurationKeys json, when both attach, then the loaded json reaches both and stays in the data', async () => {
         // given
         const action = new Action(
           'init',
           [
-            operation('loadJson', loadJson, {url: '/nav.json'}),
+            operation('loadJson', loadJson, {url: '/data.json'}),
             operation('selectMenu', selectMenu),
             operation('getControllerInstance', getControllerInstance, {
-              systemName: 'NavigationController',
+              systemName: 'FirstJsonController',
             }),
             operation('addControllerToElement', addControllerToElement),
             operation('getControllerInstance', getControllerInstance, {
-              systemName: 'RoutingController',
+              systemName: 'SecondJsonController',
             }),
             operation('addControllerToElement', addControllerToElement),
           ],
@@ -624,33 +636,30 @@ describe('addControllerToElement', () => {
         const data = await action.start();
 
         // expect
-        const [navigation, routing] = controllers as [
-          NavigationController,
-          RoutingController,
-        ];
-        expect(navigation.navigation.map(nav => nav.id)).toEqual([
-          'nav1',
-          'nav2',
-        ]);
-        expect(routing.navigation.map((nav: any) => nav.id)).toEqual([
-          'nav1',
-          'nav2',
-        ]);
-        expect(data.json).toEqual(navigationJson);
+        const [first, second] = controllers;
+        expect(first).toBeInstanceOf(FirstJsonController);
+        expect(second).toBeInstanceOf(SecondJsonController);
+        expect(first?.json).toEqual(loadedJson);
+        expect(second?.json).toEqual(loadedJson);
+        expect(data.json).toEqual(loadedJson);
       });
 
-      test('given json configured on an addControllerToElement step, when the action runs, then json is erased after that controller attached', async () => {
+      test('given json configured on the first of two controllers with configurationKeys json, when both attach, then the json is erased after the first controller and the second receives none', async () => {
         // given
         const action = new Action(
           'init',
           [
             operation('selectMenu', selectMenu),
             operation('getControllerInstance', getControllerInstance, {
-              systemName: 'NavigationController',
+              systemName: 'FirstJsonController',
             }),
             operation('addControllerToElement', addControllerToElement, {
-              json: navigationJson,
+              json: configuredJson,
             }),
+            operation('getControllerInstance', getControllerInstance, {
+              systemName: 'SecondJsonController',
+            }),
+            operation('addControllerToElement', addControllerToElement),
           ],
           eventbus,
           createServices()
@@ -660,8 +669,10 @@ describe('addControllerToElement', () => {
         const data = await action.start();
 
         // expect
+        const [first, second] = controllers;
+        expect(first?.json).toEqual(configuredJson);
+        expect(second?.json).toBeUndefined();
         expect('json' in data).toBe(false);
-        expect(controllers).toHaveLength(1);
       });
 
       test('given json configured on a step before addControllerToElement, when the action runs, then json is erased after the controller attached', async () => {
@@ -669,9 +680,9 @@ describe('addControllerToElement', () => {
         const action = new Action(
           'init',
           [
-            operation('selectMenu', selectMenu, {json: navigationJson}),
+            operation('selectMenu', selectMenu, {json: configuredJson}),
             operation('getControllerInstance', getControllerInstance, {
-              systemName: 'NavigationController',
+              systemName: 'FirstJsonController',
             }),
             operation('addControllerToElement', addControllerToElement),
           ],
@@ -683,6 +694,7 @@ describe('addControllerToElement', () => {
         const data = await action.start();
 
         // expect
+        expect(controllers[0]?.json).toEqual(configuredJson);
         expect('json' in data).toBe(false);
       });
     });

@@ -1,5 +1,5 @@
 import {EndableAction} from '@action/endable-action.ts';
-import type {ITimelineAction} from '@action/types.ts';
+import type {IActionRunContext, ITimelineAction} from '@action/types.ts';
 import type {IResolvedOperation} from '@configuration/types.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import type {IOperationScope, TOperationData} from '@operation/types.ts';
@@ -74,16 +74,22 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
    * never interleave. Otherwise they run right away.
    *
    * @param initOperationData - Operation data the first start operation receives
+   * @param context - Who started this run. Without one, this action is the
+   * root and the run is automatic: the engine dispatches timeline actions.
+   * A `startAction` passes its caller's context on.
    * @returns The operation data of the last start operation
    */
-  start(initOperationData?: TOperationData): Promise<TOperationData> {
+  start(
+    initOperationData?: TOperationData,
+    context?: IActionRunContext
+  ): Promise<TOperationData> {
     if (this._active) {
       return Promise.resolve({});
     }
 
     this._active = true;
     const runId = ++this._runId;
-    return this._sequence(runId, () => super.start(initOperationData));
+    return this._sequence(runId, () => super.start(initOperationData, context));
   }
 
   /**
@@ -93,15 +99,23 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
    * wait for operations of this action that are still running.
    *
    * @param initOperationData - Operation data the first end operation receives
+   * @param context - Who started this run. Without one, this action is the
+   * root and the run is automatic: the engine dispatches timeline actions.
+   * An `endAction` passes its caller's context on.
    * @returns The operation data of the last end operation
    */
-  end(initOperationData?: TOperationData): Promise<TOperationData> {
+  end(
+    initOperationData?: TOperationData,
+    context?: IActionRunContext
+  ): Promise<TOperationData> {
     if (!this._active) {
       return Promise.resolve({});
     }
 
     this._active = false;
-    return this._sequence(this._runId, () => super.end(initOperationData));
+    return this._sequence(this._runId, () =>
+      super.end(initOperationData, context)
+    );
   }
 
   /**
@@ -155,10 +169,19 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
     return result;
   }
 
+  /**
+   * The engine dispatches timeline actions, so a run without a context is
+   * automatic.
+   */
+  protected override _isAutomaticByDefault(): boolean {
+    return true;
+  }
+
   protected override _createScopeStack(
-    operations: IResolvedOperation[]
+    operations: IResolvedOperation[],
+    context?: IActionRunContext
   ): IOperationScope[] {
-    const scopeStack = super._createScopeStack(operations);
+    const scopeStack = super._createScopeStack(operations, context);
     scopeStack[0].runId = this._executingRunId ?? this._runId;
     return scopeStack;
   }
@@ -166,13 +189,19 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
   protected override _runOperations(
     operations: IResolvedOperation[],
     initOperationData?: TOperationData,
-    onSettled?: () => void
+    onSettled?: () => void,
+    context?: IActionRunContext
   ): Promise<TOperationData> {
     const finish = this._finishPending;
     this._finishPending = undefined;
-    return super._runOperations(operations, initOperationData, () => {
-      onSettled?.();
-      finish?.();
-    });
+    return super._runOperations(
+      operations,
+      initOperationData,
+      () => {
+        onSettled?.();
+        finish?.();
+      },
+      context
+    );
   }
 }

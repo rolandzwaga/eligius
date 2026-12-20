@@ -1,5 +1,8 @@
+import {EngineInputAdapter} from '@adapters/engine-input-adapter.ts';
+import {claimWindow, releaseWindow} from '@adapters/url-owner-registry.ts';
 import type {IEngineConfiguration} from '@configuration/types.ts';
 import {createManualFrameScheduler} from '@test/fixtures/frame-scheduler-factory.ts';
+import {trackEventListeners} from '@test/fixtures/video-element-factory.ts';
 import {DomContainerProvider} from '@timelineproviders/container-providers/dom-container-provider.ts';
 import {SimplePlaylist} from '@timelineproviders/playlist/simple-playlist.ts';
 import {RafPositionSource} from '@timelineproviders/position-sources/raf-position-source.ts';
@@ -201,7 +204,7 @@ describe<EngineFactorySuiteContext>('EngineFactory', () => {
     });
 
     describe('factory destroy cleanup', () => {
-      test<EngineFactorySuiteContext>('given an engine with action ShowMenu, when the factory is destroyed, then its eventbus registrations are removed', context => {
+      test<EngineFactorySuiteContext>('given an engine with action ShowMenu and an event action, when the factory is destroyed, then its eventbus registrations are removed', context => {
         const {factory} = context;
         const config: IEngineConfiguration = {
           ...createMinimalConfig(),
@@ -211,6 +214,14 @@ describe<EngineFactorySuiteContext>('EngineFactory', () => {
               name: 'ShowMenu',
               startOperations: [],
               endOperations: [],
+            },
+          ],
+          eventActions: [
+            {
+              id: 'on-trigger',
+              name: 'OnTrigger',
+              eventName: 'probe-trigger',
+              startOperations: [],
             },
           ],
         };
@@ -391,6 +402,265 @@ describe<EngineFactorySuiteContext>('EngineFactory', () => {
       expect(options.maxCatchUp).toBe(2);
       expect(typeof options.frameScheduler.requestFrame).toBe('function');
       expect(typeof options.frameScheduler.cancelFrame).toBe('function');
+    });
+  });
+
+  describe('routeHistory option', () => {
+    const realEngineImporter: ISimpleResourceImporter = {
+      import(name: string) {
+        const modules: Record<string, any> = {
+          EligiusEngine: {EligiusEngine},
+          RafPositionSource: {RafPositionSource},
+        };
+        return modules[name] || {};
+      },
+    };
+
+    function createRoutesConfig(): IEngineConfiguration {
+      return {
+        id: 'routeEngine',
+        containerSelector: '#route-root',
+        layoutTemplate: '',
+        cssFiles: [],
+        availableLanguages: [],
+        engine: {systemName: 'EligiusEngine'},
+        actions: [],
+        initActions: [],
+        timelineProviderSettings: {
+          animation: {positionSource: {systemName: 'RafPositionSource'}},
+        },
+        timelines: [
+          {
+            id: 'route-timeline',
+            uri: 'main',
+            type: 'animation',
+            duration: 60,
+            loop: false,
+            selector: '',
+            timelineActions: [],
+          },
+        ],
+        routes: [
+          {name: 'intro', timelineUri: 'main', position: 0},
+          {name: 'chapter-2', timelineUri: 'main', position: 20},
+        ],
+        language: 'en-US',
+      };
+    }
+
+    /**
+     * A window for the factory: an EventTarget with a hash, a history that
+     * writes it, timers and animation frames.
+     */
+    function createRouteWindow(): Window {
+      const location = {hash: ''};
+      const history = {
+        state: null as unknown,
+        length: 1,
+        pushState: vi.fn((_state: unknown, _unused: string, url: string) => {
+          location.hash = url;
+        }),
+        replaceState: vi.fn((_state: unknown, _unused: string, url: string) => {
+          location.hash = url;
+        }),
+      };
+      return Object.assign(new EventTarget(), {
+        location,
+        history,
+        setTimeout: (handler: () => void, ms?: number) =>
+          setTimeout(handler, ms),
+        clearTimeout: (id?: ReturnType<typeof setTimeout>) => clearTimeout(id),
+        requestAnimationFrame: vi.fn(() => 1),
+        cancelAnimationFrame: vi.fn(),
+      }) as unknown as Window;
+    }
+
+    const urlTypes = (listeners: Array<{type: string}>) =>
+      listeners
+        .map(listener => listener.type)
+        .filter(type => type === 'popstate' || type === 'hashchange')
+        .sort();
+
+    test('given routeHistory true and a configuration with routes, when an engine is created, then a popstate listener is on the factory window and the adapter is not inert before init()', async () => {
+      // given
+      const listeners = trackEventListeners();
+      const win = createRouteWindow();
+      const factory = new EngineFactory(realEngineImporter, win, {
+        routeHistory: true,
+      });
+
+      // when
+      const {destroy} = factory.createEngine(createRoutesConfig());
+
+      // then: listening, and the window is claimed already
+      expect(urlTypes(listeners.activeOn(win))).toEqual([
+        'hashchange',
+        'popstate',
+      ]);
+      const probe = {};
+      expect(claimWindow(win, probe)).toBe(false);
+
+      await destroy();
+      expect(urlTypes(listeners.activeOn(win))).toEqual([]);
+      expect(claimWindow(win, probe)).toBe(true);
+      releaseWindow(win, probe);
+    });
+
+    test('given no routeHistory option, when an engine is created, then no popstate or hashchange listener is added', async () => {
+      // given
+      const listeners = trackEventListeners();
+      const win = createRouteWindow();
+      const factory = new EngineFactory(realEngineImporter, win);
+
+      // when
+      const {destroy} = factory.createEngine(createRoutesConfig());
+
+      // then
+      expect(urlTypes(listeners.activeOn(win))).toEqual([]);
+      const probe = {};
+      expect(claimWindow(win, probe)).toBe(true);
+      releaseWindow(win, probe);
+
+      await destroy();
+    });
+
+    test("given routeHistory true, when engine.destroy() is called without the returned destroy(), then the popstate listener is removed when 'destroyed' fires", async () => {
+      // given
+      const listeners = trackEventListeners();
+      const win = createRouteWindow();
+      const factory = new EngineFactory(realEngineImporter, win, {
+        routeHistory: true,
+      });
+      const {engine} = factory.createEngine(createRoutesConfig());
+      const atDestroyed: string[][] = [];
+      engine.on('destroyed', () => {
+        atDestroyed.push(urlTypes(listeners.activeOn(win)));
+      });
+
+      // when
+      await engine.destroy();
+
+      // then: the factory's 'destroyed' listener ran first, synchronously
+      expect(atDestroyed).toEqual([[]]);
+      await Promise.resolve();
+      const probe = {};
+      expect(claimWindow(win, probe)).toBe(true);
+      releaseWindow(win, probe);
+    });
+
+    test('given routeHistory true and a later adapter whose connect() throws, when createEngine throws, then no listener and no window claim remain', () => {
+      // given
+      const listeners = trackEventListeners();
+      const win = createRouteWindow();
+      const factory = new EngineFactory(realEngineImporter, win, {
+        routeHistory: true,
+      });
+      vi.spyOn(EngineInputAdapter.prototype, 'connect').mockImplementation(
+        () => {
+          throw new Error('connect failed');
+        }
+      );
+
+      // when
+      expect(() => factory.createEngine(createRoutesConfig())).toThrow(
+        'connect failed'
+      );
+
+      // then
+      expect(urlTypes(listeners.activeOn(win))).toEqual([]);
+      const probe = {};
+      expect(claimWindow(win, probe)).toBe(true);
+      releaseWindow(win, probe);
+    });
+
+    test('given two factories with routeHistory on one window, when each creates an engine, then one console.warn is logged', async () => {
+      // given
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const win = createRouteWindow();
+      const first = new EngineFactory(realEngineImporter, win, {
+        routeHistory: true,
+      });
+      const second = new EngineFactory(realEngineImporter, win, {
+        routeHistory: {prefix: '#!/'},
+      });
+
+      // when
+      const one = first.createEngine(createRoutesConfig());
+      const two = second.createEngine(createRoutesConfig());
+
+      // then
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        '[RouteHistoryAdapter] another engine already owns the URL of this window; this engine will not sync it'
+      );
+
+      await two.destroy();
+      await one.destroy();
+    });
+  });
+
+  describe('request-timeline-uri', () => {
+    const switchImporter: ISimpleResourceImporter = {
+      import(name: string) {
+        const modules: Record<string, any> = {
+          EligiusEngine: {EligiusEngine},
+          RafPositionSource: {RafPositionSource},
+        };
+        return modules[name] || {};
+      },
+    };
+
+    function createTwoTimelineConfig(): IEngineConfiguration {
+      const timeline = (uri: string) => ({
+        id: `${uri}-timeline`,
+        uri,
+        type: 'animation' as const,
+        duration: 10,
+        loop: false,
+        selector: '',
+        timelineActions: [],
+      });
+      return {
+        id: 'switchEngine',
+        containerSelector: '#switch-root',
+        layoutTemplate: '',
+        cssFiles: [],
+        availableLanguages: [],
+        engine: {systemName: 'EligiusEngine'},
+        actions: [],
+        initActions: [],
+        timelineProviderSettings: {
+          animation: {positionSource: {systemName: 'RafPositionSource'}},
+        },
+        timelines: [timeline('main'), timeline('other')],
+        language: 'en-US',
+      };
+    }
+
+    test('given a created engine, when request-timeline-uri is broadcast, then the engine switches timeline and no before-request-timeline-uri is broadcast', async () => {
+      // given
+      document.body.innerHTML = '<div id="switch-root"></div>';
+      const factory = new EngineFactory(switchImporter, window);
+      const {engine, eventbus, destroy} = factory.createEngine(
+        createTwoTimelineConfig()
+      );
+      await engine.init();
+      const before = vi.fn();
+      eventbus.on('before-request-timeline-uri' as any, before);
+      const switched = new Promise<void>(resolve => {
+        engine.on('timelineChange', () => resolve());
+      });
+
+      // when
+      eventbus.broadcast('request-timeline-uri', ['other']);
+      await switched;
+
+      // then
+      expect(engine.currentTimelineUri).toBe('other');
+      expect(before).not.toHaveBeenCalled();
+
+      await destroy();
+      factory.destroy();
     });
   });
 });

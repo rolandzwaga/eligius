@@ -258,6 +258,107 @@ const invalid: [string, (configuration: IEngineConfiguration) => void][] = [
       c.containerSelector = 'config:engine.__proto__.x';
     },
   ],
+  [
+    'routes that is a json: placeholder',
+    c => {
+      (c as any).routes = 'json:routes';
+    },
+  ],
+  [
+    'route that is not an object',
+    c => {
+      c.routes = ['intro' as any];
+    },
+  ],
+  [
+    'route name with a slash',
+    c => {
+      c.routes = [{name: 'chapter/2', timelineUri: 'main', position: 0}];
+    },
+  ],
+  [
+    'duplicate route names',
+    c => {
+      c.routes = [
+        {name: 'intro', timelineUri: 'main', position: 0},
+        {name: 'intro', timelineUri: 'main', position: 5},
+      ];
+    },
+  ],
+  [
+    'route on an unknown timeline',
+    c => {
+      c.routes = [{name: 'intro', timelineUri: 'mian', position: 0}];
+    },
+  ],
+  [
+    'route with both action and position',
+    c => {
+      c.timelines[0].timelineActions.push(timelineAction([], [], 'Intro'));
+      c.routes = [
+        {name: 'intro', timelineUri: 'main', action: 'Intro', position: 0},
+      ] as any;
+    },
+  ],
+  [
+    'route with neither action nor position',
+    c => {
+      c.routes = [{name: 'intro', timelineUri: 'main'} as any];
+    },
+  ],
+  [
+    'route action that is not a string',
+    c => {
+      c.routes = [{name: 'intro', timelineUri: 'main', action: 5 as any}];
+    },
+  ],
+  [
+    'route action unknown on the timeline',
+    c => {
+      c.timelines[0].timelineActions.push(timelineAction([], [], 'Intro'));
+      c.routes = [{name: 'intro', timelineUri: 'main', action: 'Intr'}];
+    },
+  ],
+  [
+    'route action shared by two timeline actions',
+    c => {
+      c.timelines[0].timelineActions.push(
+        timelineAction([], [], 'Scene'),
+        timelineAction([], [], 'Scene')
+      );
+      c.routes = [{name: 'scene', timelineUri: 'main', action: 'Scene'}];
+    },
+  ],
+  [
+    'route onto a zero-length timeline action',
+    c => {
+      const action = timelineAction([], [], 'Flash');
+      action.duration = {start: 2, end: 2};
+      c.timelines[0].timelineActions.push(action);
+      c.routes = [{name: 'flash', timelineUri: 'main', action: 'Flash'}];
+    },
+  ],
+  [
+    'route position below zero',
+    c => {
+      c.routes = [{name: 'intro', timelineUri: 'main', position: -1}];
+    },
+  ],
+  [
+    'route position past the duration',
+    c => {
+      c.routes = [{name: 'late', timelineUri: 'main', position: 11}];
+    },
+  ],
+  [
+    'two routes at one position',
+    c => {
+      c.routes = [
+        {name: 'a', timelineUri: 'main', position: 3},
+        {name: 'b', timelineUri: 'main', position: 3},
+      ];
+    },
+  ],
 ];
 
 function seed(

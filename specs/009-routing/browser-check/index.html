@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Eligius routes: browser check</title>
+  <!--
+    Manual browser check page for spec 009 (routes, deep links, Back and Forward).
+    See ../browser-checklist.md for the items to run.
+
+    Serve the REPOSITORY ROOT over http (ES modules do not load from file://), after `npm run build`:
+      npx --yes http-server -c-1 -p 8080 .
+    and open http://localhost:8080/specs/009-routing/browser-check/index.html
+
+    Query parameters (combine them freely):
+      variant=basic   two RAF timelines (default)
+      variant=scroll  the 'extra' timeline is driven by the scroll position of #scroller-a
+      variant=video   the 'extra' timeline is a video; give its url with video=<url of an mp4>
+      engines=2       a second engine with routeHistory on the same window (it must warn and stay inert)
+      frame=1         shows this page (without frame=1) inside an iframe; the outer page has no engine
+      prefix=<p>      the routeHistory prefix, url-encoded (prefix=%23!%2F for '#!/')
+  -->
+  <script type="importmap">
+    {
+      "imports": {
+        "jquery": "../../../node_modules/jquery/dist-module/jquery.module.js",
+        "hotkeys-js": "../../../node_modules/hotkeys-js/dist/hotkeys-js.js",
+        "rosetta": "../../../node_modules/rosetta/dist/index.mjs",
+        "dlv": "../../../node_modules/dlv/dist/dlv.es.js",
+        "templite": "../../../node_modules/templite/dist/templite.mjs",
+        "uuid": "../../../node_modules/uuid/dist/index.js",
+        "ts-is-present": "data:text/javascript,export%20const%20isDefined=t=>t!==undefined;export%20const%20isPresent=t=>t!==undefined%26%26t!==null;"
+      }
+    }
+  </script>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 1rem; }
+    .engine { border: 1px solid #999; padding: 0.75rem; margin-bottom: 1rem; }
+    .chapters a { margin-right: 0.75rem; }
+    .chapters a[aria-current] { font-weight: bold; text-decoration: underline wavy; }
+    .indicators span { display: inline-block; padding: 0.2rem 0.5rem; margin: 0.2rem; border: 1px solid #ccc; color: #999; }
+    .indicators span.active { background: #1a7f37; color: #fff; border-color: #1a7f37; }
+    .scroller { height: 160px; overflow-y: auto; border: 1px dashed #666; margin-top: 0.5rem; }
+    .scroller .tall { height: 2000px; background: linear-gradient(#fff, #9cf); }
+    .video-container video { max-width: 320px; }
+    .status { font-family: ui-monospace, monospace; white-space: pre; background: #f4f4f4; padding: 0.5rem; }
+    #log { font-family: ui-monospace, monospace; font-size: 0.85rem; max-height: 18rem; overflow-y: auto; }
+    iframe { width: 100%; height: 640px; border: 2px solid #c60; }
+    .controls button, .controls input { margin: 0.2rem; }
+  </style>
+</head>
+<body>
+  <h1>Eligius routes: browser check</h1>
+  <p id="variant-info"></p>
+  <div id="frame-host"></div>
+  <div id="engines"></div>
+  <h2>Log</h2>
+  <ol id="log" reversed></ol>
+
+  <script type="module">
+    const params = new URLSearchParams(location.search);
+    const variant = params.get('variant') ?? 'basic';
+    const engineCount = params.get('engines') === '2' ? 2 : 1;
+    const prefix = params.get('prefix') ?? '#/';
+    const logList = document.getElementById('log');
+
+    function log(message) {
+      const item = document.createElement('li');
+      item.textContent = `${new Date().toISOString().slice(11, 23)} ${message}`;
+      logList.prepend(item);
+    }
+
+    if (params.get('frame') === '1') {
+      // The outer page: no engine, only an iframe with the engine page
+      const inner = new URLSearchParams(params);
+      inner.delete('frame');
+      document.getElementById('variant-info').textContent =
+        `Outer page. location.hash here: '${location.hash}'. The engine runs in the iframe below; use the browser's Back and Forward buttons.`;
+      const frame = document.createElement('iframe');
+      frame.src = `index.html?${inner.toString()}`;
+      document.getElementById('frame-host').append(frame);
+      log(`outer page loaded, history.length=${history.length}`);
+      window.addEventListener('popstate', () => log(`OUTER popstate hash='${location.hash}'`));
+      window.addEventListener('hashchange', () => log(`OUTER hashchange hash='${location.hash}'`));
+    } else {
+      await startEngines();
+    }
+
+    async function startEngines() {
+      // Loaded here, so the outer frame page never loads the engine
+      const {EligiusResourceImporter, EngineFactory} = await import('../../../dist/index.mjs');
+
+      document.getElementById('variant-info').textContent =
+        `variant=${variant}, engines=${engineCount}, prefix='${prefix}', in an iframe: ${window !== window.top}`;
+
+      window.addEventListener('popstate', () => log(`popstate hash='${location.hash}' history.length=${history.length}`));
+      window.addEventListener('hashchange', () => log(`hashchange hash='${location.hash}'`));
+      window.addEventListener('error', event => log(`ERROR ${event.message}`));
+      window.addEventListener('unhandledrejection', event => log(`UNHANDLED REJECTION ${event.reason}`));
+
+      const factory = new EngineFactory(new EligiusResourceImporter(), window, {
+        routeHistory: {prefix},
+      });
+
+      window.eligiusEngines = [];
+      for (let index = 0; index < engineCount; index++) {
+        const id = String.fromCharCode(97 + index); // a, b
+        const host = document.createElement('section');
+        host.className = 'engine';
+        host.innerHTML = `<h2>Engine ${id}</h2><div id="engine-root-${id}"></div>`;
+        document.getElementById('engines').append(host);
+        const result = factory.createEngine(createConfiguration(id));
+        window.eligiusEngines.push(result);
+        await wireEngine(id, result, host);
+      }
+    }
+
+    /** One indicator per timeline action, made active while the action runs. */
+    function markingAction(id, name, start, end) {
+      const selector = `#ind-${id}-${name}`;
+      return {
+        id: `${id}-${name}`,
+        name,
+        duration: {start, end},
+        startOperations: [
+          {id: `${id}-${name}-s1`, systemName: 'selectElement', operationData: {selector}},
+          {id: `${id}-${name}-s2`, systemName: 'addClass', operationData: {className: 'active'}},
+        ],
+        endOperations: [
+          {id: `${id}-${name}-e1`, systemName: 'selectElement', operationData: {selector}},
+          {id: `${id}-${name}-e2`, systemName: 'removeClass', operationData: {className: 'active'}},
+        ],
+      };
+    }
+
+    function createConfiguration(id) {
+      const mainActions = [
+        markingAction(id, 'Intro', 0, 20),
+        markingAction(id, 'ChapterTwo', 20, 40),
+        markingAction(id, 'ChapterThree', 40, 60),
+      ];
+      const extraActions = [markingAction(id, 'Appendix', 0, 30), markingAction(id, 'AppendixLate', 15, 30)];
+      const indicators = [...mainActions, ...extraActions]
+        .map(action => `<span id="ind-${id}-${action.name}">${action.name}</span>`)
+        .join('');
+
+      const extraTimeline = {
+        id: `${id}-t-extra`,
+        uri: 'extra',
+        type: 'animation',
+        duration: 30,
+        loop: false,
+        selector: `#extra-stage-${id}`,
+        timelineActions: extraActions,
+      };
+      const timelineProviderSettings = {
+        animation: {
+          positionSource: {systemName: 'RafPositionSource', tickInterval: 100},
+          container: {systemName: 'DomContainerProvider', selector: `#stage-${id}`},
+        },
+      };
+      let extraLayout = '';
+      if (variant === 'scroll') {
+        extraTimeline.positionSource = {systemName: 'ScrollPositionSource', selector: `#scroller-${id}`};
+        extraLayout = `<div id="scroller-${id}" class="scroller"><div class="tall">scroll me (the extra timeline follows the scroll position)</div></div>`;
+      } else if (variant === 'video') {
+        const src = params.get('video');
+        if (!src) {
+          log('variant=video needs video=<url of an mp4>');
+        }
+        extraTimeline.type = 'mediaplayer';
+        timelineProviderSettings.mediaplayer = {
+          positionSource: {
+            systemName: 'VideoPositionSource',
+            selector: `#video-container-${id}`,
+            sources: [{src: src ?? '', type: 'video/mp4'}],
+          },
+        };
+        extraLayout = `<div id="video-container-${id}" class="video-container"></div>`;
+      }
+
+      const anchors = ['intro', 'chapter-2', 'chapter-3', 'appendix', 'appendix-late']
+        .map(name => `<a href="${prefix}${name}">${name}</a>`)
+        .join('');
+
+      return {
+        id: `browser-check-${id}`,
+        engine: {systemName: 'EligiusEngine'},
+        containerSelector: `#engine-root-${id}`,
+        cssFiles: [],
+        language: 'en-US',
+        availableLanguages: [{id: 'l1', languageCode: 'en-US', label: 'English'}],
+        layoutTemplate:
+          `<nav class="chapters">${anchors}<a href="${prefix}chapter-9">chapter-9 (unknown)</a><a href="#notes">#notes (foreign)</a></nav>` +
+          `<p><button id="skip-${id}">Skip to appendix (navigateToRoute operation)</button></p>` +
+          `<div class="indicators">${indicators}</div>` +
+          `<div id="stage-${id}"></div><div id="extra-stage-${id}"></div>${extraLayout}`,
+        timelineProviderSettings,
+        initActions: [
+          {
+            id: `${id}-wire`,
+            name: 'WireSkipButton',
+            startOperations: [
+              {id: `${id}-w1`, systemName: 'selectElement', operationData: {selector: `#skip-${id}`}},
+              {id: `${id}-w2`, systemName: 'getControllerInstance', operationData: {systemName: 'DOMEventListenerController'}},
+              {id: `${id}-w3`, systemName: 'addControllerToElement', operationData: {eventName: 'click', actions: ['GoToAppendix']}},
+            ],
+            endOperations: [],
+          },
+        ],
+        actions: [
+          {
+            id: `${id}-goto`,
+            name: 'GoToAppendix',
+            startOperations: [
+              {id: `${id}-g1`, systemName: 'navigateToRoute', operationData: {routeName: 'appendix'}},
+            ],
+            endOperations: [],
+          },
+        ],
+        eventActions: [],
+        timelines: [
+          {
+            id: `${id}-t-main`,
+            uri: 'main',
+            type: 'animation',
+            duration: 60,
+            loop: false,
+            selector: `#stage-${id}`,
+            timelineActions: mainActions,
+          },
+          extraTimeline,
+        ],
+        routes: [
+          {name: 'intro', timelineUri: 'main', position: 0},
+          {name: 'chapter-2', timelineUri: 'main', action: 'ChapterTwo'},
+          {name: 'chapter-3', timelineUri: 'main', action: 'ChapterThree'},
+          {name: 'appendix', timelineUri: 'extra', position: 0},
+          {name: 'appendix-late', timelineUri: 'extra', action: 'AppendixLate'},
+        ],
+      };
+    }
+
+    async function wireEngine(id, {engine}, host) {
+      const status = document.createElement('div');
+      status.className = 'status';
+      const controls = document.createElement('div');
+      controls.className = 'controls';
+      controls.innerHTML = `
+        <button data-do="start">start()</button>
+        <button data-do="pause">pause()</button>
+        <button data-do="stop">stop()</button>
+        <button data-do="seek25">seek(25)</button>
+        <button data-do="nav3">navigate('chapter-3')</button>
+        <button data-do="navAppendix">navigate('appendix')</button>
+        <button data-do="navBad">navigate('nope')</button>
+        <label>scrub <input type="range" min="0" max="60" step="0.1" value="0" data-do="scrub"></label>`;
+      host.append(controls, status);
+
+      const anchorsOf = () => host.querySelectorAll('.chapters a');
+      const render = () => {
+        status.textContent =
+          `timeline=${engine.currentTimelineUri} position=${engine.position.toFixed(2)} playState=${engine.playState}\n` +
+          `currentRoute=${engine.currentRoute?.name} location.hash='${location.hash}' history.length=${history.length}`;
+        for (const anchor of anchorsOf()) {
+          const current = engine.currentRoute && anchor.getAttribute('href') === prefix + engine.currentRoute.name;
+          anchor.toggleAttribute('aria-current', Boolean(current));
+        }
+      };
+      const report = promise =>
+        promise.then(render, error => {
+          log(`[${id}] rejected: ${error?.message ?? error}`);
+          render();
+        });
+
+      engine.on('routeChange', (route, previous, cause, history) => {
+        log(`[${id}] routeChange(${route?.name}, ${previous?.name}, ${cause}, ${history})`);
+        // The adapter writes after this listener; show the URL once it did
+        setTimeout(render, 0);
+      });
+      engine.on('timelineChange', uri => log(`[${id}] timelineChange(${uri})`));
+      engine.on('time', render);
+      engine.on('error', error => log(`[${id}] engine error: ${error.message}`));
+
+      controls.addEventListener('click', event => {
+        const what = event.target.dataset?.do;
+        if (what === 'start') report(engine.start());
+        if (what === 'pause') report(Promise.resolve(engine.pause()));
+        if (what === 'stop') report(Promise.resolve(engine.stop()));
+        if (what === 'seek25') report(engine.seek(25));
+        if (what === 'nav3') report(engine.navigate('chapter-3'));
+        if (what === 'navAppendix') report(engine.navigate('appendix'));
+        if (what === 'navBad') report(engine.navigate('nope'));
+      });
+      controls.querySelector('[data-do="scrub"]').addEventListener('input', event => {
+        // Fast scrubbing: every input event seeks (each one replaces the history entry, coalesced)
+        report(engine.seek(Number(event.target.value)));
+      });
+
+      log(`[${id}] before init: location.hash='${location.hash}' history.length=${history.length}`);
+      // Await init() before start(): the deep link is the next transport command after init
+      await engine.init();
+      log(`[${id}] initialized`);
+      render();
+    }
+  </script>
+</body>
+</html>

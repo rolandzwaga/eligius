@@ -2,7 +2,6 @@ import {LabelController} from '@controllers/label-controller.ts';
 import {LottieController} from '@controllers/lottie-controller.ts';
 import {NavigationController} from '@controllers/navigation-controller.ts';
 import {ProgressbarController} from '@controllers/progressbar-controller.ts';
-import {RoutingController} from '@controllers/routing-controller.ts';
 import {SubtitlesController} from '@controllers/subtitles-controller.ts';
 import {Eventbus} from '@eventbus/index.ts';
 import type {IEventbus} from '@eventbus/types.ts';
@@ -32,7 +31,6 @@ import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
  *    - Verifies exception handling doesn't leave cache in bad state
  *
  * MEMORY LEAK FIXES VERIFIED:
- * ✓ RoutingController: window.onpopstate cleanup in detach (fixed 2025-01-29)
  * ✓ BaseController: Centralized event listener cleanup pattern
  * ✓ All controllers: Proper super.detach() calls
  *
@@ -65,9 +63,6 @@ vi.mock('lottie-web', () => {
 interface MemoryTestContext {
   eventbus: IEventbus;
   mockElement: any;
-  originalOnPopstate:
-    | ((this: WindowEventHandlers, ev: PopStateEvent) => any)
-    | null;
 }
 
 describe<MemoryTestContext>('Memory Leak Detection', () => {
@@ -80,17 +75,11 @@ describe<MemoryTestContext>('Memory Leak Detection', () => {
 
     // Create mock jQuery element
     context.mockElement = createMockJQueryElement();
-
-    // Save original window.onpopstate
-    context.originalOnPopstate = window.onpopstate;
   });
 
-  afterEach<MemoryTestContext>(context => {
+  afterEach(() => {
     $('.memory-test-container').remove();
     vi.clearAllMocks();
-
-    // Restore original window.onpopstate
-    window.onpopstate = context.originalOnPopstate;
   });
 
   test<MemoryTestContext>('LottieController attach/detach cycles should not leak memory', async context => {
@@ -249,141 +238,67 @@ describe<MemoryTestContext>('Memory Leak Detection', () => {
   });
 
   test<MemoryTestContext>('NavigationController attach/detach cycles should not leak memory', context => {
-    // given: NavigationController with navigation data
-    const operationData = {
-      selectedElement: context.mockElement,
-      json: {
-        navigationData: [
-          {
-            id: 'nav-1',
-            videoUrlIndex: 0,
-            title: 'Navigation 1',
-            visible: true,
-          },
-        ],
-        roots: ['nav-1'],
-        videoUrls: ['video1.mp4'],
-      },
-    };
-
+    // given: NavigationController rendering a menu of two routes, one with a
+    // translated label (an internal LabelController), highlighting the
+    // current route and following timeline-route-change
+    const container = $('.memory-test-container');
     const controller = new NavigationController();
-    controller.init(operationData);
+    controller.init({selectedElement: container});
 
     let attachCount = 0;
     let detachCount = 0;
 
+    // Counts every eventbus listener, the controller's and its
+    // LabelController's, and every call of their removers
     const originalOn = context.eventbus.on.bind(context.eventbus);
     context.eventbus.on = vi.fn(
       (eventName: string, handler: (...args: any[]) => void) => {
         attachCount++;
-        return originalOn(eventName as any, handler as any);
+        const remove = originalOn(eventName as any, handler as any);
+        return () => {
+          detachCount++;
+          remove();
+        };
       }
     );
 
-    // Every menu entry gets a stub label controller
-    const services = createMockServices();
-    services.createInstance.mockImplementation(() => ({
-      init() {},
-      attach() {},
-      detach() {},
-    }));
+    const routes = [
+      {name: 'intro', timelineUri: 'main', position: 0, menu: true},
+      {
+        name: 'chapter-2',
+        timelineUri: 'main',
+        position: 10,
+        menu: true,
+        translationKey: 'menu.chapter2',
+      },
+    ];
+    const services = createMockServices({
+      routes,
+      currentRoute: routes[1],
+      imports: {LabelController},
+    });
 
     // test: Perform 1000 attach/detach cycles
     for (let i = 0; i < 1000; i++) {
       controller.attach(context.eventbus, services);
+      expect(container.find('a')).toHaveLength(2);
+      expect(container.find('a[aria-current="page"]')).toHaveLength(1);
 
-      const removersBefore = (controller as any).eventListeners.length;
       controller.detach(context.eventbus);
-      const removersAfter = (controller as any).eventListeners.length;
-
-      detachCount += removersBefore;
-      expect(removersAfter).toBe(0);
+      expect((controller as any).eventListeners).toHaveLength(0);
+      expect((controller as any)._labels).toHaveLength(0);
+      // The menu, and with it its anchor handlers, is removed every cycle
+      expect(container.children()).toHaveLength(0);
     }
 
-    // expect: All registered listeners were properly removed
-    expect(attachCount).toBe(detachCount);
+    // expect: one route-change listener and one language-change listener per
+    // cycle, and every one of them was removed
+    expect(attachCount).toBe(2000);
+    expect(detachCount).toBe(attachCount);
 
     console.log(
       `NavigationController: ${attachCount} listeners attached and removed over 1000 cycles`
     );
-  });
-
-  test<MemoryTestContext>('RoutingController attach/detach cycles should not leak memory', context => {
-    // given: RoutingController with routing data
-    const operationData = {
-      selectedElement: context.mockElement,
-      json: {
-        navigationData: [
-          {
-            id: 'route-1',
-            videoUrlIndex: 0,
-            title: 'Route 1',
-            visible: true,
-          },
-        ],
-        roots: ['route-1'],
-      },
-    };
-
-    const controller = new RoutingController();
-    controller.init(operationData);
-
-    let attachCount = 0;
-    let detachCount = 0;
-
-    const originalOn = context.eventbus.on.bind(context.eventbus);
-    context.eventbus.on = vi.fn(
-      (eventName: string, handler: (...args: any[]) => void) => {
-        attachCount++;
-        return originalOn(eventName as any, handler as any);
-      }
-    );
-
-    // Track popstate listeners on window: every one added must be removed
-    const livePopstateListeners = new Set<unknown>();
-    const addSpy = vi
-      .spyOn(window, 'addEventListener')
-      .mockImplementation((type: string, listener: unknown) => {
-        if (type === 'popstate') livePopstateListeners.add(listener);
-      });
-    const removeSpy = vi
-      .spyOn(window, 'removeEventListener')
-      .mockImplementation((type: string, listener: unknown) => {
-        if (type === 'popstate') livePopstateListeners.delete(listener);
-      });
-
-    // test: Perform 1000 attach/detach cycles
-    for (let i = 0; i < 1000; i++) {
-      controller.attach(context.eventbus);
-
-      const removersBefore = (controller as any).eventListeners.length;
-      expect(livePopstateListeners.size).toBe(1);
-
-      controller.detach(context.eventbus);
-
-      const removersAfter = (controller as any).eventListeners.length;
-
-      // CRITICAL: the popstate listener is removed on every detach
-      expect(livePopstateListeners.size).toBe(0);
-
-      detachCount += removersBefore;
-      expect(removersAfter).toBe(0);
-    }
-
-    // expect: All registered listeners were properly removed
-    expect(attachCount).toBe(detachCount);
-    expect(livePopstateListeners.size).toBe(0);
-    expect(
-      addSpy.mock.calls.filter(([type]) => type === 'popstate')
-    ).toHaveLength(1000);
-    expect(window.onpopstate).toBeNull();
-    removeSpy.mockRestore();
-    addSpy.mockRestore();
-
-    console.log(
-      `RoutingController: ${attachCount} listeners attached and removed over 1000 cycles`
-    );
-    console.log('RoutingController: popstate listener properly cleaned up');
   });
 
   test<MemoryTestContext>('SubtitlesController attach/detach cycles should not leak memory', context => {
@@ -456,7 +371,6 @@ describe<MemoryTestContext>('Memory Leak Detection', () => {
       LabelController,
       ProgressbarController,
       NavigationController,
-      RoutingController,
       SubtitlesController,
     ];
 
@@ -473,7 +387,7 @@ describe<MemoryTestContext>('Memory Leak Detection', () => {
     });
 
     console.log(
-      'All 6 controllers extend BaseController with consistent cleanup pattern'
+      'All 5 controllers extend BaseController with consistent cleanup pattern'
     );
   });
 });

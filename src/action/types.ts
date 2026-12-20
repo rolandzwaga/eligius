@@ -2,16 +2,68 @@ import type {IResolvedOperation} from '@configuration/types.ts';
 import type {TOperationData} from '@operation/types.ts';
 import type {IStrictDuration} from '../types.ts';
 
+/**
+ * Who started a run of an action's operations. The operation scopes of the
+ * run report both fields (`IOperationScope.rootAction` and
+ * `IOperationScope.automatic`).
+ *
+ * Without a run context, the action is its own root and the run is automatic
+ * only for a `TimelineAction` (the engine dispatches it); every other action
+ * run without a context is taken as started by user input (a
+ * `DOMEventListenerController`, a `KeyboardController`, host code).
+ *
+ * @example
+ * ```ts
+ * // what the eventbus listener does for an event action on timeline-complete
+ * await action.start({eventArgs: []}, {rootAction: action, automatic: true});
+ * ```
+ */
+export interface IActionRunContext {
+  /**
+   * The outermost action of the run: the action that the engine, an event or
+   * a controller started. `startAction` and `endAction` pass the caller's
+   * root action on, so the operations of a lookup action know who started
+   * the chain.
+   */
+  rootAction: IAction;
+  /**
+   * True when the engine itself started the outermost run: a timeline action
+   * it dispatches, an init action at init or destroy, or an event action on
+   * an event the engine broadcasts during playback (`timeline-complete`,
+   * `timeline-route-change`, ...). `navigateToRoute` replaces the current
+   * history entry in such a run and pushes one otherwise.
+   */
+  automatic: boolean;
+}
+
 export interface IAction {
   id: string;
   name: string;
   startOperations: IResolvedOperation[];
-  start(initOperationData?: TOperationData): Promise<TOperationData>;
+  /**
+   * @param initOperationData - Operation data the first start operation receives
+   * @param context - Who started this run, see {@link IActionRunContext}.
+   * Defaults to this action as the root, automatic only for a timeline
+   * action.
+   */
+  start(
+    initOperationData?: TOperationData,
+    context?: IActionRunContext
+  ): Promise<TOperationData>;
 }
 
 export interface IEndableAction extends IAction {
   endOperations: IResolvedOperation[];
-  end(initOperationData?: TOperationData): Promise<TOperationData>;
+  /**
+   * @param initOperationData - Operation data the first end operation receives
+   * @param context - Who started this run, see {@link IActionRunContext}.
+   * Defaults to this action as the root, automatic only for a timeline
+   * action.
+   */
+  end(
+    initOperationData?: TOperationData,
+    context?: IActionRunContext
+  ): Promise<TOperationData>;
 }
 
 export interface ITimelineAction extends IEndableAction {

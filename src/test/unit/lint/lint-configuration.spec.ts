@@ -1,9 +1,15 @@
+import {ConfigurationResolver} from '@configuration/configuration-resolver.ts';
+import type {IEngineConfiguration} from '@configuration/types.ts';
+import {Eventbus} from '@eventbus/index.ts';
+import {EligiusResourceImporter} from '@importer/eligius-resource-importer.ts';
 import {lintConfiguration} from '@lint/lint-configuration.ts';
 import type {ILintDiagnostic} from '@lint/types.ts';
+import {deepCopy} from '@operation/helper/deep-copy.ts';
 import {
   createCanvasSceneConfiguration,
   GLOBE_SHADER_NAME,
 } from '@test/fixtures/canvas-scene-configuration.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {
   createValidConfiguration,
   endableAction,
@@ -176,6 +182,54 @@ describe('lintConfiguration', () => {
         withTimelineAction([op('nope'), op('endWhen')])
       );
       expect(codes(diagnostics)).toEqual(['E001', 'E101']);
+    });
+
+    test('given a route on an unknown timeline, when linted, then E001 is reported at path routes[1].timelineUri', () => {
+      // given
+      const configuration = createValidConfiguration();
+      configuration.routes = [
+        {name: 'intro', timelineUri: 'main', position: 0},
+        {name: 'outro', timelineUri: 'mian', position: 5},
+      ];
+
+      // test
+      const diagnostic = only(lintConfiguration(configuration), 'E001');
+
+      // expect
+      expect(diagnostic.path).toBe('routes[1].timelineUri');
+      expect(diagnostic.message).toBe(
+        "Invalid configuration at routes[1].timelineUri: no timeline has uri 'mian'. Did you mean 'main'?"
+      );
+    });
+
+    test("given routes 'json:routes', when linted, then E001 is reported at path routes with the same message as the runtime", () => {
+      // given
+      const configuration = createValidConfiguration();
+      (configuration as any).routes = 'json:routes';
+      const importer = new EligiusResourceImporter({
+        json: {routes: [{name: 'intro', timelineUri: 'main', position: 0}]},
+      });
+      let runtimeMessage = '';
+      try {
+        new ConfigurationResolver(
+          importer,
+          new Eventbus(),
+          createMockServices(),
+          {
+            onWarning: () => {},
+          }
+        ).process(deepCopy(configuration));
+      } catch (error) {
+        runtimeMessage = (error as Error).message;
+      }
+
+      // test
+      const diagnostic = only(lintConfiguration(configuration), 'E001');
+
+      // expect
+      expect(diagnostic.path).toBe('routes');
+      expect(runtimeMessage).toMatch(/^Invalid configuration at routes:/);
+      expect(diagnostic.message).toBe(runtimeMessage);
     });
   });
 
@@ -457,6 +511,25 @@ describe('lintConfiguration', () => {
         },
       ]);
     });
+
+    test.each(['automatic', 'rootAction', 'action', 'runId', 'services'])(
+      "given the run context field '$scope.%s' as target, when linted, then W160 is reported",
+      field => {
+        const diagnostics = lintConfiguration(
+          withTimelineAction([
+            op('setData', {properties: {[`$scope.${field}`]: false}}),
+          ])
+        );
+        expect(diagnostics).toEqual([
+          {
+            code: 'W160',
+            severity: 'warning',
+            path: `${OPS}[0].operationData.properties['$scope.${field}']`,
+            message: `setData: '$scope.${field}' overwrites '${field}', which the engine uses to run the action. Use $scope.variables.${field} for your own value.`,
+          },
+        ]);
+      }
+    );
   });
 
   describe('requestAction names (E310)', () => {
@@ -507,6 +580,583 @@ describe('lintConfiguration', () => {
       ).toBe(
         "requestAction: there is no action named 'X'. Action names come from actions[].name and eventActions[].name."
       );
+    });
+  });
+
+  describe('navigateToRoute (E330, W331)', () => {
+    const withLookupAction = (routeName: unknown) => {
+      const configuration = createValidConfiguration();
+      configuration.actions.push(
+        endableAction([op('navigateToRoute', {routeName})], [], 'GoTo')
+      );
+      return configuration;
+    };
+
+    test("given navigateToRoute with routeName 'apendix' in an action and a route 'appendix', when linted, then E330 at the routeName path suggests 'appendix'", () => {
+      // given
+      const configuration = withLookupAction('apendix');
+      configuration.routes = [
+        {name: 'intro', timelineUri: 'main', position: 0},
+        {name: 'appendix', timelineUri: 'main', position: 5},
+      ];
+
+      // test
+      const diagnostics = lintConfiguration(configuration);
+
+      // expect
+      expect(diagnostics).toEqual([
+        {
+          code: 'E330',
+          severity: 'error',
+          path: 'actions[0].startOperations[0].operationData.routeName',
+          message:
+            "navigateToRoute: there is no route named 'apendix'. Did you mean 'appendix'?",
+        },
+      ]);
+    });
+
+    test('given a known routeName in an action, when linted, then nothing is reported', () => {
+      // given
+      const configuration = withLookupAction('appendix');
+      configuration.routes = [
+        {name: 'appendix', timelineUri: 'main', position: 5},
+      ];
+
+      // test
+      const diagnostics = lintConfiguration(configuration);
+
+      // expect
+      expect(diagnostics).toEqual([]);
+    });
+
+    test("given a routeName '$operationdata.target', when linted, then no E330 is reported and W150 is", () => {
+      // given
+      const configuration = withLookupAction('$operationdata.target');
+      configuration.routes = [
+        {name: 'target', timelineUri: 'main', position: 5},
+      ];
+
+      // test
+      const diagnostics = lintConfiguration(configuration);
+
+      // expect
+      expect(codes(diagnostics)).toEqual(['W150']);
+      expect(diagnostics[0].path).toBe(
+        'actions[0].startOperations[0].operationData.routeName'
+      );
+    });
+
+    test('given no routes and a navigateToRoute, when linted, then E330 says route names come from routes[].name', () => {
+      // given
+      const configuration = withLookupAction('appendix');
+
+      // test
+      const diagnostic = only(lintConfiguration(configuration), 'E330');
+
+      // expect
+      expect(diagnostic.message).toBe(
+        "navigateToRoute: there is no route named 'appendix'. Route names come from routes[].name."
+      );
+    });
+
+    test('given routes that are not an array and names that are not strings, when linted, then the route names are collected without throwing', () => {
+      // given
+      const configuration = withLookupAction('appendix');
+      (configuration as any).routes = [
+        null,
+        {name: 42, timelineUri: 'main', position: 0},
+      ];
+
+      // test
+      const diagnostics = lintConfiguration(configuration);
+
+      // expect
+      expect(only(diagnostics, 'E330').message).toBe(
+        "navigateToRoute: there is no route named 'appendix'. Route names come from routes[].name."
+      );
+
+      // given
+      (configuration as any).routes = {appendix: {}};
+
+      // expect
+      expect(only(lintConfiguration(configuration), 'E330').path).toBe(
+        'actions[0].startOperations[0].operationData.routeName'
+      );
+    });
+
+    const withRoutes = (configuration: IEngineConfiguration) => {
+      configuration.routes = [
+        {name: 'intro', timelineUri: 'main', position: 0},
+        {name: 'appendix', timelineUri: 'main', position: 5},
+      ];
+      return configuration;
+    };
+
+    const USER_INPUT_HINT =
+      'Navigate from user input instead: an action that a DOMEventListenerController or KeyboardController runs.';
+
+    test('given navigateToRoute in the start operations of a timeline action, when linted, then W331 at that operation says it runs again on every entry into the range', () => {
+      // given
+      const configuration = withRoutes(
+        withTimelineAction([op('navigateToRoute', {routeName: 'appendix'})])
+      );
+
+      // test
+      const diagnostics = lintConfiguration(configuration);
+
+      // expect
+      expect(diagnostics).toEqual([
+        {
+          code: 'W331',
+          severity: 'warning',
+          path: `${OPS}[0]`,
+          message: `navigateToRoute: the engine runs the start operations of a timeline action on its own, on every seek, deep link or loop into its range, so the navigation runs again each time and overrides where the user navigated. ${USER_INPUT_HINT}`,
+        },
+      ]);
+    });
+
+    test('given navigateToRoute in the end operations of a timeline action, when linted, then W331 at that operation says it runs whenever the range is left', () => {
+      // given
+      const configuration = withRoutes(
+        withTimelineAction([], [op('navigateToRoute', {routeName: 'appendix'})])
+      );
+
+      // test
+      const diagnostic = only(lintConfiguration(configuration), 'W331');
+
+      // expect
+      expect(diagnostic.path).toBe(`${FIRST_TIMELINE_ACTION}.endOperations[0]`);
+      expect(diagnostic.message).toBe(
+        `navigateToRoute: the engine runs the end operations of a timeline action on its own, whenever playback, a seek or a deep link leaves its range, so the navigation overrides where the user navigated. ${USER_INPUT_HINT}`
+      );
+    });
+
+    test('given navigateToRoute in an init action, when linted, then W331 is reported at that operation and says it competes with the deep link', () => {
+      // given
+      const configuration = withRoutes(createValidConfiguration());
+      configuration.initActions.push(
+        endableAction([op('navigateToRoute', {routeName: 'appendix'})])
+      );
+
+      // test
+      const diagnostic = only(lintConfiguration(configuration), 'W331');
+
+      // expect
+      expect(diagnostic.path).toBe('initActions[0].startOperations[0]');
+      expect(diagnostic.message).toBe(
+        `navigateToRoute: the engine runs init actions on its own when it initializes, so the navigation competes with the deep link the page was opened with. ${USER_INPUT_HINT}`
+      );
+    });
+
+    test('given navigateToRoute in the end operations of an init action, when linted, then W331 says those only run when the engine is destroyed', () => {
+      // given
+      const configuration = withRoutes(createValidConfiguration());
+      configuration.initActions.push(
+        endableAction([], [op('navigateToRoute', {routeName: 'appendix'})])
+      );
+
+      // test
+      const diagnostic = only(lintConfiguration(configuration), 'W331');
+
+      // expect
+      expect(diagnostic.path).toBe('initActions[0].endOperations[0]');
+      expect(diagnostic.message).toBe(
+        `navigateToRoute: the engine runs the end operations of an init action only when it is destroyed, when the navigation has no effect. ${USER_INPUT_HINT}`
+      );
+    });
+
+    test.each([
+      [
+        'timeline-time',
+        'the engine broadcasts timeline-time on every position update of playback and after every seek, deep link or navigation, so the navigation runs again each time: it pins playback to the route and overrides every navigation the user makes.',
+      ],
+      [
+        'timeline-route-change',
+        'the engine broadcasts timeline-route-change on every route change, also those of a seek, a deep link or Back, so the navigation overrides where the user navigated.',
+      ],
+      [
+        'timeline-current-timeline-change',
+        'the engine broadcasts timeline-current-timeline-change on every timeline switch, also those of a deep link, Back or a navigation to another timeline, so the navigation overrides where the user navigated.',
+      ],
+      [
+        'timeline-firstframe',
+        'the engine broadcasts timeline-firstframe every time playback starts or resumes, also after a deep link or a navigation to another timeline, so the navigation overrides where the user navigated.',
+      ],
+    ])(
+      "given navigateToRoute in an event action on '%s', when linted, then W331 says the event runs on every seek or deep link",
+      (eventName, reason) => {
+        // given
+        const configuration = withRoutes(createValidConfiguration());
+        configuration.eventActions?.push(
+          eventAction(
+            [op('navigateToRoute', {routeName: 'appendix'})],
+            eventName,
+            'Redirect'
+          )
+        );
+
+        // test
+        const diagnostics = lintConfiguration(configuration);
+
+        // expect
+        expect(diagnostics).toEqual([
+          {
+            code: 'W331',
+            severity: 'warning',
+            path: 'eventActions[0].startOperations[0]',
+            message: `navigateToRoute: ${reason} ${USER_INPUT_HINT}`,
+          },
+        ]);
+      }
+    );
+
+    test("given navigateToRoute in an event action on 'timeline-time' with a topic, when linted, then W331 is still reported", () => {
+      // given
+      const configuration = withRoutes(createValidConfiguration());
+      const action = eventAction(
+        [op('navigateToRoute', {routeName: 'appendix'})],
+        'timeline-time',
+        'Redirect'
+      );
+      action.eventTopic = 'main';
+      configuration.eventActions?.push(action);
+
+      // test
+      const diagnostic = only(lintConfiguration(configuration), 'W331');
+
+      // expect
+      expect(diagnostic.path).toBe('eventActions[0].startOperations[0]');
+    });
+
+    test('given a lookup action running navigateToRoute that an event action on timeline-time requests, when linted, then W331 is reported in the lookup action and names the request', () => {
+      // given
+      const configuration = withRoutes(createValidConfiguration());
+      configuration.eventActions?.push(
+        eventAction(
+          [op('requestAction', {systemName: 'Pin'}), op('startAction')],
+          'timeline-time',
+          'OnTime'
+        )
+      );
+      configuration.actions.push(
+        endableAction(
+          [op('navigateToRoute', {routeName: 'appendix'})],
+          [],
+          'Pin'
+        )
+      );
+
+      // test
+      const diagnostic = only(lintConfiguration(configuration), 'W331');
+
+      // expect
+      expect(diagnostic.path).toBe('actions[0].startOperations[0]');
+      expect(diagnostic.message).toBe(
+        `navigateToRoute: action 'Pin' is requested at eventActions[0].startOperations[0], and the engine broadcasts timeline-time on every position update of playback and after every seek, deep link or navigation, so the navigation runs again each time: it pins playback to the route and overrides every navigation the user makes. ${USER_INPUT_HINT}`
+      );
+    });
+
+    test.each(['timeline-complete', 'timeline-restart'])(
+      "given navigateToRoute in an event action on '%s', when linted, then no W331 is reported (the run is automatic, so it replaces history)",
+      eventName => {
+        // given
+        const configuration = withRoutes(createValidConfiguration());
+        configuration.eventActions?.push(
+          eventAction(
+            [op('navigateToRoute', {routeName: 'appendix'})],
+            eventName,
+            'NextChapter'
+          )
+        );
+
+        // test
+        const diagnostics = lintConfiguration(configuration);
+
+        // expect
+        expect(diagnostics).toEqual([]);
+      }
+    );
+
+    test('given navigateToRoute in a timeline action and in a lookup action requested from one, when linted, then W331 is still reported for both', () => {
+      // given
+      const configuration = withRoutes(
+        withTimelineAction([
+          op('navigateToRoute', {routeName: 'appendix'}),
+          op('requestAction', {systemName: 'BackToIntro'}),
+          op('startAction'),
+        ])
+      );
+      configuration.actions.push(
+        endableAction(
+          [op('navigateToRoute', {routeName: 'intro'})],
+          [],
+          'BackToIntro'
+        )
+      );
+
+      // test
+      const diagnostics = lintConfiguration(configuration);
+
+      // expect
+      expect(
+        diagnostics
+          .map(diagnostic => `${diagnostic.code} ${diagnostic.path}`)
+          .sort()
+      ).toEqual(
+        ['W331 actions[0].startOperations[0]', `W331 ${OPS}[0]`].sort()
+      );
+    });
+
+    test('given a timeline action that requests a lookup action running navigateToRoute, when linted, then W331 is reported in the lookup action and names the request', () => {
+      // given
+      const configuration = withRoutes(
+        withTimelineAction([
+          op('requestAction', {systemName: 'BackToIntro'}),
+          op('startAction'),
+        ])
+      );
+      configuration.actions.push(
+        endableAction(
+          [op('navigateToRoute', {routeName: 'intro'})],
+          [],
+          'BackToIntro'
+        )
+      );
+
+      // test
+      const diagnostic = only(lintConfiguration(configuration), 'W331');
+
+      // expect
+      expect(diagnostic.path).toBe('actions[0].startOperations[0]');
+      expect(diagnostic.message).toBe(
+        `navigateToRoute: action 'BackToIntro' is requested at ${OPS}[0], and the engine runs the start operations of a timeline action on its own, on every seek, deep link or loop into its range, so the navigation runs again each time and overrides where the user navigated. ${USER_INPUT_HINT}`
+      );
+    });
+
+    test('given a chain of lookup actions requested from an init action, and one requesting itself, when linted, then W331 is reported once in the last action of the chain', () => {
+      // given
+      const configuration = withRoutes(createValidConfiguration());
+      configuration.initActions.push(
+        endableAction(
+          [op('requestAction', {systemName: 'First'}), op('startAction')],
+          [],
+          'Setup'
+        )
+      );
+      configuration.actions.push(
+        endableAction(
+          [
+            op('requestAction', {systemName: 'First'}),
+            op('requestAction', {systemName: 'Second'}),
+            op('startAction'),
+          ],
+          [],
+          'First'
+        ),
+        endableAction(
+          [op('navigateToRoute', {routeName: 'intro'})],
+          [],
+          'Second'
+        )
+      );
+
+      // test
+      const diagnostic = only(lintConfiguration(configuration), 'W331');
+
+      // expect
+      expect(diagnostic.path).toBe('actions[1].startOperations[0]');
+      expect(diagnostic.message).toBe(
+        `navigateToRoute: action 'Second' is requested at actions[0].startOperations[1], and the engine runs init actions on its own when it initializes, so the navigation competes with the deep link the page was opened with. ${USER_INPUT_HINT}`
+      );
+    });
+
+    test('given a lookup action running navigateToRoute that an event action on timeline-complete requests, when linted, then no W331 is reported', () => {
+      // given
+      const configuration = withRoutes(createValidConfiguration());
+      configuration.eventActions?.push(
+        eventAction(
+          [op('requestAction', {systemName: 'NextChapter'}), op('startAction')],
+          'timeline-complete',
+          'OnComplete'
+        )
+      );
+      configuration.actions.push(
+        endableAction(
+          [op('navigateToRoute', {routeName: 'appendix'})],
+          [],
+          'NextChapter'
+        )
+      );
+
+      // test
+      const diagnostics = lintConfiguration(configuration);
+
+      // expect
+      expect(diagnostics).toEqual([]);
+    });
+
+    test('given a lookup action running navigateToRoute that only an event action on a user event requests, when linted, then no W331 is reported', () => {
+      // given
+      const configuration = withRoutes(createValidConfiguration());
+      configuration.eventActions?.push(
+        eventAction(
+          [
+            op('requestAction', {systemName: 'GoToAppendix'}),
+            op('startAction'),
+          ],
+          'some-event',
+          'OnClick'
+        )
+      );
+      configuration.actions.push(
+        endableAction(
+          [op('navigateToRoute', {routeName: 'appendix'})],
+          [],
+          'GoToAppendix'
+        )
+      );
+
+      // test
+      const diagnostics = lintConfiguration(configuration);
+
+      // expect
+      expect(diagnostics).toEqual([]);
+    });
+
+    test("given a timeline action whose end operations broadcast 'chapter-done' and an event action on it running navigateToRoute, when linted, then W331 is reported in the event action and names the broadcast", () => {
+      // given
+      const configuration = withRoutes(
+        withTimelineAction(
+          [],
+          [op('broadcastEvent', {eventName: 'chapter-done', eventArgs: []})]
+        )
+      );
+      configuration.eventActions?.push(
+        eventAction(
+          [op('navigateToRoute', {routeName: 'appendix'})],
+          'chapter-done',
+          'NextChapter'
+        )
+      );
+
+      // test
+      const diagnostic = only(lintConfiguration(configuration), 'W331');
+
+      // expect
+      expect(diagnostic.path).toBe('eventActions[0].startOperations[0]');
+      expect(diagnostic.message).toBe(
+        `navigateToRoute: event 'chapter-done' is broadcast at ${FIRST_TIMELINE_ACTION}.endOperations[0], and the engine runs the end operations of a timeline action on its own, whenever playback, a seek or a deep link leaves its range, so the navigation overrides where the user navigated. ${USER_INPUT_HINT}`
+      );
+    });
+
+    test('given an init action broadcasting an event whose event action requests a lookup action running navigateToRoute, when linted, then W331 is reported in the lookup action', () => {
+      // given
+      const configuration = withRoutes(createValidConfiguration());
+      configuration.initActions.push(
+        endableAction([
+          op('broadcastEvent', {eventName: 'ready', eventArgs: []}),
+        ])
+      );
+      configuration.eventActions?.push(
+        eventAction(
+          [op('requestAction', {systemName: 'GoOn'}), op('startAction')],
+          'ready',
+          'OnReady'
+        )
+      );
+      configuration.actions.push(
+        endableAction(
+          [op('navigateToRoute', {routeName: 'appendix'})],
+          [],
+          'GoOn'
+        )
+      );
+
+      // test
+      const diagnostic = only(lintConfiguration(configuration), 'W331');
+
+      // expect
+      expect(diagnostic.path).toBe('actions[0].startOperations[0]');
+      expect(diagnostic.message).toContain(
+        "action 'GoOn' is requested at eventActions[0].startOperations[0], and the engine runs init actions on its own"
+      );
+    });
+
+    test('given a broadcast with a topic, when linted, then only the event action on that name and topic gets W331', () => {
+      // given
+      const configuration = withRoutes(
+        withTimelineAction([
+          op('broadcastEvent', {
+            eventName: 'chapter-done',
+            eventTopic: 'one',
+            eventArgs: [],
+          }),
+        ])
+      );
+      const plain = eventAction(
+        [op('navigateToRoute', {routeName: 'appendix'})],
+        'chapter-done',
+        'Plain'
+      );
+      const otherTopic = eventAction(
+        [op('navigateToRoute', {routeName: 'appendix'})],
+        'chapter-done',
+        'OtherTopic'
+      );
+      otherTopic.eventTopic = 'two';
+      const sameTopic = eventAction(
+        [op('navigateToRoute', {routeName: 'appendix'})],
+        'chapter-done',
+        'SameTopic'
+      );
+      sameTopic.eventTopic = 'one';
+      configuration.eventActions?.push(plain, otherTopic, sameTopic);
+
+      // test
+      const diagnostic = only(lintConfiguration(configuration), 'W331');
+
+      // expect
+      expect(diagnostic.path).toBe('eventActions[2].startOperations[0]');
+    });
+
+    test('given an event action on a user event that broadcasts an event whose event action navigates, when linted, then no W331 is reported', () => {
+      // given
+      const configuration = withRoutes(createValidConfiguration());
+      configuration.eventActions?.push(
+        eventAction(
+          [op('broadcastEvent', {eventName: 'go', eventArgs: []})],
+          'some-event',
+          'OnClick'
+        ),
+        eventAction(
+          [op('navigateToRoute', {routeName: 'appendix'})],
+          'go',
+          'OnGo'
+        )
+      );
+
+      // test
+      const diagnostics = lintConfiguration(configuration);
+
+      // expect
+      expect(diagnostics).toEqual([]);
+    });
+
+    test('given navigateToRoute in an event action, when linted, then no W331 is reported', () => {
+      // given
+      const configuration = createValidConfiguration();
+      configuration.eventActions?.push(
+        eventAction([op('navigateToRoute', {routeName: 'appendix'})])
+      );
+      configuration.routes = [
+        {name: 'appendix', timelineUri: 'main', position: 5},
+      ];
+
+      // test
+      const diagnostics = lintConfiguration(configuration);
+
+      // expect
+      expect(diagnostics).toEqual([]);
     });
   });
 

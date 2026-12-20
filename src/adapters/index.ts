@@ -4,4 +4,5 @@ export {
   type IEngineInputAdapterOptions,
 } from './engine-input-adapter.ts';
 export {LocaleEventbusAdapter} from './locale-eventbus-adapter.ts';
+export {RouteHistoryAdapter} from './route-history-adapter.ts';
 export type {IAdapter} from './types.ts';

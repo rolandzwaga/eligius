@@ -93,7 +93,6 @@ function createMinimalConfig(
         timelineActions: [],
       } as IResolvedTimelineConfiguration,
     ],
-    timelineFlow: undefined,
     ...overrides,
   };
 }

@@ -1,10 +1,12 @@
 import type {IAction} from '@action/types.ts';
+import type {IResolvedRoute} from '@configuration/types.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import {findClosestNames, formatDidYouMean} from '@util/find-closest-names.ts';
 import {ParameterRegistry} from '@util/parameter-registry.ts';
 import type {
   IEligiusEngine,
   IFrameSubscriptionOptions,
+  INavigateOptions,
   IParameterRegistry,
   ISimpleResourceImporter,
   TFrameHandler,
@@ -115,6 +117,84 @@ export interface IEngineServices {
    * ```
    */
   getParameterRegistry(): IParameterRegistry;
+  /**
+   * Returns the engine's resolved routes, in configuration order; see
+   * {@link IEligiusEngine.routes}.
+   *
+   * @returns The routes, empty when the configuration has none
+   * @throws Error when the engine was destroyed or is not available yet, or
+   * when there is no engine (linting)
+   */
+  getRoutes(): readonly IResolvedRoute[];
+  /**
+   * Returns the engine's current route at this moment; see
+   * {@link IEligiusEngine.currentRoute}. To follow later changes, listen to
+   * the `timeline-route-change` eventbus event and call this again: the
+   * route name in the event can be stale (a listener that ran first stopped
+   * or moved the engine), and on an eventbus that several engines share it
+   * can come from another engine.
+   *
+   * @returns The current route (one of {@link getRoutes}), or `undefined`
+   * before the first route of the current timeline, on a timeline without
+   * routes, and before `init()` has committed a position
+   * @throws Error when the engine was destroyed or is not available yet, or
+   * when there is no engine (linting)
+   *
+   * @example
+   * ```ts
+   * attach(eventbus: IEventbus, services: IEngineServices) {
+   *   const update = () => this.highlight(services.getCurrentRoute()?.name);
+   *   update();
+   *   this.addListener(eventbus, 'timeline-route-change', update);
+   * }
+   * ```
+   */
+  getCurrentRoute(): IResolvedRoute | undefined;
+  /**
+   * Returns the URL hash of the named route, for the `href` of a link to it:
+   * the hash prefix of the engine's URL integration
+   * (`IRouteHistoryOptions.prefix` when `EngineFactory` was given
+   * `routeHistory`, `'#/'` otherwise) followed by the name. Opening that link
+   * in a new tab, or copying it, gives a deep link to the route.
+   *
+   * @param name - The route name, from `routes[].name` in the configuration
+   * @returns The hash, for example `'#/chapter-2'`, or `'#!/chapter-2'` with
+   * the prefix `'#!/'`
+   * @throws Error for an unknown route name, with a "did you mean" hint and
+   * the known names; when the engine was destroyed or is not available yet,
+   * or when there is no engine (linting)
+   *
+   * @example
+   * ```ts
+   * const anchor = $('<a/>').attr('href', services.getRouteHref('chapter-2'));
+   * ```
+   */
+  getRouteHref(name: string): string;
+  /**
+   * Starts {@link IEligiusEngine.navigate} to the named route and returns at
+   * once, without the navigation's promise: an init action that awaited it
+   * would wait for the transport queue it runs in, and never finish. A
+   * rejected navigation (a blocked autoplay, for example) is logged with
+   * `console.error` and broadcast on the engine's eventbus as
+   * `engine-command-error` (`['navigate', error]`).
+   *
+   * @param name - The route name, from `routes[].name` in the configuration
+   * @param options - The history mode the route change reports; defaults to
+   * `'push'`
+   * @throws Error synchronously for an unknown route name, with a "did you
+   * mean" hint and the known names; when the engine was destroyed or is not
+   * available yet, or when there is no engine (linting)
+   *
+   * @example
+   * ```ts
+   * attach(eventbus: IEventbus, services: IEngineServices) {
+   *   this.addListener(this.button, 'click', () =>
+   *     services.navigateToRoute('chapter-2')
+   *   );
+   * }
+   * ```
+   */
+  navigateToRoute(name: string, options?: INavigateOptions): void;
 }
 
 /**
@@ -122,7 +202,13 @@ export interface IEngineServices {
  */
 type TServicesEngine = Pick<
   IEligiusEngine,
-  'engineRoot' | 'onFrame' | 'requestFrame' | 'currentTimelineUri'
+  | 'engineRoot'
+  | 'onFrame'
+  | 'requestFrame'
+  | 'currentTimelineUri'
+  | 'routes'
+  | 'currentRoute'
+  | 'navigate'
 >;
 
 /**
@@ -142,6 +228,8 @@ export class EngineServices implements IEngineServices {
    */
   private readonly _frameRemovers = new Set<() => void>();
   private _parameterRegistry: ParameterRegistry | undefined;
+  /** The `RouteHistoryAdapter` default, also without one */
+  private _routeHashPrefix = '#/';
   private _disposed = false;
 
   /**
@@ -171,6 +259,17 @@ export class EngineServices implements IEngineServices {
    */
   setEngine(engine: TServicesEngine): void {
     this._engine = engine;
+  }
+
+  /**
+   * Sets the hash prefix {@link getRouteHref} puts before a route name; the
+   * factory passes the prefix of the engine's `RouteHistoryAdapter`. Without
+   * a call it is `'#/'`.
+   *
+   * @param prefix - The hash prefix, for example `'#!/'`
+   */
+  setRouteHashPrefix(prefix: string): void {
+    this._routeHashPrefix = prefix;
   }
 
   /**
@@ -246,6 +345,38 @@ export class EngineServices implements IEngineServices {
     return this._parameterRegistry;
   }
 
+  getRoutes(): readonly IResolvedRoute[] {
+    return this._require(this._engine, 'the engine is').routes;
+  }
+
+  getCurrentRoute(): IResolvedRoute | undefined {
+    return this._require(this._engine, 'the engine is').currentRoute;
+  }
+
+  getRouteHref(name: string): string {
+    const {routes} = this._require(this._engine, 'the engine is');
+    if (!routes.some(route => route.name === name)) {
+      throw new Error(unknownRouteMessage('getRouteHref', name, routes));
+    }
+    return this._routeHashPrefix + name;
+  }
+
+  navigateToRoute(name: string, options?: INavigateOptions): void {
+    const engine = this._require(this._engine, 'the engine is');
+    const {routes} = engine;
+    if (!routes.some(route => route.name === name)) {
+      throw new Error(unknownRouteMessage('navigateToRoute', name, routes));
+    }
+    // never returned: an init action awaiting it would deadlock the queue
+    void engine.navigate(name, options).catch(error => {
+      console.error(
+        `[EngineServices] navigateToRoute('${name}'): engine.navigate() failed`,
+        error
+      );
+      this.eventbus.broadcast('engine-command-error', ['navigate', error]);
+    });
+  }
+
   private _assertLive(): void {
     if (this._disposed) {
       throw new Error('EngineServices: the engine was destroyed');
@@ -285,6 +416,10 @@ export function createUnavailableServices(context: string): IEngineServices {
     onFrame: unavailable,
     requestFrame: unavailable,
     getParameterRegistry: unavailable,
+    getRoutes: unavailable,
+    getCurrentRoute: unavailable,
+    getRouteHref: unavailable,
+    navigateToRoute: unavailable,
   };
 }
 
@@ -314,5 +449,21 @@ function unknownActionMessage(name: string, knownNames: string[]): string {
   const suggestion = formatDidYouMean(findClosestNames(name, knownNames));
   return `Unknown action '${name}'. ${
     suggestion || 'Check the action name in the configuration.'
+  }`;
+}
+
+function unknownRouteMessage(
+  method: 'getRouteHref' | 'navigateToRoute',
+  name: string,
+  routes: readonly IResolvedRoute[]
+): string {
+  const known = routes.map(route => route.name);
+  const suggestion = formatDidYouMean(findClosestNames(name, known));
+  return `EngineServices.${method}('${name}'): unknown route. ${
+    suggestion ? `${suggestion} ` : ''
+  }Known routes: ${
+    known.length
+      ? known.map(routeName => `'${routeName}'`).join(', ')
+      : '(none)'
   }`;
 }

@@ -47,6 +47,11 @@ describe('controller configurationKeys', () => {
     expect(controllerEntries.length).toBeGreaterThan(0);
   });
 
+  test('given the controllers barrel and the generated metadata, then RoutingController is in neither', () => {
+    expect(Object.keys(controllers)).not.toContain('RoutingController');
+    expect(Object.keys(controllerMetadata)).not.toContain('RoutingController');
+  });
+
   test.each(controllerEntries)(
     'given %s, then it declares configurationKeys as an array of strings',
     (_name, controllerClass) => {

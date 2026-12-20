@@ -93,8 +93,12 @@ export interface IEngineConfiguration {
   eventActions?: IEventActionConfiguration[];
   /** Timeline configurations */
   timelines: ITimelineConfiguration[];
-  /** Optional timeline flow configuration for navigation between timelines */
-  timelineFlow?: ITimelineFlow;
+  /**
+   * Optional named places in the presentation, each at the start of a
+   * timeline action or at a fixed position on a timeline. Route names are
+   * unique and are what a URL hash points to (`#/<name>`).
+   */
+  routes?: TRouteConfiguration[];
   /** Locale configuration for rosetta-based translations */
   locales?: ILocalesConfiguration;
 }
@@ -111,7 +115,12 @@ export interface IResolvedEngineConfiguration {
   initActions: IEndableAction[];
   actions: IEndableAction[];
   timelines: IResolvedTimelineConfiguration[];
-  timelineFlow?: ITimelineFlow;
+  /**
+   * The routes with their positions resolved, in declaration order.
+   * Optional so that a hand-built resolved configuration needs no routes;
+   * `ConfigurationResolver` always sets it (an empty array without routes).
+   */
+  routes?: IResolvedRoute[];
 }
 
 export interface IResolvedActionConfiguration {
@@ -125,13 +134,99 @@ export interface IResolvedEndableActionConfiguration
   endOperations: IResolvedOperation[];
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Route Configuration Types
+// ─────────────────────────────────────────────────────────────────────────────
+
 /**
- * Configuration for timeline flow navigation.
- *
- * Defines how timelines connect and transition between each other.
- * Currently a placeholder type for future implementation.
+ * The properties every route has. A route is a named, addressable place in a
+ * linear presentation: a position on a timeline.
  */
-export type ITimelineFlow = Record<string, never>;
+export interface IRouteConfigurationBase {
+  /**
+   * URL-safe, unique name: a letter or digit, then letters, digits, `.`,
+   * `_`, `~` or `-`. Shown in a URL hash as `#/<name>`.
+   */
+  name: string;
+  /** The uri of the timeline the route lies on. */
+  timelineUri: string;
+  /**
+   * Menu text for the route, used when there is no `translationKey`. A menu
+   * shows the route name when neither is set.
+   */
+  label?: string;
+  /**
+   * Dot-notation key into the `locales` for the route's menu text. Wins over
+   * `label`.
+   */
+  translationKey?: string;
+  /**
+   * Whether a menu built from the routes lists this route. Default `true`;
+   * `false` keeps the route addressable by URL and `navigate()` but out of
+   * the menu.
+   */
+  menu?: boolean;
+}
+
+/**
+ * A route at the start of a named timeline action (recommended: it follows
+ * the action when its timing is edited).
+ *
+ * @example
+ * ```json
+ * {"name": "chapter-2", "timelineUri": "main", "action": "Chapter2"}
+ * ```
+ */
+export interface IActionRouteConfiguration extends IRouteConfigurationBase {
+  /**
+   * Name of exactly one timeline action on that timeline, not zero-length.
+   * The route lies at the action's `duration.start`.
+   */
+  action: string;
+  position?: never;
+}
+
+/**
+ * A route at a fixed position on a timeline (fallback, for places that no
+ * timeline action starts at).
+ *
+ * @example
+ * ```json
+ * {"name": "epilogue", "timelineUri": "main", "position": 90}
+ * ```
+ */
+export interface IPositionRouteConfiguration extends IRouteConfigurationBase {
+  /** The route's position on the timeline, in seconds. */
+  position: number;
+  action?: never;
+}
+
+/**
+ * A route in the configuration: either at the start of a timeline action or
+ * at a fixed position. Exactly one of `action` and `position` is set.
+ */
+export type TRouteConfiguration =
+  | IActionRouteConfiguration
+  | IPositionRouteConfiguration;
+
+/**
+ * A route after resolution: its position is absolute, also for an action
+ * route. Resolved routes are frozen.
+ */
+export interface IResolvedRoute {
+  /** The route's name, as configured. */
+  readonly name: string;
+  /** The uri of the timeline the route lies on. */
+  readonly timelineUri: string;
+  /** Seconds; for an action route, the action's `duration.start`. */
+  readonly position: number;
+  /** Menu text, as configured; absent when not configured. */
+  readonly label?: string;
+  /** Dot-notation locale key for the menu text; absent when not configured. */
+  readonly translationKey?: string;
+  /** Whether a menu lists the route; `true` unless configured `false`. */
+  readonly menu: boolean;
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Position Source Configuration Types

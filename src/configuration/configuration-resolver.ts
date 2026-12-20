@@ -1,6 +1,10 @@
 import {Action, EndableAction, TimelineAction} from '@action/index.ts';
 import type {IAction} from '@action/types.ts';
 import {
+  assertRouteShapes,
+  resolveRoutes,
+} from '@configuration/route-resolution.ts';
+import {
   effectiveContainerProvider,
   effectivePositionSource,
 } from '@configuration/timeline-provider-overrides.ts';
@@ -110,6 +114,11 @@ export class ConfigurationResolver implements IConfigurationResolver {
     configuration: IEngineConfiguration,
     actionRegistryListener?: ActionRegistryEventbusListener
   ): [Record<string, IAction>, IResolvedEngineConfiguration] {
+    // The route list and route names can never be placeholders. Checked
+    // before placeholders are resolved, so the linter, which stubs json:
+    // imports, reports exactly what the runtime reports.
+    assertRouteShapes(configuration.routes);
+
     // Resolve the imported placeholders (template:, json:) first, so that a config:
     // placeholder always sees the resolved value, regardless of property order.
     const imported = new WeakSet<object>();
@@ -168,7 +177,6 @@ export class ConfigurationResolver implements IConfigurationResolver {
         'initActions',
         this._warn
       ),
-      timelineFlow: deepCopy(configuration.timelineFlow),
       timelines: resolveTimelines(
         configuration.timelines,
         this.importer,
@@ -177,6 +185,12 @@ export class ConfigurationResolver implements IConfigurationResolver {
         this._warn
       ),
     };
+    // Action routes resolve against the resolved timelines, so this runs
+    // after them and before any event action is registered
+    resolvedConfig.routes = resolveRoutes(
+      configuration.routes,
+      resolvedConfig.timelines
+    );
 
     assertTimelineProviderSettings(configuration, this.importer);
 

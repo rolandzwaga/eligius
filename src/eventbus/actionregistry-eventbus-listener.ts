@@ -1,4 +1,5 @@
 import type {IAction} from '@action/types.ts';
+import {PLAYBACK_EVENT_NAMES} from '@eventbus/playback-events.ts';
 import type {IEventbusListener} from '@eventbus/types.ts';
 
 /**
@@ -23,7 +24,10 @@ export class ActionRegistryEventbusListener implements IEventbusListener {
   }
 
   /**
-   * Starts every action registered for the event.
+   * Starts every action registered for the event. Each action runs as its
+   * own root; the run is automatic when the event is one the engine
+   * broadcasts during playback (`PLAYBACK_EVENT_NAMES`, whatever the
+   * topic), and not automatic otherwise.
    *
    * @returns A promise that settles once all started actions have finished,
    * or undefined when no action is registered. It rejects with the failing
@@ -35,6 +39,8 @@ export class ActionRegistryEventbusListener implements IEventbusListener {
     eventTopic: string | undefined,
     args: any[]
   ): Promise<void> | undefined {
+    // the name without the ':topic' suffix decides
+    const automatic = PLAYBACK_EVENT_NAMES.has(eventName);
     if (eventTopic) {
       eventName = `${eventName}:${eventTopic}`;
     }
@@ -47,7 +53,10 @@ export class ActionRegistryEventbusListener implements IEventbusListener {
     // mutates the object it is given, so sharing one would leak state
     // (selectedElement, variables, ...) from one action into the next.
     const runs = actions.map(action =>
-      action.start({eventArgs: Array.isArray(args) ? [...args] : args})
+      action.start(
+        {eventArgs: Array.isArray(args) ? [...args] : args},
+        {rootAction: action, automatic}
+      )
     );
 
     return Promise.allSettled(runs).then(results => {

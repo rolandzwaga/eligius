@@ -7,7 +7,8 @@
  * same message and JSON path. It then checks every operation list for
  * control-flow blocks that do not nest, missing required properties, invalid
  * `when` expressions, forbidden property chains, unknown `requestAction`
- * names and data that nothing provides.
+ * and `navigateToRoute` names, `navigateToRoute` in lists the engine starts
+ * on its own, and data that nothing provides.
  *
  * This entry never imports the operation or controller implementations, so
  * it works in plain Node without jquery or lottie-web: build steps, editors

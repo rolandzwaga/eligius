@@ -309,9 +309,7 @@
           "id": "1.13",
           "name": "Position-source matrix (H4)",
           "description": "Integration checks that navigate and deep links work for the other built-in sources. Fix code only if a test exposes a defect. Video (src/test/fixtures/video-element-factory.ts): navigate while inactive sets currentTime and waits for 'seeked'; a route past the media duration rejects; play() rejects NotAllowedError after a cross-timeline navigate while playing. Scroll: navigate calls element.scrollTo with the mapped top; with zero layout the engine position is pinned and nothing scrolls. Keyboard: navigate stores the position, and after start() the first key press goes through the engine's reconcile branch (skip semantics); a key step across a route gives 'playback'. Record each limitation for the README in 1.14.",
-          "files": [
-            "src/test/integration/route-navigation-sources.spec.ts"
-          ],
+          "files": ["src/test/integration/route-navigation-sources.spec.ts"],
           "tests": [
             "route-navigation-sources.spec.ts: given a video timeline after canplay, when navigate to a route at 12 is called while inactive, then video.currentTime is 12 after 'seeked' and the route's actions are active",
             "route-navigation-sources.spec.ts: given a 30 s video and a route at 40, when navigate is called, then it rejects and nothing changed",
@@ -347,9 +345,9 @@
     },
     {
       "number": 2,
-      "name": "Configuration reach: route event, lint rules, fluent API",
-      "goal": "Configurations, controllers and tools see routes: a timeline-route-change eventbus event, lint E330 (unknown route name) and W331 (navigateToRoute in an automatically started list), and fluent addRoute, removeRoute and getRoute.",
-      "estimate": "1.5 days for one developer with an AI assistant",
+      "name": "Configuration reach: route event, lint rules",
+      "goal": "Configurations, controllers and tools see routes: a timeline-route-change eventbus event, and lint E330 (unknown route name) and W331 (navigateToRoute in an automatically started list). The fluent API increment (2.3) was dropped by the owner on 2026-12-20.",
+      "estimate": "1 day for one developer with an AI assistant",
       "increments": [
         {
           "id": "2.1",
@@ -390,31 +388,12 @@
             "seeded-corpus.spec.ts: given the seeded E330 and W331 configurations, when linted, then exactly those codes are reported"
           ],
           "exit_criteria": "Gates green; conformance.spec.ts green."
-        },
-        {
-          "id": "2.3",
-          "name": "Fluent API routes",
-          "description": "Add addRoute(route: TRouteConfiguration), removeRoute(name: string) and getRoute(name: string) to ConfigurationFactory. Initialise the list lazily with _initializeCollection(this.configuration, 'routes'); do not touch init(). Throw 'ConfigurationFactory.addRoute: ...' on a duplicate name, a name that fails the route-name pattern, an unknown timelineUri (via _requireTimeline), or both or neither target. removeRoute throws on an unknown name. removeTimeline stays unchanged (the resolver reports dangling routes).",
-          "files": [
-            "src/configuration/api/configuration-factory.ts",
-            "src/test/unit/configuration/api/configuration-factory.spec.ts",
-            "src/test/unit/configuration/api/node-environment.spec.ts"
-          ],
-          "tests": [
-            "configuration-factory.spec.ts: given a timeline 'main', when addRoute({name: 'intro', timelineUri: 'main', position: 0}) is called, then getConfiguration().routes holds it",
-            "configuration-factory.spec.ts: given an existing route 'intro', when addRoute with the same name is called, then it throws naming addRoute",
-            "configuration-factory.spec.ts: given an unknown timelineUri or a name with a space, when addRoute is called, then it throws",
-            "configuration-factory.spec.ts: given a route with both action and position, when addRoute is called, then it throws",
-            "configuration-factory.spec.ts: given a route, when removeRoute is called, then getRoute returns undefined; given an unknown name, then removeRoute throws",
-            "node-environment.spec.ts: given the Node environment, when addRoute is used, then it works without jquery"
-          ],
-          "exit_criteria": "Gates green; check:types green for eligius/configuration-api; CHANGELOG Added updated."
         }
       ]
     },
     {
       "number": 3,
-      "name": "Menu from routes and legacy navigation removal (deferred, run only on request)",
+      "name": "Menu from routes and legacy navigation removal",
       "goal": "One navigation model. NavigationController renders its menu from routes and follows timeline-route-change. RoutingController, the navigation json, navigation-data.ts, RequestVideoUriInterceptor, before-request-timeline-uri and the nine legacy navigation and video-url events are removed. autoNext is dropped without replacement.",
       "estimate": "3 days for one developer with an AI assistant, plus Eligian fixture updates",
       "increments": [
@@ -505,8 +484,8 @@
         },
         {
           "id": "3.5",
-          "name": "Remove the legacy events",
-          "description": "Delete request-video-url, before-request-video-url, navigate-to-video-url, video-complete, request-video-cleanup, request-current-video-position, push-history-state, request-current-navigation and highlight-navigation from src/eventbus/events and its index. Run npm run events-metadata. Re-point the event-arg-metadata generator spec to another event as its example. Add to specs/009-routing/eligian-handoff.md the Eligian specs that use before-request-video-url as a fixture. CHANGELOG Breaking.",
+          "name": "Remove the legacy events; navigate play-state docs",
+          "description": "Delete request-video-url, before-request-video-url, navigate-to-video-url, video-complete, request-video-cleanup, request-current-video-position, push-history-state, request-current-navigation and highlight-navigation from src/eventbus/events and its index. Run npm run events-metadata. Re-point the event-arg-metadata generator spec to another event as its example. Add to specs/009-routing/eligian-handoff.md the Eligian specs that use before-request-video-url as a fixture. CHANGELOG Breaking. Also (owner, 2026-12-20), docs only, no behaviour change: correct the navigate() play-state wording. The TypeDoc of EligiusEngine.navigate (src/eligius-engine.ts, 'a stopped or paused engine stays so'), IEligiusEngine.navigate (src/types.ts, 'starts a stopped or paused engine') and README 'Routes and deep links' (the play-state bullet) must say: a stopped engine stays stopped; a paused engine stays paused on the same timeline, but a navigate to a route on another timeline leaves it 'stopped' (the new timeline's source is not activated; accepted roadmap decision 7); a playing engine plays on from the route. Check CLAUDE.md and eligian-handoff.md for the same wording.",
           "files": [
             "src/eventbus/events/index.ts",
             "src/eventbus/events/request-video-url.ts",
@@ -521,13 +500,57 @@
             "src/test/unit/tools/code-generator/event-arg-metadata.spec.ts",
             "specs/009-routing/eligian-handoff.md",
             "CHANGELOG.md",
-            "CLAUDE.md"
+            "CLAUDE.md",
+            "src/eligius-engine.ts",
+            "src/types.ts",
+            "README.md"
           ],
           "tests": [
             "event-arg-metadata.spec.ts: given the timeline-route-change event file, when metadata is generated, then its labelled args are extracted",
             "events-metadata: given the events index, when npm run events-metadata runs, then it succeeds with no missing file"
           ],
-          "exit_criteria": "Gates green including build, check:types and test:published; grep finds no removed event name in src."
+          "exit_criteria": "Gates green including build, check:types and test:published; grep finds no removed event name in src. The navigate() docs (engine TypeDoc, IEligiusEngine TypeDoc, README) no longer say a paused engine stays paused after a navigate to another timeline."
+        },
+        {
+          "id": "3.6",
+          "name": "Automatic runs replace history (playback-event navigation)",
+          "description": "Owner request 2026-12-20: a real fix for the gap left by phase 2. Today navigateToRoute pushes a history entry when it runs in an event action on an event the engine broadcasts during playback (timeline-complete, timeline-route-change, ...), so chaining chapters with 'on timeline-complete, navigateToRoute next' grows history by one entry per chapter and Back steps through every chapter (against D3). Fix: (1) Replace the unreleased optional `rootAction` parameter of IAction.start / IEndableAction.end (added in phase 2) with an optional run context `IActionRunContext {rootAction: IAction; automatic: boolean}` (exported type, TypeDoc). Thread it through Action, EndableAction and TimelineAction (_runOperations, _createScopeStack, _pushScope) exactly as rootAction is threaded now. Add read-only `IOperationScope.automatic: boolean` next to `rootAction`: true when the engine itself started the outermost run. (2) Defaults: a TimelineAction run with no context is automatic (the engine dispatches it); the engine passes {automatic: true} when it starts and ends init actions (eligius-engine.ts init loop and the init end path); any other run without context is not automatic (controllers such as DOMEventListenerController, KeyboardController, NavigationController and host code). (3) Move PLAYBACK_EVENT_NAMES out of src/lint/automatic-lists.ts into a DOM-free shared module (suggested src/eventbus/playback-events.ts, no jquery or lottie-web reachable) imported by both the linter and ActionRegistryEventbusListener. handleEvent passes {rootAction: action, automatic: PLAYBACK_EVENT_NAMES.has(baseEventName)} to action.start, using the event name BEFORE the ':topic' suffix is appended. (4) startAction and endAction pass the caller's context on ({rootAction: this.rootAction ?? this.action, automatic: this.automatic}). (5) navigateToRoute: history 'replace' when this.automatic, else 'push' (drop the instanceof TimelineAction check; keep `rootAction` on the scope since other code may use it). (6) Lint W331 narrows to lists that re-run on every seek or deep link: timeline action start/end operations, init action operations, and lookup actions those lists request (keep the transitive requestAction propagation, but no longer seed it from playback-event actions). Event actions on playback events no longer get W331; 'on timeline-complete, navigateToRoute next chapter' becomes the documented way to chain chapters (autoNext was removed in phase 3). (7) Docs: navigateToRoute TypeDoc, README 'Routes and deep links' (history rules table: automatic runs replace; the event-name limit: host code that broadcasts a playback event name itself also counts as playback; warn that two timeline-route-change actions navigating to each other's routes loop forever), CHANGELOG 4.5.0 (rewrite the phase 2 rootAction entries as IActionRunContext; Added IOperationScope.automatic; W331 narrowed), CLAUDE.md (IOperationScope list, Routes paragraph, Linting W331), eligian-handoff.md if it describes W331 or the push/replace rule. Regenerate operation metadata and READMEs (npx typedoc --options typedoc-metadata.json, npm run generate-readmes) when operation doc comments change.",
+          "files": [
+            "src/action/types.ts",
+            "src/action/action.ts",
+            "src/action/endable-action.ts",
+            "src/action/timeline-action.ts",
+            "src/operation/types.ts",
+            "src/operation/start-action.ts",
+            "src/operation/end-action.ts",
+            "src/operation/navigate-to-route.ts",
+            "src/eventbus/actionregistry-eventbus-listener.ts",
+            "src/eventbus/playback-events.ts",
+            "src/eligius-engine.ts",
+            "src/lint/automatic-lists.ts",
+            "src/lint/rules.ts",
+            "src/test/unit/operation/navigate-to-route.spec.ts",
+            "src/test/unit/eventbus/actionregistry-eventbus-listener.spec.ts",
+            "src/test/unit/lint/lint-configuration.spec.ts",
+            "src/test/integration/route-history.spec.ts",
+            "README.md",
+            "CHANGELOG.md",
+            "CLAUDE.md",
+            "specs/009-routing/eligian-handoff.md"
+          ],
+          "tests": [
+            "actionregistry-eventbus-listener.spec.ts: given an action registered for timeline-complete, when the event is broadcast, then the action runs with automatic true",
+            "actionregistry-eventbus-listener.spec.ts: given an action registered for timeline-complete with a topic, when broadcast with that topic, then automatic is still true",
+            "actionregistry-eventbus-listener.spec.ts: given an action registered for a non-playback event, when broadcast, then automatic is false",
+            "navigate-to-route.spec.ts: given a scope with automatic true in an event action, when navigateToRoute runs, then it navigates with history 'replace'",
+            "navigate-to-route.spec.ts: given an action started by a DOMEventListenerController-style call (no context), when navigateToRoute runs, then history is 'push'",
+            "navigate-to-route.spec.ts: given an automatic event action that startAction's a lookup action containing navigateToRoute, when it runs, then history is 'replace'",
+            "eligius-engine (init): given an init action with navigateToRoute, when init runs, then the navigation uses history 'replace'",
+            "lint-configuration.spec.ts: given navigateToRoute in an event action on timeline-complete, when linted, then no W331 is reported",
+            "lint-configuration.spec.ts: given navigateToRoute in a timeline action and in a lookup action requested from one, when linted, then W331 is still reported",
+            "route-history.spec.ts (integration, RAF engine, routeHistory on): given an event action on timeline-complete that navigates to the next chapter on another timeline, when chapter 1 ends, then the URL is replaced (no pushState) and history length is unchanged"
+          ],
+          "exit_criteria": "Gates green including build, check:types and test:published; no remaining use of the old rootAction start/end parameter; PLAYBACK_EVENT_NAMES defined once; src/test/unit/lint/node-environment.spec.ts and conformance.spec.ts green."
         }
       ]
     }

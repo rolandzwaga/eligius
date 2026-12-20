@@ -1,4 +1,5 @@
 import type {IAction} from '@action/types.ts';
+import type {IResolvedRoute} from '@configuration/types.ts';
 import {Eventbus} from '@eventbus/index.ts';
 import {EligiusResourceImporter} from '@importer/eligius-resource-importer.ts';
 import {createMockTimelineAction} from '@test/fixtures/action-factory.ts';
@@ -30,14 +31,39 @@ const showMenu = {name: 'ShowMenu'} as IAction;
 
 type TServicesEngine = Pick<
   IEligiusEngine,
-  'engineRoot' | 'onFrame' | 'requestFrame' | 'currentTimelineUri'
+  | 'engineRoot'
+  | 'onFrame'
+  | 'requestFrame'
+  | 'currentTimelineUri'
+  | 'routes'
+  | 'currentRoute'
+  | 'navigate'
 >;
+
+const routes: readonly IResolvedRoute[] = Object.freeze([
+  Object.freeze({
+    name: 'intro',
+    timelineUri: 'main',
+    position: 0,
+    menu: true,
+  }),
+  Object.freeze({
+    name: 'chapter-2',
+    timelineUri: 'main',
+    position: 20,
+    menu: true,
+  }),
+]);
 
 /**
  * An engine double whose every onFrame call returns a new remover spy and
- * records the handler, on timeline 'main'.
+ * records the handler, on timeline 'main', with the routes 'intro' and
+ * 'chapter-2'.
  */
-function createFrameEngine(root: JQuery<HTMLElement> = $('<div></div>')) {
+function createFrameEngine(
+  root: JQuery<HTMLElement> = $('<div></div>'),
+  navigate: TServicesEngine['navigate'] = vi.fn(() => Promise.resolve())
+) {
   const removers: ReturnType<typeof vi.fn>[] = [];
   const handlers: TFrameHandler[] = [];
   const onFrame = vi.fn((...args: Parameters<TServicesEngine['onFrame']>) => {
@@ -52,8 +78,11 @@ function createFrameEngine(root: JQuery<HTMLElement> = $('<div></div>')) {
     onFrame,
     requestFrame,
     currentTimelineUri: 'main',
+    routes,
+    currentRoute: routes[1],
+    navigate,
   };
-  return {engine, onFrame, requestFrame, removers, handlers};
+  return {engine, onFrame, requestFrame, removers, handlers, navigate};
 }
 
 /**
@@ -369,6 +398,146 @@ describe('EngineServices', () => {
     expect(registry.find('x')).toBeUndefined();
     expect(target.setParameter).not.toHaveBeenCalled();
   });
+
+  test("given an engine with routes, when getRoutes is called, then the engine's routes are returned", () => {
+    const {services} = createServices();
+    services.setEngine(createFrameEngine().engine);
+
+    expect(services.getRoutes()).toBe(routes);
+  });
+
+  test("given an engine whose current route is chapter-2, when getCurrentRoute is called, then the engine's current route is returned", () => {
+    const {services} = createServices();
+    services.setEngine(createFrameEngine().engine);
+
+    expect(services.getCurrentRoute()).toBe(routes[1]);
+  });
+
+  test('given an engine before its first route, when getCurrentRoute is called, then undefined is returned', () => {
+    const {services} = createServices();
+    services.setEngine({
+      ...createFrameEngine().engine,
+      currentRoute: undefined,
+    });
+
+    expect(services.getCurrentRoute()).toBeUndefined();
+  });
+
+  test('given an engine whose current route changes, when getCurrentRoute is called again, then it reads the engine each time', () => {
+    const {services} = createServices();
+    const engine: {-readonly [K in keyof TServicesEngine]: TServicesEngine[K]} =
+      {...createFrameEngine().engine};
+    services.setEngine(engine);
+    expect(services.getCurrentRoute()).toBe(routes[1]);
+
+    engine.currentRoute = routes[0];
+
+    expect(services.getCurrentRoute()).toBe(routes[0]);
+  });
+
+  test("given services with an engine, when navigateToRoute('b', {history: 'replace'}) is called, then engine.navigate('b', {history: 'replace'}) was started and the call returned undefined synchronously", () => {
+    const {services} = createServices();
+    const navigate = vi.fn(() => new Promise<void>(() => {}));
+    services.setEngine(createFrameEngine(undefined, navigate).engine);
+
+    const result = services.navigateToRoute('chapter-2', {history: 'replace'});
+
+    expect(result).toBeUndefined();
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('chapter-2', {history: 'replace'});
+  });
+
+  test('given an unknown route name, when navigateToRoute is called, then it throws synchronously with Did you mean', () => {
+    const {services} = createServices();
+    const {engine, navigate} = createFrameEngine();
+    services.setEngine(engine);
+
+    expect(() => services.navigateToRoute('chapter2')).toThrow(
+      "EngineServices.navigateToRoute('chapter2'): unknown route. Did you mean 'chapter-2'? Known routes: 'intro', 'chapter-2'"
+    );
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  test('given an engine without routes, when navigateToRoute is called, then it throws saying there are none', () => {
+    const {services} = createServices();
+    services.setEngine({...createFrameEngine().engine, routes: []});
+
+    expect(() => services.navigateToRoute('intro')).toThrow(
+      "EngineServices.navigateToRoute('intro'): unknown route. Known routes: (none)"
+    );
+  });
+
+  test("given navigate rejecting, when navigateToRoute was called, then engine-command-error ['navigate', error] is broadcast and nothing throws", async () => {
+    const {services, eventbus} = createServices();
+    const error = new Error('blocked');
+    const navigate = vi.fn(() => Promise.reject(error));
+    services.setEngine(createFrameEngine(undefined, navigate).engine);
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const broadcasts: unknown[][] = [];
+    eventbus.on('engine-command-error', (command, reason) => {
+      broadcasts.push([command, reason]);
+    });
+
+    expect(() => services.navigateToRoute('intro')).not.toThrow();
+    await vi.waitFor(() => expect(broadcasts).toHaveLength(1));
+
+    expect(broadcasts[0]).toEqual(['navigate', error]);
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(consoleError.mock.calls[0]).toContain(error);
+  });
+
+  test("given services without a route hash prefix, when getRouteHref('chapter-2') is called, then '#/chapter-2' is returned", () => {
+    const {services} = createServices();
+    services.setEngine(createFrameEngine().engine);
+
+    expect(services.getRouteHref('chapter-2')).toBe('#/chapter-2');
+  });
+
+  test("given the route hash prefix '#!/', when getRouteHref('chapter-2') is called, then '#!/chapter-2' is returned", () => {
+    const {services} = createServices();
+    services.setEngine(createFrameEngine().engine);
+
+    services.setRouteHashPrefix('#!/');
+
+    expect(services.getRouteHref('chapter-2')).toBe('#!/chapter-2');
+    expect(services.getRouteHref('intro')).toBe('#!/intro');
+  });
+
+  test('given an unknown route name, when getRouteHref is called, then it throws with Did you mean', () => {
+    const {services} = createServices();
+    services.setEngine(createFrameEngine().engine);
+
+    expect(() => services.getRouteHref('chapter2')).toThrow(
+      "EngineServices.getRouteHref('chapter2'): unknown route. Did you mean 'chapter-2'? Known routes: 'intro', 'chapter-2'"
+    );
+  });
+
+  test('given no engine was supplied yet, when getRoutes or navigateToRoute is called, then it throws saying the engine is not available yet', () => {
+    const {services} = createServices();
+    const notYet = 'EngineServices: the engine is not available yet';
+
+    expect(() => services.getRoutes()).toThrow(notYet);
+    expect(() => services.getCurrentRoute()).toThrow(notYet);
+    expect(() => services.getRouteHref('intro')).toThrow(notYet);
+    expect(() => services.navigateToRoute('intro')).toThrow(notYet);
+  });
+
+  test('given disposed services, when navigateToRoute is called, then it throws like the other lookups', () => {
+    const {services} = createServices();
+    const {engine, navigate} = createFrameEngine();
+    services.setEngine(engine);
+
+    services.dispose();
+
+    const destroyed = 'EngineServices: the engine was destroyed';
+    expect(() => services.navigateToRoute('intro')).toThrow(destroyed);
+    expect(() => services.getRoutes()).toThrow(destroyed);
+    expect(() => services.getCurrentRoute()).toThrow(destroyed);
+    expect(() => services.getRouteHref('intro')).toThrow(destroyed);
+    expect(navigate).not.toHaveBeenCalled();
+  });
 });
 
 describe('createUnavailableServices', () => {
@@ -390,6 +559,17 @@ describe('createUnavailableServices', () => {
 
     expect(() => services.onFrame(() => {})).toThrow(message);
     expect(() => services.requestFrame()).toThrow(message);
+  });
+
+  test('given createUnavailableServices, when getRoutes, getCurrentRoute or navigateToRoute is called, then it throws naming the context', () => {
+    const services = createUnavailableServices('lintConfiguration');
+    const message =
+      'lintConfiguration: engine services are not available here (no engine)';
+
+    expect(() => services.getRoutes()).toThrow(message);
+    expect(() => services.getCurrentRoute()).toThrow(message);
+    expect(() => services.getRouteHref('intro')).toThrow(message);
+    expect(() => services.navigateToRoute('intro')).toThrow(message);
   });
 });
 
@@ -496,6 +676,54 @@ describe('createMockServices', () => {
 
     expect(services.onFrame).toHaveBeenCalledWith(expect.any(Function), {
       phase: 'update',
+    });
+  });
+});
+
+describe('createMockServices routes', () => {
+  test('given createMockServices({routes}), when getRoutes is called, then the given routes are returned', () => {
+    const services = createMockServices({routes});
+
+    expect(services.getRoutes()).toBe(routes);
+    expect(services.getRoutes).toHaveBeenCalledTimes(1);
+  });
+
+  test('given createMockServices(), when getRoutes is called, then an empty list is returned', () => {
+    expect(createMockServices().getRoutes()).toEqual([]);
+  });
+
+  test('given createMockServices({currentRoute}), when getCurrentRoute is called, then the given route is returned', () => {
+    const services = createMockServices({routes, currentRoute: routes[1]});
+
+    expect(services.getCurrentRoute()).toBe(routes[1]);
+    expect(services.getCurrentRoute).toHaveBeenCalledTimes(1);
+  });
+
+  test('given createMockServices(), when getCurrentRoute is called, then undefined is returned', () => {
+    expect(createMockServices().getCurrentRoute()).toBeUndefined();
+  });
+
+  test("given createMockServices(), when getRouteHref('intro') is called, then '#/intro' is returned", () => {
+    const services = createMockServices({routes});
+
+    expect(services.getRouteHref('intro')).toBe('#/intro');
+    expect(services.getRouteHref).toHaveBeenCalledWith('intro');
+  });
+
+  test("given createMockServices({routeHashPrefix: '#!/'}), when getRouteHref('intro') is called, then '#!/intro' is returned", () => {
+    const services = createMockServices({routes, routeHashPrefix: '#!/'});
+
+    expect(services.getRouteHref('intro')).toBe('#!/intro');
+  });
+
+  test('given createMockServices(), when navigateToRoute is called, then the call is recorded and returns undefined', () => {
+    const services = createMockServices({routes});
+
+    expect(
+      services.navigateToRoute('intro', {history: 'push'})
+    ).toBeUndefined();
+    expect(services.navigateToRoute).toHaveBeenCalledWith('intro', {
+      history: 'push',
     });
   });
 });
