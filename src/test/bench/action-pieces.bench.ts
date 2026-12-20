@@ -25,13 +25,20 @@ const items = Array.from({length: 20}, (_, i) => `item-${i}`);
 const unavailable = (): never => {
   throw new Error('bench: no engine services');
 };
-/** None of the measured operations looks anything up */
-const services: IEngineServices = {
+/**
+ * None of the measured operations looks anything up. Asserted rather than
+ * annotated, so it type-checks against a dist/ built before and after
+ * IEngineServices gained the frame and parameter members.
+ */
+const services = {
   getAction: unavailable,
   getImport: unavailable,
   createInstance: unavailable,
   getEngineRoot: unavailable,
-};
+  onFrame: unavailable,
+  requestFrame: unavailable,
+  getParameterRegistry: unavailable,
+} as IEngineServices;
 
 function resolved(
   specs: Array<[string, TOperation<any, any>, TOperationData]>

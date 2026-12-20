@@ -103,6 +103,8 @@ function createMockEngine(): IEligiusEngine {
     container: undefined,
     engineRoot: {} as JQuery<HTMLElement>,
     on: vi.fn(() => vi.fn()),
+    onFrame: vi.fn(() => vi.fn()),
+    requestFrame: vi.fn(),
     init: vi.fn(() => Promise.resolve({} as any)),
     destroy: vi.fn(() => Promise.resolve()),
     start: vi.fn(() => Promise.resolve()),

@@ -8,7 +8,10 @@ import {EligiusResourceImporter} from '@importer/eligius-resource-importer.ts';
 import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {createMockEventbus} from '@test/fixtures/eventbus-factory.ts';
 import {beforeEach, describe, expect, type TestContext, test, vi} from 'vitest';
-import type {ISimpleResourceImporter} from '../../../types.ts';
+import type {
+  IResourceImporter,
+  ISimpleResourceImporter,
+} from '../../../types.ts';
 
 function createMockImporter() {
   const lookup: Record<string, any> = {};
@@ -313,6 +316,7 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
     expect(resolvedAction.eventbus).toBe(eventbus);
     expect(resolvedAction.id).toBe(actionConfig.id);
     expect(resolvedAction.name).toBe(actionConfig.name);
+    expect(resolvedAction.timelineUri).toBe(timeline.uri);
   });
   test<ConfigurationResolverSuiteContext>('should resolve config: properties', context => {
     // given
@@ -1333,6 +1337,87 @@ describe('ConfigurationResolver with registered resources', () => {
     );
   });
 
+  test('given an importer listing renderer Globe, when an operation has systemName Globe, then it throws naming the JSON path and that Globe is a renderer', () => {
+    // given
+    class Globe {
+      setup() {}
+      render() {}
+      dispose() {}
+    }
+    const importer = new EligiusResourceImporter({renderers: {Globe}});
+    const resolver = new ConfigurationResolver(
+      importer,
+      createMockEventbus(),
+      createMockServices()
+    );
+
+    // test + expect
+    expect(() =>
+      resolver.process(createConfigWithOperation('Globe'))
+    ).toThrowError(
+      "Unknown operation 'Globe' at actions[0].startOperations[0].systemName. 'Globe' is a renderer, not an operation: name it in the renderer property of a CanvasController."
+    );
+  });
+
+  test('given a hand-written importer listing renderer Globe, when an operation has systemName Globe, then it throws that Globe is a renderer', () => {
+    // given
+    class Globe {
+      setup() {}
+      render() {}
+      dispose() {}
+    }
+    const defaults = new EligiusResourceImporter();
+    const importer: IResourceImporter = {
+      getOperationNames: () => defaults.getOperationNames(),
+      getControllerNames: () => defaults.getControllerNames(),
+      getProviderNames: () => defaults.getProviderNames(),
+      getRendererNames: () => ['Globe'],
+      import: (name: string) =>
+        name === 'Globe' ? {Globe} : defaults.import(name),
+    };
+    const resolver = new ConfigurationResolver(
+      importer,
+      createMockEventbus(),
+      createMockServices()
+    );
+
+    // test + expect
+    expect(() =>
+      resolver.process(createConfigWithOperation('Globe'))
+    ).toThrowError(
+      "'Globe' is a renderer, not an operation: name it in the renderer property of a CanvasController."
+    );
+  });
+
+  test('given a hand-written importer without getRendererNames, when an operation names a class it provides, then it throws that it is a class', () => {
+    // given: getRendererNames is optional, this importer leaves it out
+    class Globe {
+      setup() {}
+      render() {}
+      dispose() {}
+    }
+    const defaults = new EligiusResourceImporter();
+    const importer: IResourceImporter = {
+      getOperationNames: () => defaults.getOperationNames(),
+      getControllerNames: () => defaults.getControllerNames(),
+      getProviderNames: () => defaults.getProviderNames(),
+      import: (name: string) =>
+        name === 'Globe' ? {Globe} : defaults.import(name),
+    };
+    const resolver = new ConfigurationResolver(
+      importer,
+      createMockEventbus(),
+      createMockServices()
+    );
+
+    // test + expect
+    expect(() =>
+      resolver.process(createConfigWithOperation('Globe'))
+    ).toThrowError(
+      "Unknown operation 'Globe' at actions[0].startOperations[0].systemName. 'Globe' is a class, not an operation function."
+    );
+  });
+
   test('given a registered template and JSON value, when the configuration has template: and json: placeholders, then they are replaced, the JSON with a copy', () => {
     // given
     const settings = {colors: ['red', 'green']};
@@ -1463,6 +1548,26 @@ describe('ConfigurationResolver per-timeline provider overrides', () => {
 
     expect(() => process(config)).toThrowError(
       "Unknown position source 'addClass' at timelines[0].positionSource.systemName: 'addClass' is an operation or controller, not a position source."
+    );
+  });
+
+  test('given a positionSource override naming a registered renderer, when process is called, then it throws that the name is a renderer', () => {
+    class Globe {
+      setup() {}
+      render() {}
+      dispose() {}
+    }
+    const config = createConfig([
+      timeline({positionSource: {systemName: 'Globe'}}),
+    ]);
+    const resolver = new ConfigurationResolver(
+      new EligiusResourceImporter({renderers: {Globe}}),
+      createMockEventbus() as Eventbus,
+      createMockServices()
+    );
+
+    expect(() => resolver.process(config)).toThrowError(
+      "Unknown position source 'Globe' at timelines[0].positionSource.systemName: 'Globe' is a renderer, not a position source: name it in the renderer property of a CanvasController."
     );
   });
 

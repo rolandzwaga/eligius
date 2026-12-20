@@ -1,3 +1,4 @@
+import {getActionProgress} from '@action/action-progress.ts';
 import type {IAction, IEndableAction, ITimelineAction} from '@action/types.ts';
 import type {
   IResolvedEngineConfiguration,
@@ -10,13 +11,16 @@ import type {
   TEventHandler,
 } from '@eventbus/types.ts';
 import {detachControllersWithin} from '@operation/helper/detach-controllers-within.ts';
-import type {
-  IContainerProvider,
-  IPlaylist,
-  IPositionSource,
-  ISeekable,
+import {
+  type IContainerProvider,
+  type IPlaylist,
+  type IPositionSource,
+  type ISeekable,
+  isFramePositionSource,
+  type TBoundary,
 } from '@timelineproviders/types.ts';
 import {findClosestNames, formatDidYouMean} from '@util/find-closest-names.ts';
+import {FrameClock, type IFrameClockHost} from '@util/frame-clock.ts';
 import {TypedEventEmitter} from '@util/typed-event-emitter.ts';
 import $ from 'jquery';
 import type {ILocaleManager} from './locale/types.ts';
@@ -26,9 +30,12 @@ import type {
   IEligiusEngineOptions,
   IEngineActionError,
   IEngineEventSubscriptionOptions,
+  IFrameScheduler,
+  IFrameSubscriptionOptions,
   IOperationPathEntry,
   ITimelineProviderInfo,
   TActionPhase,
+  TFrameHandler,
   TimelineTypes,
   TResultCallback,
 } from './types.ts';
@@ -221,6 +228,27 @@ interface IPendingStart {
 const noop = () => {};
 const resolved: Promise<void> = Promise.resolve();
 
+/** Default of {@link IEligiusEngineOptions.maxFrameDelta}, in seconds */
+const DEFAULT_MAX_FRAME_DELTA = 0.1;
+
+/**
+ * A frame scheduler over the global `requestAnimationFrame` and
+ * `cancelAnimationFrame`. Both are looked up on every call, not captured.
+ *
+ * @throws Error when the global `requestAnimationFrame` is missing (Node)
+ */
+function createGlobalFrameScheduler(): IFrameScheduler {
+  if (typeof globalThis.requestAnimationFrame !== 'function') {
+    throw new Error(
+      'EligiusEngine.onFrame: requestAnimationFrame is not available; pass options.frameScheduler'
+    );
+  }
+  return {
+    requestFrame: callback => globalThis.requestAnimationFrame(callback),
+    cancelFrame: handle => globalThis.cancelAnimationFrame(handle),
+  };
+}
+
 /**
  * A position source that asks the engine to switch to the previous or next
  * timeline, like KeyboardStepSource in `timeline-switch` mode.
@@ -380,6 +408,32 @@ export class EligiusEngine implements IEligiusEngine {
   private _reconcileNextPosition = false;
   /** Position updates are ignored while a seek is in progress */
   private _seekDepth = 0;
+  /**
+   * Seeks called and not settled yet (completed, superseded or destroyed).
+   * Frames are held while it is above 0: `seekComplete` waits for the end
+   * operations of the actions the seek ended while a clocked source already
+   * runs at the target.
+   */
+  private _pendingSeeks = 0;
+  /**
+   * True from the deactivation of the previous source until `timelineChange`
+   * (or until a switch gives up). Frames are held meanwhile, so none reports
+   * the old timeline at its reset position.
+   */
+  private _switching = false;
+  /**
+   * The duration a clocked source reported at its `'end'` boundary, until it
+   * loops, activates again, or a seek, stop, switch or pause follows. While
+   * the source is inactive, frames show this position: the `'complete'`
+   * frame of a natural end is at the duration while `position` is 0.
+   */
+  private _endedAt: number | undefined = undefined;
+  /**
+   * The position of the active source when the engine last activated it.
+   * The `'start'` frame is a jump only when this differs from the last
+   * delivered frame: a clocked source has moved on by the first frame.
+   */
+  private _activationPosition: number | undefined = undefined;
   /** Settles when the last scheduled transport command has settled */
   private _transportTail: Promise<void> = resolved;
   /** Transport commands scheduled and not settled yet */
@@ -415,6 +469,23 @@ export class EligiusEngine implements IEligiusEngine {
   private _emitter = new TypedEventEmitter<EngineEvents>();
   /** See {@link IEligiusEngineOptions.maxCatchUp} */
   private readonly _maxCatchUp: number;
+  /** See {@link IEligiusEngineOptions.maxFrameDelta} */
+  private readonly _maxFrameDelta: number;
+  /** See {@link IEligiusEngineOptions.frameScheduler} */
+  private readonly _frameScheduler: IFrameScheduler | undefined;
+  /** Created on the first onFrame() call */
+  private _frameClock: FrameClock | undefined = undefined;
+  /**
+   * Per timeline URI, its timeline actions by name, each list sorted by
+   * start (names are not unique). Built on the first `frame.progress()`
+   * lookup for that timeline.
+   */
+  private _progressIndex: Map<string, Map<string, ITimelineAction[]>> =
+    new Map();
+  /** The timeline action names of every timeline, built on first need */
+  private _allTimelineActionNames: Set<string> | undefined = undefined;
+  /** Names `frame.progress()` already warned about */
+  private _warnedProgressNames: Set<string> = new Set();
 
   // ─────────────────────────────────────────────────────────────────────────
   // STATE (synchronous reads) - IEligiusEngine interface
@@ -491,6 +562,19 @@ export class EligiusEngine implements IEligiusEngine {
       );
     }
     this._maxCatchUp = maxCatchUp;
+
+    const maxFrameDelta = options?.maxFrameDelta ?? DEFAULT_MAX_FRAME_DELTA;
+    if (
+      typeof maxFrameDelta !== 'number' ||
+      !Number.isFinite(maxFrameDelta) ||
+      !(maxFrameDelta > 0)
+    ) {
+      throw new Error(
+        `EligiusEngine: options.maxFrameDelta must be a positive finite number of seconds, got ${String(maxFrameDelta)}`
+      );
+    }
+    this._maxFrameDelta = maxFrameDelta;
+    this._frameScheduler = options?.frameScheduler;
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -530,6 +614,194 @@ export class EligiusEngine implements IEligiusEngine {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
+  // FRAMES - IEligiusEngine interface
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Subscribe to display frames; see {@link IEligiusEngine.onFrame}.
+   *
+   * The first call creates the engine's frame clock and, without
+   * {@link IEligiusEngineOptions.frameScheduler}, looks up the global
+   * `requestAnimationFrame`. Clocked sources (RAF, video) report the position
+   * at the frame time through `getFramePosition`; other sources report
+   * `getPosition()`.
+   *
+   * @param handler - Called synchronously once per delivered frame
+   * @param options - Phase and change filter
+   * @returns A function that removes the handler; a no-op after `destroy()`
+   * @throws Error when no frame scheduler was given and the global
+   * `requestAnimationFrame` is missing
+   */
+  onFrame(
+    handler: TFrameHandler,
+    options?: IFrameSubscriptionOptions
+  ): () => void {
+    if (this._destroyed) {
+      return noop;
+    }
+    return this._getFrameClock().subscribe(handler, options);
+  }
+
+  /**
+   * Requests one `invalidate` frame for the subscribers; see
+   * {@link IEligiusEngine.requestFrame}. While playing, the next frame comes
+   * anyway as a plain `frame`, delivered to `onlyOnChange` subscribers also
+   * at an unchanged position. Does nothing without subscribers or after
+   * `destroy()`.
+   */
+  requestFrame(): void {
+    if (this._destroyed) {
+      return;
+    }
+    this._frameClock?.request('invalidate');
+  }
+
+  private _getFrameClock(): FrameClock {
+    if (this._frameClock) {
+      return this._frameClock;
+    }
+    const scheduler = this._frameScheduler ?? createGlobalFrameScheduler();
+    const clock = new FrameClock(this._createFrameClockHost(), scheduler, {
+      maxFrameDelta: this._maxFrameDelta,
+    });
+    this._frameClock = clock;
+    // created during playback: frames run from the first subscriber on
+    if (this._activePositionSource?.state === 'active') {
+      clock.setRunning(true);
+    }
+    return clock;
+  }
+
+  /**
+   * The engine side of the frame clock. Created once; its methods are called
+   * every frame and do not allocate.
+   */
+  private _createFrameClockHost(): IFrameClockHost {
+    return {
+      readPosition: time => {
+        const source = this._activePositionSource;
+        if (!source || this._isHoldingFrames()) {
+          return undefined;
+        }
+        if (source.state === 'inactive' && this._endedAt !== undefined) {
+          // a natural end: the timeline rests at its duration
+          return this._endedAt;
+        }
+        if (!isFramePositionSource(source)) {
+          return source.getPosition();
+        }
+        // A frame before the wrap tick of the same display frame runs past
+        // the duration; it shows the duration until the source wraps.
+        const position = source.getFramePosition(time);
+        const duration = source.getDuration();
+        // a duration that is not known yet (NaN) does not cap
+        return Number.isNaN(duration) ? position : Math.min(position, duration);
+      },
+      isPlaying: () => this._activePositionSource?.state === 'active',
+      duration: () => this._activePositionSource?.getDuration() ?? 0,
+      timelineUri: () => this._currentTimelineUri,
+      progress: (name, position) => this._getFrameProgress(name, position),
+    };
+  }
+
+  /**
+   * The progress of the timeline action called `name` on the current
+   * timeline at `position`. With several actions of that name, the one with
+   * the greatest start at or before `position` counts, or the first one
+   * when none has started. Runs every frame: after the index of the
+   * timeline is built, a lookup does not allocate.
+   *
+   * @returns The progress, or `undefined` when the current timeline has no
+   * action with that name (warned once per name when no timeline has one)
+   */
+  private _getFrameProgress(name: string, position: number) {
+    const actions = this._getProgressIndex(this._currentTimelineUri).get(name);
+    if (!actions) {
+      this._warnUnknownProgressName(name);
+      return undefined;
+    }
+    let action = actions[0];
+    for (let i = 1; i < actions.length; i++) {
+      if (actions[i].duration.start > position) {
+        break;
+      }
+      action = actions[i];
+    }
+    const duration = this._activePositionSource?.getDuration() ?? 0;
+    return getActionProgress(action.duration, position, duration);
+  }
+
+  private _getProgressIndex(uri: string): Map<string, ITimelineAction[]> {
+    let index = this._progressIndex.get(uri);
+    if (index) {
+      return index;
+    }
+    index = new Map();
+    for (const action of this._getTimelineActionsForUri(uri)) {
+      const named = index.get(action.name);
+      if (named) {
+        named.push(action);
+      } else {
+        index.set(action.name, [action]);
+      }
+    }
+    // Array.prototype.sort is stable: equal starts keep configuration order
+    for (const named of index.values()) {
+      named.sort((a, b) => a.duration.start - b.duration.start);
+    }
+    this._progressIndex.set(uri, index);
+    return index;
+  }
+
+  /**
+   * Warns once per name that no timeline has a timeline action called
+   * `name`. A name that only another timeline has is not a mistake: it
+   * returns `undefined` silently.
+   */
+  private _warnUnknownProgressName(name: string) {
+    if (this._warnedProgressNames.has(name)) {
+      return;
+    }
+    if (!this._allTimelineActionNames) {
+      const names = new Set<string>();
+      for (const timeline of this._timelineLookupCache.values()) {
+        for (const action of timeline.timelineActions) {
+          names.add(action.name);
+        }
+      }
+      this._allTimelineActionNames = names;
+    }
+    if (this._allTimelineActionNames.has(name)) {
+      return;
+    }
+    this._warnedProgressNames.add(name);
+    const suggestion = formatDidYouMean(
+      findClosestNames(name, [...this._allTimelineActionNames])
+    );
+    console.warn(
+      `EligiusEngine: frame.progress('${name}'): no timeline has a timeline action with this name; it returns undefined.${suggestion ? ` ${suggestion}` : ''}`
+    );
+  }
+
+  /**
+   * True while a seek or a timeline switch is in progress: the position the
+   * source reports then does not match the actions that run.
+   */
+  private _isHoldingFrames(): boolean {
+    return this._pendingSeeks > 0 || this._seekDepth > 0 || this._switching;
+  }
+
+  /**
+   * Called when a seek settles or a switch ends: delivers a frame cause that
+   * a hold kept pending while the clock was idle.
+   */
+  private _releaseFrameHold(): void {
+    if (!this._isHoldingFrames()) {
+      this._frameClock?.releaseHold();
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
   // PLAYBACK COMMANDS - IEligiusEngine interface
   // ─────────────────────────────────────────────────────────────────────────
 
@@ -562,6 +834,7 @@ export class EligiusEngine implements IEligiusEngine {
     }
 
     this._reconcileNextPosition = true;
+    this._activationPosition = source.getPosition();
     await source.activate();
     // activate() also resolves when pause/stop/destroy superseded it
     if (
@@ -576,6 +849,13 @@ export class EligiusEngine implements IEligiusEngine {
   /**
    * Pause playback. Emits `pause` when the timeline was playing. A `start()`
    * that has not activated the timeline yet is cancelled.
+   *
+   * Clocked sources (RAF, video) move to the exact paused time on suspend
+   * without emitting it. The engine then dispatches up to that position, so
+   * the actions whose start or end lies between the last tick and the paused
+   * time are started or ended now, and emits `time` before `pause`. While
+   * paused, `position`, the `time` listeners and the started actions agree,
+   * and resuming from the same position starts or ends nothing again.
    */
   pause(): void {
     const source = this._activePositionSource;
@@ -587,8 +867,11 @@ export class EligiusEngine implements IEligiusEngine {
     if (source.state !== 'active') {
       return;
     }
+    this._endedAt = undefined;
     source.suspend();
+    this._onTimeHandler(source.getPosition());
     this._emitter.emit('pause');
+    this._frameClock?.request('pause');
   }
 
   /**
@@ -610,10 +893,12 @@ export class EligiusEngine implements IEligiusEngine {
 
     this._playToken++;
     const token = this._bumpPositionToken();
+    this._endedAt = undefined;
     source.deactivate();
     this._lastPosition = -1;
     this._cancelPendingStarts();
     this._emitter.emit('stop');
+    this._frameClock?.request('stop');
 
     return this._schedule(() =>
       this._waitUnlessSuperseded(this._endActiveActionsReporting(), token)
@@ -635,6 +920,10 @@ export class EligiusEngine implements IEligiusEngine {
    * begun, it resolves with the new timeline's position, also without
    * emitting `seekComplete`.
    *
+   * Display frames ({@link onFrame}) are held from this call until the seek
+   * settles. A seek that emits `seekComplete` then delivers one frame with
+   * cause `seek` at the target, also while paused.
+   *
    * @param position - Target position in seconds
    * @returns Actual position after seek
    */
@@ -651,24 +940,32 @@ export class EligiusEngine implements IEligiusEngine {
     // Starts still waiting (including those of a seek this one supersedes)
     // are replaced by this seek's reconciliation.
     this._cancelPendingStarts();
-    return this._schedule(() =>
-      this._seekSourceAndReconcile(position, token)
-    ).then(async step => {
-      if (!step) {
-        return this.position;
-      }
-      await this._waitUnlessSuperseded(step.reconciled, token);
-      if (!this._destroyed && step.source !== this._activePositionSource) {
-        // A switchTimeline() took over: the seeked timeline is gone.
-        return this.position;
-      }
-      const finalPosition = step.source.getPosition();
-      if (!this._isSuperseded(token)) {
-        this._emitter.emit('seekComplete', finalPosition, step.duration);
-        this._emitter.emit('time', finalPosition);
-      }
-      return finalPosition;
-    });
+    // Frames are held until this seek settles, however it ends.
+    this._pendingSeeks++;
+    this._endedAt = undefined;
+    return this._schedule(() => this._seekSourceAndReconcile(position, token))
+      .then(async step => {
+        if (!step) {
+          return this.position;
+        }
+        await this._waitUnlessSuperseded(step.reconciled, token);
+        if (!this._destroyed && step.source !== this._activePositionSource) {
+          // A switchTimeline() took over: the seeked timeline is gone.
+          return this.position;
+        }
+        const finalPosition = step.source.getPosition();
+        if (!this._isSuperseded(token)) {
+          this._emitter.emit('seekComplete', finalPosition, step.duration);
+          // delivered once this seek's hold is released below
+          this._frameClock?.request('seek');
+          this._emitter.emit('time', finalPosition);
+        }
+        return finalPosition;
+      })
+      .finally(() => {
+        this._pendingSeeks--;
+        this._releaseFrameHold();
+      });
   }
 
   /**
@@ -759,6 +1056,11 @@ export class EligiusEngine implements IEligiusEngine {
    * calls are processed one after the other. Switching to the current
    * timeline does nothing.
    *
+   * Display frames ({@link onFrame}) are held from the deactivation of the
+   * current timeline until `timelineChange`, which is followed by one frame
+   * with cause `switch` for the new timeline (or `start`, when it activates
+   * before that frame runs).
+   *
    * @param uri - Timeline URI to switch to
    * @param position - Optional starting position
    * @throws Error (rejects) when the engine is not initialised or no timeline
@@ -832,40 +1134,57 @@ export class EligiusEngine implements IEligiusEngine {
     }
 
     const previousUri = this._currentTimelineUri;
-    previousSource.deactivate();
-    this._lastPosition = -1;
-    this._cancelPendingStarts();
-    await this._waitUnlessSuperseded(
-      this._endActiveActionsReporting(previousUri),
-      this._positionToken
-    );
-    if (this._destroyed) {
-      return;
-    }
-
-    this._activePositionSource = source;
-    this._activeContainerProvider = providerInfo.containerProvider;
-    this._activePlaylist = providerInfo.playlist;
-    this._currentTimelineUri = timelineConfig.uri;
-    source.loop = timelineConfig.loop;
-    this._activePlaylist?.selectItem(timelineConfig.uri);
-
-    let target = source.getPosition();
-    if (position > 0 && Number.isFinite(position) && isSeekable(source)) {
-      const duration = source.getDuration();
-      target =
-        Number.isFinite(duration) && duration > 0
-          ? Math.min(position, duration)
-          : position;
-      await this._seekSource(source, target);
+    // Frames are held until timelineChange: none may show the old timeline
+    // at its reset position, or the new one before it is seeked. The clock
+    // runs again when the new source activates.
+    this._switching = true;
+    this._endedAt = undefined;
+    this._frameClock?.setRunning(false);
+    let target: number;
+    try {
+      previousSource.deactivate();
+      this._lastPosition = -1;
+      this._cancelPendingStarts();
+      await this._waitUnlessSuperseded(
+        this._endActiveActionsReporting(previousUri),
+        this._positionToken
+      );
       if (this._destroyed) {
         return;
       }
-    }
 
-    // The new timeline is active now, so listeners that query the engine get
-    // its source, container, duration and position.
-    this._emitter.emit('timelineChange', timelineConfig.uri);
+      this._activePositionSource = source;
+      this._activeContainerProvider = providerInfo.containerProvider;
+      this._activePlaylist = providerInfo.playlist;
+      this._currentTimelineUri = timelineConfig.uri;
+      source.loop = timelineConfig.loop;
+      this._activePlaylist?.selectItem(timelineConfig.uri);
+
+      target = source.getPosition();
+      if (position > 0 && Number.isFinite(position) && isSeekable(source)) {
+        const duration = source.getDuration();
+        target =
+          Number.isFinite(duration) && duration > 0
+            ? Math.min(position, duration)
+            : position;
+        await this._seekSource(source, target);
+        if (this._destroyed) {
+          return;
+        }
+      }
+
+      // The new timeline is active now, so listeners that query the engine
+      // get its source, container, duration and position.
+      this._switching = false;
+      this._emitter.emit('timelineChange', timelineConfig.uri);
+      this._frameClock?.request('switch');
+    } finally {
+      // the switch gave up early (destroyed, or the source seek failed)
+      if (this._switching) {
+        this._switching = false;
+        this._releaseFrameHold();
+      }
+    }
 
     // Start the actions covering the start position here, so the position
     // update that activation emits does not dispatch them a second time.
@@ -876,6 +1195,7 @@ export class EligiusEngine implements IEligiusEngine {
       return;
     }
     this._reconcileNextPosition = true;
+    this._activationPosition = source.getPosition();
     await source.activate();
   }
 
@@ -983,6 +1303,8 @@ export class EligiusEngine implements IEligiusEngine {
     this._activeContainerProvider = providerSettings.containerProvider;
     this._activePlaylist = providerSettings.playlist;
     providerSettings.positionSource.loop = firstTimeline.loop;
+    // a frame subscribed before init was held for want of a source
+    this._releaseFrameHold();
 
     for (const action of this.configuration.initActions ?? []) {
       await action.start();
@@ -1053,6 +1375,7 @@ export class EligiusEngine implements IEligiusEngine {
       if (source !== this._activePositionSource) {
         return;
       }
+      this._onBoundaryFrame(source, boundary);
       if (boundary === 'end') {
         this._onCompleteCallback();
       } else if (boundary === 'start') {
@@ -1165,12 +1488,44 @@ export class EligiusEngine implements IEligiusEngine {
     }
   }
 
+  /**
+   * Turns the boundaries of a playing clocked source (RAF, video) into frame
+   * causes: `'end'` records the duration for the `'complete'` frame of a
+   * natural end, and the `'start'` that follows it on a wrap requests a
+   * `'loop'` frame. Input-driven sources (keyboard, scroll) emit boundaries
+   * for Home, End and the page edges while they keep playing; their frames
+   * stay ordinary `'frame'` frames.
+   */
+  private _onBoundaryFrame(source: IPositionSource, boundary: TBoundary) {
+    if (source.state !== 'active' || !isFramePositionSource(source)) {
+      return;
+    }
+    if (boundary === 'end') {
+      this._endedAt = source.getDuration();
+    } else {
+      this._endedAt = undefined;
+      this._frameClock?.request('loop');
+    }
+  }
+
   private _onCompleteCallback() {
     // playState is now derived from position source state
     this._emitter.emit('timelineComplete');
   }
 
   private _onFirstFrameCallback() {
+    // the active source activated: frames run again, starting with 'start'
+    this._endedAt = undefined;
+    // the position the source activated at, not the one the first frame
+    // reads: a clocked source has moved on by then, also on a plain resume
+    const activationPosition =
+      this._activationPosition ?? this._activePositionSource?.getPosition();
+    this._activationPosition = undefined;
+    const clock = this._frameClock;
+    if (clock) {
+      clock.setRunning(true);
+      clock.request('start', activationPosition);
+    }
     this._emitter.emit('timelineFirstFrame');
 
     const duration = this._activePositionSource?.getDuration();
@@ -1185,6 +1540,8 @@ export class EligiusEngine implements IEligiusEngine {
 
   /**
    * Cleans up all the necessary parts that the engine initialized.
+   * - It cancels the pending display frame and drops every `onFrame`
+   *   subscriber, before anything else.
    * - It stops the active position source and cancels pending commands.
    * - It ends the currently active timeline actions and the init actions
    *   that started.
@@ -1206,6 +1563,8 @@ export class EligiusEngine implements IEligiusEngine {
   private async _destroy() {
     // Pending commands check this after every await and do nothing more.
     this._destroyed = true;
+    // Cancels the pending frame and drops every frame subscriber.
+    this._frameClock?.destroy();
     this._playToken++;
     this._bumpPositionToken();
 
@@ -1395,6 +1754,8 @@ export class EligiusEngine implements IEligiusEngine {
   private _createTimelineLookup() {
     this._timelineSchedules = new Map();
     this._timelineLookupCache = new Map();
+    this._progressIndex = new Map();
+    this._allTimelineActionNames = undefined;
 
     if (!this.configuration.timelines) {
       return;

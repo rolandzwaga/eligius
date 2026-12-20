@@ -18,6 +18,13 @@ export interface IProgressbarControllerOperationData {
  * The current progress as a percentage is rendered in the given text element.
  */
 export class ProgressbarController extends BaseController<IProgressbarControllerOperationData> {
+  /**
+   * The configuration keys `addControllerToElement` deletes from the
+   * operation data after a successful attach (see `TControllerClass`)
+   */
+  static readonly configurationKeys =
+    [] as const satisfies readonly (keyof IProgressbarControllerOperationData)[];
+
   name: string = 'ProgressbarController';
   selectedElement: JQuery | null = null;
   textElement: JQuery | null = null;
@@ -30,7 +37,7 @@ export class ProgressbarController extends BaseController<IProgressbarController
   private _renderedText: string | null = null;
 
   init(operationData: IProgressbarControllerOperationData) {
-    this.operationData = operationData;
+    this.operationData = {...operationData};
     this.selectedElement = operationData.selectedElement;
     this.textElement = operationData.textElement;
   }
@@ -97,8 +104,11 @@ export class ProgressbarController extends BaseController<IProgressbarController
       return;
     }
     const percentage = clamp((100 / this.duration) * position, 0, 100);
-    // 'timeline-time' arrives every frame; only touch the DOM when the
-    // rendered value changes. A 0.1% width step is at most a pixel or two.
+    // 'timeline-time' arrives once per position source update (every 100 ms
+    // tick for RafPositionSource, every 'timeupdate' for video), not every
+    // display frame; display-rate updates would subscribe through
+    // addFrameListener. Only touch the DOM when the rendered value changes.
+    // A 0.1% width step is at most a pixel or two.
     const width = `${Math.round(percentage * 10) / 10}%`;
     if (width !== this._renderedWidth) {
       this._renderedWidth = width;

@@ -347,6 +347,13 @@ export abstract class BasePositionSource implements IPositionSource {
    *
    * Called when transitioning from `active` to `suspended` or `inactive`.
    * Override to stop timers, pause listening, etc.
+   *
+   * `this.state` is already `'suspended'` when `suspend()` calls this, and
+   * still `'active'` when `deactivate()` or `destroy()` calls it.
+   * Subclasses may rely on that ordering to tell a pause from a stop: the
+   * built-in clocked sources latch the exact paused position only when the
+   * state is `'suspended'`, and because the source is no longer active,
+   * `setPosition()` stores that position without emitting it.
    */
   protected abstract stopTicking(): void;
 

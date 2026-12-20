@@ -39,6 +39,12 @@ export interface ILintOptions {
   /** Names of custom functions (`customFunction` targets) */
   customFunctions?: readonly string[];
   /**
+   * Names of the renderer classes the host registers under `renderers`.
+   * When given, a `CanvasController` `renderer` outside this list is `E320`.
+   * When left out, renderer names are not checked.
+   */
+  customRenderers?: readonly string[];
+  /**
    * The templates `template:` placeholders may name, as a map of name to
    * template or as a list of names. When left out, every `template:` name is
    * accepted.

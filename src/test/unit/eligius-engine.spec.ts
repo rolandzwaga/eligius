@@ -859,6 +859,38 @@ describe('EligiusEngine', () => {
         []
       );
     });
+
+    test<EligiusEngineSuiteContext>('given a source that latches 3.04 on suspend after a tick at 3, when timeline-pause-request is broadcast, then timeline-time 3.04 is broadcast before timeline-pause', async context => {
+      const source = context.mockPositionSource;
+      let position = 0;
+      vi.mocked(source.getPosition).mockImplementation(() => position);
+      vi.mocked(source.suspend).mockImplementation(() => {
+        (source as {state: TSourceState}).state = 'suspended';
+        position = 3.04;
+      });
+      await context.engine.init();
+      await context.engine.start();
+      const onPosition = getRegisteredCallback<(position: number) => void>(
+        source.onPosition as Mock,
+        'onPosition'
+      );
+      position = 3;
+      onPosition(3);
+      vi.mocked(context.eventbus.broadcast).mockClear();
+
+      context.eventbus.broadcast('timeline-pause-request', []);
+
+      const transport = vi
+        .mocked(context.eventbus.broadcast)
+        .mock.calls.filter(
+          ([name]) => name === 'timeline-time' || name === 'timeline-pause'
+        );
+      expect(transport).toEqual([
+        ['timeline-time', [3.04]],
+        ['timeline-pause', []],
+      ]);
+      expect(context.engine.position).toBe(3.04);
+    });
   });
 
   describe('eventbus: timeline-stop-request', () => {

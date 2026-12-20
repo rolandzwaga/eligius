@@ -25,18 +25,12 @@
         "args": {
           "type": "array",
           "items": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "$ref": "#/definitions/MathNonFunctionKeys"
-              }
+            "type": [
+              "number",
+              "string"
             ]
-          }
+          },
+          "description": "Numbers, property chains, or names of Math constants ( {@link  MathNonFunctionKeys } )."
         },
         "functionName": {
           "type": "string"
@@ -52,20 +46,5 @@
       ]
     }
   },
-  "additionalProperties": false,
-  "definitions": {
-    "MathNonFunctionKeys": {
-      "type": "string",
-      "enum": [
-        "E",
-        "LN10",
-        "LN2",
-        "LOG2E",
-        "LOG10E",
-        "PI",
-        "SQRT1_2",
-        "SQRT2"
-      ]
-    }
-  }
+  "additionalProperties": false
 }

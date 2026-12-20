@@ -414,6 +414,670 @@ await engine.seek(10.5);     // Seek to position (seconds, supports fractional v
 await engine.switchTimeline('timeline-uri', 5.3);  // Switch timeline, optionally at position
 ```
 
+## Frame clock and action progress
+
+The `time` event (eventbus `timeline-time`) fires once per position source update: every 100 ms for `RafPositionSource`, at every `timeupdate` (roughly every 250 ms) for video. That is enough to start and end actions, but too coarse to draw with. Anything that renders against the timeline (canvas 2D, WebGL, SVG morphing, audio visualisation, scrubbing a Lottie animation) subscribes to the frame clock instead:
+
+```ts
+const off = engine.onFrame(frame => {
+  if (frame.jump) {
+    particles.reset(); // the position did not move continuously
+  }
+  scene.render(frame.position, frame.deltaTime);
+  material.uniforms.reveal.value = frame.progress('Reveal') ?? 0;
+});
+
+// later
+off();
+```
+
+While the timeline plays, the handler runs once per animation frame with the position *between* position source updates. Action dispatch keeps its own granularity and `timeline-time` is unchanged; only frame subscribers run per frame. Every engine has one clock, created on the first `onFrame()` call. It requests no animation frame while nobody subscribes, so an engine without subscribers costs nothing.
+
+Controllers and operations reach the same clock through their engine's services: `services.onFrame(handler, options?)` and `services.requestFrame()`. Subscriptions still in place when the engine is destroyed are removed then.
+
+### The frame object
+
+The engine reuses one frame object for every frame, so it is only valid during the handler call. Copy the values you need to keep.
+
+| Property | Meaning |
+|---|---|
+| `time` | The animation frame timestamp in milliseconds (`performance.now` timebase) |
+| `position` | The timeline position in seconds, continuous between position source updates |
+| `deltaTime` | Wall-clock seconds since the previous frame, capped at `maxFrameDelta`; 0 for every cause except `'frame'` |
+| `positionDelta` | `position` minus the position of the previous delivered frame; 0 when `jump` is true |
+| `duration` | The duration of the active timeline in seconds |
+| `playing` | True while the active position source plays |
+| `cause` | Why this frame was delivered (see below) |
+| `jump` | True when the position did not move continuously: a seek, switch, stop, loop, gap, or a start from a position other than the previous frame's (a resume from the paused position is not a jump). Reset time-integrated state (particles, physics) |
+| `timelineUri` | The URI of the active timeline |
+| `progress(actionName)` | The progress 0..1 of the timeline action with that name at `position`, or `undefined` when the current timeline has none |
+
+### Causes
+
+| `cause` | Delivered |
+|---|---|
+| `'frame'` | Once per animation frame while the timeline plays |
+| `'start'` | After the timeline activates: `start()`, a resume, or the activation after a switch. A rejected activation (blocked autoplay) delivers nothing |
+| `'pause'` | At the exact paused position, `playing: false` |
+| `'seek'` | At the target once a seek completes, also while paused |
+| `'switch'` | For the new timeline after `timelineChange` |
+| `'stop'` | At 0, `playing: false` |
+| `'loop'` | Near 0 after a RAF or video timeline wrapped |
+| `'complete'` | At the duration after a RAF or video timeline ended without looping, `playing: false` |
+| `'gap'` | When the wall-clock gap since the previous frame exceeds `maxFrameDelta` (a hidden tab, a long task) |
+| `'subscribe'` | Once for a new subscriber while nothing plays, at the resting position |
+| `'invalidate'` | Once after `requestFrame()` |
+
+Frames arrive on animation frames, never synchronously from a transport call. Transport causes requested before the next frame coalesce and the last one wins; `'subscribe'` and `'invalidate'` never replace a transport cause.
+
+### Semantics per transition and source
+
+`progress` means `getActionProgress(action.duration, frame.position, frame.duration)`.
+
+| Transition / source | Frame clock reports | Action progress |
+|---|---|---|
+| **play** (`start()`, autoplay success) | After the timeline activates: one `'start'` frame, `playing: true`, `deltaTime: 0`, `jump` only when the timeline activated at a position other than the last delivered frame's (the frame itself is read a little later, so its `positionDelta` is the movement since activation). Then one `'frame'` per animation frame, with `deltaTime` capped at `maxFrameDelta`. A rejected activation delivers nothing. | Continuous. Progress can run ahead of the start operations, which dispatch does not await. |
+| **pause** | RAF and video stop at the exact position (below the duration). The engine dispatches up to it and emits `'time'`, then `'pause'`. One `'pause'` frame at `engine.position`, `playing: false`, `jump: false`. Then idle. | Frozen at `engine.position`. |
+| **resume** | The source reports the paused position again, so nothing is dispatched twice. A `'start'` frame with `jump: false`, `deltaTime: 0`. Playback continues from the paused position. | Continuous, no jump. |
+| **seek** forward or backward (playing or paused) | Held from the `seek()` call until the seek settles, including asynchronous end operations and the video `'seeked'`. One `'seek'` frame at the target: `jump: true`, `deltaTime: 0`, `positionDelta: 0`. When playing, frames continue from the target. A superseded seek delivers no frame of its own; the seek, stop or switch that replaced it delivers its own. | Jumps to the value at the target. |
+| **switchTimeline** | Held from the deactivation of the old timeline until `timelineChange`, so no frame shows the old timeline at 0. One `'switch'` frame with the new `timelineUri` at the target, `jump: true`. Then `'start'` once the new timeline activates (a switch starts playback). A `pause()` before the activation leaves only the `'switch'` frame. | Names resolve on the new timeline. |
+| **stop** | One `'stop'` frame at 0, `playing: false`, `jump: true`. Then idle. | Progress at 0. |
+| **natural end** (RAF or video, no loop) | The source deactivates and `engine.position` becomes 0. The next frame is `'complete'` at the duration, `playing: false`, `jump: false`. Then idle; frames requested while idle keep showing the duration until the next start, seek, stop or switch. | 1 for every action ending at or before the duration. |
+| **loop wrap** (RAF or video) | Frames in the same animation frame before the wrap are capped at the duration. The next frame is `'loop'` near 0, `jump: true`. | Back to the values near 0, no flash of the end values. |
+| **gap** (hidden tab, long task) | When the wall-clock gap exceeds `maxFrameDelta`: `'gap'`, `jump: true`, `deltaTime: 0`. | Correct by position. |
+| **destroy** | The pending frame is cancelled and every subscriber dropped. No frame afterwards; `onFrame()` returns a remover that does nothing. | Nothing more is read. |
+| **new subscriber or `requestFrame()` while idle** | One `'subscribe'` or `'invalidate'` frame at the resting position, held until a position exists. | Current values. |
+| **source: RAF** | The session clock at the frame timestamp, never below the last update and never above the duration. It shares its start with the ticks, so it does not drift, whatever `tickInterval` is. | Smooth at display rate. |
+| **source: video** | `video.currentTime` while playing, not seeking and finite. It stands still while the video buffers. | Smooth, follows the media. |
+| **source: scroll** | `getPosition()`. Frames arrive every animation frame while active (`positionDelta` may be 0 or negative). The page edges create no causes. | Exact for the scroll position. |
+| **source: keyboard** | `getPosition()`. Steps, Home and End are ordinary `'frame'` frames with a `positionDelta`. | Stepwise. |
+| **source: custom** | `getPosition()`, unless the source implements `getFramePosition(frameTime)` (`IFramePositionSource`, checked with `isFramePositionSource`). | At the source's update rate. |
+
+### Pausing
+
+Pause is exact: `engine.pause()` stops at the paused time, not at the last 100 ms tick. When that moves the position, the engine first dispatches up to it, so actions whose start or end lies between the last tick and the paused position (zero-length actions too) are started or ended at pause time, and `'time'` is emitted before `'pause'`. While paused, `engine.position`, `timeline-time` listeners, the started actions and the `'pause'` frame all agree, and resuming from the same position starts or ends nothing a second time.
+
+### Subscription options
+
+```ts
+engine.onFrame(updateParameters, {phase: 'update'});
+engine.onFrame(drawScene); // phase 'render' is the default
+engine.onFrame(moveLabels, {phase: 'overlay', onlyOnChange: true});
+```
+
+- `phase`: in every frame the `'update'` handlers run first, then `'render'`, then `'overlay'`. Write values in `update`, draw in `render`, and place things on top of the drawing (DOM labels) in `overlay`.
+- `onlyOnChange`: skip `'frame'` frames whose position did not change (a video that buffers, a scroll page at rest). The handler still gets its first frame, every labelled frame (`'pause'`, `'seek'`, ...) and the frame after a `requestFrame()` (also the one a `setParameter` requests).
+
+A handler that throws is removed and logged once, so one broken subscriber cannot flood the console 60 times a second or stop the others.
+
+### `requestFrame()`
+
+`engine.requestFrame()` (or `services.requestFrame()`) asks for one frame with cause `'invalidate'` while nothing plays, for example after setting `canvas.width` on a resize cleared what a paused timeline drew. It does nothing without subscribers or after `destroy()`.
+
+While the timeline plays, the next frame comes anyway: it stays an ordinary `'frame'` with its real `deltaTime`, so a subscriber that integrates over time loses nothing, but `onlyOnChange` subscribers receive it also when the position did not move (a scroll or keyboard timeline at rest, a stalled video).
+
+### Engine options
+
+```ts
+new EngineFactory(importer, window, {
+  engineOptions: {
+    maxFrameDelta: 0.25,           // seconds, default 0.1
+    frameScheduler: myScheduler,  // IFrameScheduler, default: the factory window's requestAnimationFrame
+  },
+});
+```
+
+- `maxFrameDelta` caps `deltaTime`. A larger wall-clock gap while playing is delivered as a `'gap'` frame with `jump: true`. It must be a positive finite number of seconds; the engine constructor throws otherwise.
+- `frameScheduler` replaces `requestAnimationFrame` and `cancelAnimationFrame`, for tests or custom loops. `EngineFactory` defaults to the scheduler of the window it was given, so an engine created for an iframe runs on that iframe's frames; their timestamps are converted to the time origin of the global `performance`, which the RAF clock measures against. An `EligiusEngine` constructed directly uses the global functions, looked up on the first `onFrame()` call only.
+
+### The 16 ms budget
+
+All subscribers of an engine run in the same animation frame callback, in phase order, and share the display frame with the position source and the browser's own work. At 60 Hz that is about 16 ms in total. Keep handlers short: no layout reads, no allocations you can avoid, write only transforms or canvas state, and move heavy work out of the frame (precompute, or use a worker). `onlyOnChange` saves the work of frames that would draw the same picture.
+
+### Action progress
+
+`frame.progress(actionName)` returns the progress 0..1 of a timeline action on the current timeline at the frame position. It depends only on the position, so it is correct while scrubbing, after a backward seek and after a switch. Timeline action names need not be unique: with several actions of that name, the one with the greatest start at or before the position counts, or the first one when none has started. A name that the current timeline lacks returns `undefined`; a name that no timeline has also logs one `console.warn` per name with a "did you mean" hint. Lookups in later frames do not allocate.
+
+Outside a frame, `getActionProgress(range, position, timelineDuration)` computes the same value:
+
+```ts
+import {getActionProgress} from 'eligius';
+
+getActionProgress({start: 2, end: 6}, 4, 30); // 0.5
+getActionProgress({start: 2, end: 4}, 4, 30); // 1: the end of the range is reached
+getActionProgress({start: 2, end: -1}, 16, 30); // 0.5: an open range ends at the timeline duration
+```
+
+### A frame-driven controller: scrubbing a Lottie animation
+
+`BaseController` is exported, so host code can write controllers on the same base as the built-in ones. `addFrameListener(services, handler, options?)` subscribes with the handler bound to the controller and releases the subscription in `detach()`. This controller drives a Lottie animation from the progress of a timeline action instead of letting it play on its own clock, so it pauses, seeks and scrubs with the timeline:
+
+```ts
+import {
+  BaseController,
+  EligiusResourceImporter,
+  EngineFactory,
+  type IEngineServices,
+  type IEventbus,
+  type IFrameInfo,
+  type TOperationData,
+} from 'eligius';
+import lottie, {type AnimationItem} from 'lottie-web';
+
+interface ILottieScrubData extends TOperationData {
+  selectedElement: JQuery;
+  path: string;
+  actionName: string;
+}
+
+export class LottieScrubController extends BaseController<ILottieScrubData> {
+  name = 'LottieScrubController';
+  private animation?: AnimationItem;
+
+  init(operationData: ILottieScrubData): void {
+    this.operationData = operationData;
+  }
+
+  attach(eventbus: IEventbus, services: IEngineServices): void {
+    this.beginAttach(eventbus);
+    const {selectedElement, path} = this.operationData!;
+    this.animation = lottie.loadAnimation({
+      container: selectedElement[0],
+      renderer: 'svg',
+      loop: false,
+      autoplay: false,
+      path,
+    });
+    // The JSON loads asynchronously. A resting timeline (paused, after a
+    // seek, the first 'subscribe' frame) sends no further frame, so ask for
+    // one once the frames exist.
+    this.animation.addEventListener('DOMLoaded', () => services.requestFrame());
+    this.addFrameListener(services, this.scrub, {onlyOnChange: true});
+  }
+
+  override detach(eventbus: IEventbus): void {
+    super.detach(eventbus); // removes the frame subscription
+    this.animation?.destroy();
+    this.animation = undefined;
+  }
+
+  private scrub(frame: IFrameInfo): void {
+    const progress = frame.progress(this.operationData!.actionName);
+    if (progress === undefined || !this.animation) {
+      return;
+    }
+    const lastFrame = Math.max(this.animation.totalFrames - 1, 0);
+    this.animation.goToAndStop(progress * lastFrame, true);
+  }
+}
+
+const importer = new EligiusResourceImporter({
+  controllers: {LottieScrubController},
+});
+const {engine} = new EngineFactory(importer, window).createEngine(configuration);
+```
+
+The configuration attaches it like any controller, here in an init action, and a timeline action named `Intro` sets the range the animation plays over:
+
+```json
+{"id": "o1", "systemName": "selectElement", "operationData": {"selector": "#intro"}},
+{"id": "o2", "systemName": "getControllerInstance", "operationData": {"systemName": "LottieScrubController"}},
+{"id": "o3", "systemName": "addControllerToElement", "operationData": {"path": "assets/intro.json", "actionName": "Intro"}}
+```
+
+Host controllers have no generated metadata, so the JSON schema does not type their operation data. `BaseController` itself is not a built-in controller and cannot be named in a configuration.
+
+## Declarative frame parameters
+
+A frame handler is code. To keep a presentation declarative, configuration (and the Eligian DSL) can instead drive named *parameters* of host objects frame by frame: a camera distance in a WebGL scene, the radius of a canvas 2D sketch, a morph weight of an SVG, the frame of a Lottie animation. Two operations do this, `setParameter` and `animateParameter`, and they reach their objects through the engine's parameter registry.
+
+### Parameter targets
+
+A parameter target is any object with a `setParameter(name, value)` method (`IParameterTarget`). It may list the names it accepts in `parameterNames`; any other name is then an error with a "did you mean" hint. Values are numbers, number arrays, strings or booleans (`TParameterValue`). `setParameter` runs synchronously, for animated parameters inside a frame, so keep it cheap: store the value and use it when you draw. An array value from an animation is a buffer that is reused every frame; copy it if you keep it.
+
+Every engine has its own registry, `services.getParameterRegistry()`. Target names are unique per engine: registering a taken name throws. A controller registers with `BaseController.addParameterTarget(services, name, target)`, which unregisters the target again in `detach()`:
+
+```ts
+import {
+  BaseController,
+  EligiusResourceImporter,
+  type IEngineServices,
+  type IEventbus,
+  type IFrameInfo,
+  type TOperationData,
+  type TParameterValue,
+} from 'eligius';
+
+interface IGlobeData extends TOperationData {
+  selectedElement: JQuery;
+  target: string;
+}
+
+export class GlobeController extends BaseController<IGlobeData> {
+  name = 'GlobeController';
+  private cameraDistance = 12;
+
+  init(operationData: IGlobeData): void {
+    this.operationData = operationData;
+  }
+
+  attach(eventbus: IEventbus, services: IEngineServices): void {
+    this.beginAttach(eventbus);
+    this.addParameterTarget(services, this.operationData!.target, {
+      parameterNames: ['cameraDistance'],
+      setParameter: (_name: string, value: TParameterValue) => {
+        this.cameraDistance = value as number;
+      },
+    });
+    // 'update' handlers (the parameters) run before 'render' handlers
+    this.addFrameListener(services, this.draw, {onlyOnChange: true});
+  }
+
+  private draw(frame: IFrameInfo): void {
+    // render the scene with this.cameraDistance
+  }
+}
+
+const importer = new EligiusResourceImporter({controllers: {GlobeController}});
+```
+
+For a scene drawn on a canvas you do not need a controller of your own: the built-in `CanvasController` registers its renderer as a target and redraws after every write (see "Canvas rendering").
+
+Host code without a controller registers directly; `register` returns the function that unregisters:
+
+```ts
+const unregister = services.getParameterRegistry().register('hud', {
+  setParameter: (name, value) => hud.set(name, value),
+});
+```
+
+The built-in `LottieController` is a target too: give it a `target` name and it accepts `progress` (0..1, over the frames of the current segment) and `frame` (a frame number). Both stop the animation at that frame (`goToAndStop`), so once a value arrives the timeline drives the animation instead of autoplay. A value that arrives while lottie-web is still loading is applied once the animation exists.
+
+### `setParameter`
+
+Writes one value once, immediately, when the operation runs. Any operation list can use it.
+
+```json
+{"id": "p1", "systemName": "setParameter", "operationData": {"target": "globe", "parameter": "cameraDistance", "value": 12}}
+```
+
+An unknown target, or a parameter the target does not list, throws an error that starts with `setParameter:` and carries a "did you mean" hint.
+
+The write requests a frame, so frame handlers draw the new value also while the timeline is paused or a scroll or keyboard timeline rests; an `onlyOnChange` handler gets that frame too. When an `animateParameter` binding drives the same parameter, the written value holds until the position next moves (or a new binding of that parameter starts), whether the engine is paused or plays at rest; from then on the binding writes again.
+
+### `animateParameter`
+
+Ramps a parameter from `from` to `to` over the range of the timeline action whose start operations contain it. It only works there: in an init action, an event action or any other action it throws an error that starts with `animateParameter:`.
+
+```json
+{
+  "id": "ta1", "name": "OrbitIn", "duration": {"start": 0, "end": 8}, "endOperations": [],
+  "startOperations": [
+    {"id": "a1", "systemName": "animateParameter", "operationData": {
+      "target": "globe", "parameter": "cameraDistance", "from": 12, "to": 4, "easing": "easeInOutCubic"}},
+    {"id": "a2", "systemName": "animateParameter", "operationData": {
+      "target": "intro", "parameter": "progress", "from": 0, "to": 1}}
+  ]
+}
+```
+
+- `from` and `to` are both numbers, or both number arrays of the same length (a colour, a position); arrays are interpolated element by element.
+- `easing` is optional and defaults to `linear`. The easings are `linear` and the `In`, `Out` and `InOut` variants of `Quad`, `Cubic`, `Sine` and `Expo` (`easeInQuad` ... `easeInOutExpo`). Each returns exactly 0 at 0 and exactly 1 at 1, so a ramp starts exactly at `from` and ends exactly at `to`. The linter reports any other name (E120), and the JSON schema lists them.
+- The value of a frame is `interpolate(from, to, easing(progress))`, where `progress` is the action's progress at the frame position (`getActionProgress`, see "Action progress"). It depends only on the position, so pauses, seeks, scrubbing and backward jumps show the right value without any code.
+- Values are written in the `update` phase of every frame whose position changed, before render handlers draw. A frame without movement writes nothing, and a binding made while the engine is paused is applied in the next frame.
+
+The same helpers are exported for host code: `easings` (a frozen table of the easing functions, keyed by `TEasingName`) and `interpolateValue(from, to, t, out?)`, which writes array results into `out` when given, so a per-frame caller can reuse one buffer.
+
+### Release rules
+
+An `animateParameter` binding belongs to one *run* of its action. `TimelineAction.runId` counts the action's starts and changes synchronously in `start()`, so an action that ends and starts again within one tick (a loop wrap, two quick seeks) is a new run before any frame sees it. In the next frame after a run ends, its binding is released:
+
+- On the same timeline, it writes the value for that frame's position once, then it is dropped: `to` when the playhead passed the end of the range, `from` when a seek went back before its start. When another binding of the same parameter is still active, that binding writes instead, so a short ramp that ends inside a longer one hands the parameter back to the longer one.
+- After `switchTimeline`, it writes nothing: the frame belongs to the other timeline. A binding belongs to the timeline of its action, so it is also released without writing when a frame of another timeline arrives while its action is still ending.
+- A binding made late by a run that was already superseded (its start operations were still awaiting something when the action ended and started again) belongs to that old run, and is released in the next frame without overwriting the current run's value.
+- When the action started again, the new run's start operations bind again, and the frame shows the new run's value. A loop wrap therefore shows the values near the start of the ramp, never a flash of `to`.
+
+So bindings never pile up, whatever the loops, seeks and switches. When several active bindings drive the same parameter of the same target, the one made last writes. A binding whose target is not registered yet waits for it, with one `console.warn` per target name, and writes as soon as the target registers. A binding for a parameter the target does not list, or whose `setParameter` throws, is removed with one `console.error`. Destroying the engine drops every target and binding without writing anything more.
+
+### Start latency
+
+A binding starts when its action's start operations run, and those run when the engine dispatches the action: on the first position update at or after the start of its range. Display frames run between position updates, so up to one dispatch interval (100 ms for `RafPositionSource` by default, a `timeupdate` interval for video) of the ramp's beginning can pass before the binding exists. The binding then evaluates at the current position: the skipped part is not replayed from `from`. Ramps that must show their first frames exactly should start on a dispatch boundary, or begin with a `setParameter` in an earlier action.
+
+## Canvas rendering
+
+The built-in `CanvasController` draws a host *renderer* on a canvas inside the selected element: raw WebGL or WebGL2, canvas 2D, or a library such as three.js or PixiJS that creates its own context. The renderer is a class in your code, registered under `renderers` with the resource importer; the configuration (or the Eligian DSL) only names it. The controller owns everything around the drawing: the canvas and its layout, the device pixel ratio, resizes, skipping frames while the canvas is off screen, context loss and restore, the frame clock, redraws after parameter writes (also while paused) and the teardown. Eligius has no WebGL, canvas or 3D library dependency.
+
+### The renderer contract
+
+A renderer implements `IRenderer` (exported as a type from `eligius` and `eligius/runtime`):
+
+| Member | Meaning |
+|---|---|
+| `setup(context)` | Prepares the renderer: compile shaders, upload buffers, load textures. Required. May return a promise. The controller's `attach` awaits it, so the init action that attaches it, and `engine.init()`, wait until it settled. There is no timeout: a load that never settles holds `engine.init()`. A rejection rejects the attach. |
+| `render(frame)` | Draws one frame. Required. Synchronous. The frame object is the engine's reused `IFrameInfo` (see "The frame object"): read it, never keep it. |
+| `dispose()` | Releases everything. Required. Called exactly once for every `setup` call, after that `setup` settled (also when the controller was detached while `setup` was still running). |
+| `contextType` | The context the controller creates: `'webgl2'` (the default), `'webgl'`, `'2d'`, or `'none'`. Read once, right after construction. |
+| `contextAttributes` | Passed to `canvas.getContext` (`WebGLContextAttributes` or `CanvasRenderingContext2DSettings`). Not used for `'none'`. |
+| `continuous` | `true`: render every delivered frame. Default: render only frames in which something changed (see "When the renderer draws"). |
+| `parameterNames` | The parameter names `setParameter` accepts; any other name is an error with a "did you mean" hint. |
+| `setParameter(name, value)` | Receives parameter writes through the controller's `target` (see "Declarative frame parameters"). |
+| `resize(size)` | Called after the canvas size changed, in the frame that renders the new size, right before `render`. |
+| `project(anchor, out)` | Projects an anchor for pinned labels (see "Labels pinned to 3D points"). |
+| `contextLost()` / `contextRestored(context)` | Context loss hooks (see "Resize, pixel ratio, off screen and context loss"). |
+
+- The controller constructs the renderer with `new Renderer(eventbus)`, one instance per attachment.
+- `setup`, `render` and `dispose` must be **class methods**, not arrow-function fields: registration checks the class prototype, so an arrow field is reported as a missing method. Inherited methods count.
+- `setup` receives an `IRendererContext`: `canvas`, `context` (`null` for `'none'`), `contextType`, `size` (an `ICanvasSize`, updated in place on every resize: `width` and `height` in device pixels, `cssWidth` and `cssHeight` in CSS pixels, `pixelRatio`), `options` (the configured `rendererOptions`, with `template:` and `json:` placeholders resolved and **not** sanitised), `services`, `eventbus`, and `signal`, an `AbortSignal` that is aborted when the controller detaches (pass it to `fetch`).
+- **`contextType: 'none'`** is for libraries that create their own context. The renderer passes `context.canvas` to the library (three.js: `new WebGLRenderer({canvas})`). The library handles its own context loss and restore, so the controller never disposes such a renderer on a restore, and it does not lose the library's context on detach either: release it in `dispose` (three.js: `renderer.dispose()`, and `renderer.forceContextLoss()` to give the context back at once). Because the controller sets the backing store size, let the library draw at a pixel ratio of 1 in device pixels: `renderer.setPixelRatio(1)` in `setup` and `renderer.setSize(size.width, size.height, false)` in `resize` (the `false` leaves the canvas CSS alone).
+
+### Registering renderers
+
+Both importers take a `renderers` map:
+
+```ts
+const importer = new EligiusResourceImporter({renderers: {Pulse: PulseRenderer}});
+// or, for a smaller bundle
+const importer = createImporter({
+  controllers: {CanvasController},
+  renderers: {Pulse: PulseRenderer},
+  // ...
+});
+```
+
+Renderer names share one namespace with operations, controllers, functions, templates and JSON: a name may be registered once. `EligiusResourceImporter` rejects a renderer under a built-in name even with `override: true` (`override` does not apply to renderers), because the engine would otherwise construct a renderer where it expects that built-in. `getRendererNames()` lists the registered renderers; the configuration resolver uses it to reject a renderer named as an operation `systemName` ("'Pulse' is a renderer, not an operation: name it in the renderer property of a CanvasController."). Hosts that build their own `IResourceImporter` may implement the optional `getRendererNames?()` too.
+
+### `CanvasController` properties
+
+In this order, which is also the positional order of the Eligian DSL:
+
+| Property | Type | Default | Meaning |
+|---|---|---|---|
+| `renderer` | string, required | | The name of a class registered under `renderers` |
+| `target` | string | none | Registers the renderer as a parameter target under this name, for `setParameter`, `animateParameter` and `PinnedLabelController`. Unique per engine |
+| `rendererOptions` | object | `{}` | Passed to `setup` as `context.options`. `template:` and `json:` placeholders in it are resolved |
+| `maxPixelRatio` | positive number | 2 | The highest device pixel ratio the backing store uses |
+| `renderWhenHidden` | boolean | false | Keep rendering while the canvas is off screen |
+
+Like every built-in controller, `addControllerToElement` removes these keys from the operation data after the attach succeeded, so a second controller later in the same list does not inherit them.
+
+### Layout
+
+The controller prepends a `<canvas class="eligius-canvas">` to the selected element, positioned `absolute` at `left: 0; top: 0` with `width: 100%; height: 100%`, so it fills the element's padding box and positioned siblings (pinned labels) paint above it. When the element's computed `position` is `static`, it gets an inline `position: relative` while the controller is attached. The canvas takes its size from the element, never the other way round, so **the element needs its size from CSS** (a width and a height, or a flex or grid layout that gives it one). A canvas without CSS size draws nothing. Detaching removes the canvas and restores the element's inline position.
+
+### When the renderer draws
+
+The renderer runs in the `'render'` phase of the engine's frames, after the `'update'` phase in which `animateParameter` writes its values. A renderer without `continuous: true` draws only when something changed:
+
+- the position moved (`positionDelta` not 0);
+- a frame with any cause other than `'frame'` arrived (`start`, `pause`, `seek`, `switch`, `stop`, `loop`, `complete`, `gap`, `subscribe`, `invalidate`);
+- a parameter was written through the `target`;
+- `setup` or a context restore finished, the canvas was resized or came back on screen.
+
+A paused engine therefore redraws after a `setParameter` (the write requests a frame), and a still one costs nothing. A renderer that animates on its own (particles, a shader with a time uniform) sets `continuous: true` and draws every delivered frame; frames are only delivered while the timeline plays or something requests one.
+
+### Target, parameters and projection
+
+With a `target`, the controller registers an `IProjectionTarget` under that name once `setup` resolved, and unregisters it on detach:
+
+- `setParameter(name, value)` forwards to the renderer's `setParameter` and marks the next frame for drawing. The accepted names are the renderer's `parameterNames`, or any name when it declares none. A renderer without `setParameter` has no parameters, so every write fails with "has no parameters".
+- `project(anchor, out)` passes the anchor unchanged to the renderer's `project`, and marks a point outside the canvas' CSS box as not visible. It returns `false` when the renderer has no `project` or does not know the anchor, and reports `visible: false` while the renderer is not ready or the context is lost.
+- `projectionVersion` is incremented after every render, resize, visibility change, context loss and restore; pinned labels project again whenever it changes.
+- `element` is the selected element; pinned labels must be inside it.
+
+### Resize, pixel ratio, off screen and context loss
+
+- **Size and pixel ratio.** The backing store is `max(1, round(cssSize * pixelRatio))` with `pixelRatio = min(devicePixelRatio || 1, maxPixelRatio)`. Layout (`clientWidth`, `clientHeight`) is read only at attach, from a `ResizeObserver` on the canvas (from `timeline-resize` where the browser has none) and when the device pixel ratio changes (a `(resolution: Ndppx)` media query), never while drawing. A size change requests a frame; that frame assigns the new `canvas.width`/`height` (only when they changed, since assigning clears the canvas), updates the size object in place and calls `resize(size)` right before `render`, so the canvas is never shown cleared. A resize during `setup`, during a restore or while the context is lost is applied at once, and `resize` is called once when the renderer is ready again.
+- **Off screen.** Unless `renderWhenHidden` is true, an `IntersectionObserver` watches the canvas and nothing is drawn while it is off screen. When it scrolls back into view, a frame is requested and drawn, also while the engine is paused.
+- **Context loss**, per context type:
+
+| `contextType` | Events | On loss | On restore, renderer with `contextRestored` | On restore, renderer without it | On detach |
+|---|---|---|---|---|---|
+| `'webgl'`, `'webgl2'` | `webglcontextlost`, `webglcontextrestored` | `preventDefault()` (without it the browser never restores a WebGL context), then `contextLost()` | `contextRestored(context)` is awaited | `dispose()`, then `setup(context)` again: every GL resource is gone | `WEBGL_lose_context.loseContext()` |
+| `'2d'` | `contextlost`, `contextrestored` | not canceled (canceling stops the browser from restoring a 2D context), then `contextLost()` | `contextRestored(context)` is awaited | `dispose()`, then `setup(context)` again | nothing |
+| `'none'` | `webglcontextlost`, `webglcontextrestored`, fired by the library's context | `preventDefault()`, then `contextLost()` | `contextRestored(context)` is awaited | nothing: the library restores itself | nothing: release the context in `dispose` |
+
+On any loss the controller stops drawing and requests a frame, so pinned labels hide also while paused. The restore receives the same context object `setup` received. Parameter writes through the target while the restore runs are recorded; afterwards the renderer gets `resize` when the size changed meanwhile, the latest value of every written parameter through `setParameter`, and drawing resumes. An error in `contextLost` or in the restore is reported like a render error; after a failed restore nothing is drawn until the next successful restore, and detach still disposes the renderer.
+
+### Render errors
+
+A `render` that throws is caught and reported, wrapped in "CanvasController: renderer '<name>' threw in render" with the original as `cause`, through the eventbus's `reportError` (source `'CanvasController'`) or `console.error`. Rendering is then suspended: plain `'frame'` frames are skipped until a frame with another cause (a seek, a pause, an invalidate while paused), a resize, a parameter write through the target, the canvas coming back on screen or a context restore tries `render` again, also while the engine plays. Further errors are not reported until a `render` succeeds, so a renderer that keeps failing under an animated parameter reports once. The frame handler itself never throws, so the frame clock never drops it. A `resize` that throws is reported the same way, once until a `resize` succeeds.
+
+### Attach canvases in init actions
+
+Attach every `CanvasController` in an **init action**, not in a timeline action:
+
+- `engine.init()` waits for the renderer's `setup`, so shader compilation and texture uploads happen before the timeline starts and never inside a timeline tick or a frame.
+- Browsers keep only about 16 live WebGL contexts per page and lose the oldest one beyond that. A canvas attached by a timeline action is created and destroyed on every pass through that action, and an action that repeats (a loop, a seek back) creates contexts faster than the page releases them.
+
+Destroying the engine detaches the controller: it disposes the renderer, loses its WebGL context and removes the canvas. Destroying the engine while a `setup` is still running makes `engine.init()` reject with "CanvasController: detached before renderer setup finished", and the renderer is disposed once its `setup` settled.
+
+### Example: a canvas 2D renderer
+
+```ts
+import {
+  EligiusResourceImporter,
+  EngineFactory,
+  type ICanvasSize,
+  type IFrameInfo,
+  type IProjectedPoint,
+  type IRenderer,
+  type IRendererContext,
+  type TParameterValue,
+  type TProjectionAnchor,
+} from 'eligius';
+
+class PulseRenderer implements IRenderer<CanvasRenderingContext2D> {
+  readonly contextType = '2d';
+  readonly parameterNames = ['radius'];
+  private context!: CanvasRenderingContext2D;
+  private size!: Readonly<ICanvasSize>;
+  private radius = 40;
+  private pulse = 1;
+
+  setup({context, size}: IRendererContext<CanvasRenderingContext2D>): void {
+    this.context = context;
+    this.size = size; // live: updated in place on every resize
+  }
+
+  setParameter(_name: string, value: TParameterValue): void {
+    this.radius = value as number; // store it, draw it in render
+  }
+
+  render(frame: IFrameInfo): void {
+    const {context, size} = this;
+    // Assigning canvas.width resets the transform, so set it every frame and draw in CSS pixels
+    context.setTransform(size.pixelRatio, 0, 0, size.pixelRatio, 0, 0);
+    context.clearRect(0, 0, size.cssWidth, size.cssHeight);
+    this.pulse = 1 + 0.1 * Math.sin(frame.position * Math.PI * 2);
+    context.beginPath();
+    context.arc(size.cssWidth / 2, size.cssHeight / 2, this.radius * this.pulse, 0, Math.PI * 2);
+    context.fillStyle = '#e4572e';
+    context.fill();
+  }
+
+  project(anchor: TProjectionAnchor, out: IProjectedPoint): boolean {
+    if (anchor !== 'rim') {
+      return false; // an anchor this renderer does not know
+    }
+    out.x = this.size.cssWidth / 2;
+    out.y = this.size.cssHeight / 2 - this.radius * this.pulse;
+    out.visible = true;
+    return true;
+  }
+
+  dispose(): void {}
+}
+
+const importer = new EligiusResourceImporter({renderers: {Pulse: PulseRenderer}});
+const {engine} = new EngineFactory(importer, window).createEngine(configuration);
+await engine.init(); // waits for PulseRenderer.setup
+```
+
+The configuration attaches it in an init action and grows the circle over a timeline action:
+
+```json
+{
+  "initActions": [{
+    "id": "i1", "name": "SetupPulse",
+    "startOperations": [
+      {"id": "o1", "systemName": "selectElement", "operationData": {"selector": "#pulse"}},
+      {"id": "o2", "systemName": "getControllerInstance", "operationData": {"systemName": "CanvasController"}},
+      {"id": "o3", "systemName": "addControllerToElement", "operationData": {"renderer": "Pulse", "target": "pulse", "maxPixelRatio": 2}}
+    ]
+  }],
+  "timelines": [{
+    "uri": "main", "type": "animation", "duration": 10, "loop": false, "selector": "#stage",
+    "timelineActions": [{
+      "id": "t1", "name": "Grow", "duration": {"start": 1, "end": 4}, "endOperations": [],
+      "startOperations": [
+        {"id": "a1", "systemName": "animateParameter", "operationData": {
+          "target": "pulse", "parameter": "radius", "from": 40, "to": 120, "easing": "easeOutCubic"}}
+      ]
+    }]
+  }]
+}
+```
+
+`#pulse` needs its size from CSS, for example `#pulse {width: 640px; height: 360px;}`. Only the relevant parts of the configuration are shown.
+
+A WebGL renderer has the same shape: leave out `contextType` (or set `'webgl'`), compile shaders in `setup`, draw in `render`, and delete programs, buffers and textures in `dispose`.
+
+## Labels pinned to 3D points
+
+The built-in `PinnedLabelController` keeps a DOM label (an ordinary element with text, translated if you like) on a point of a scene that a `CanvasController` draws. It is attached to the label element:
+
+| Property | Type | Meaning |
+|---|---|---|
+| `target` | string, required | The `target` name of the `CanvasController` whose renderer projects the anchor |
+| `anchor` | number array or string, required | A world point passed unchanged to the renderer's `project` (for example `[x, y, z]`), or the name of an anchor the renderer resolves itself (for example `'ISS'`) |
+| `translationKey` | string | The label text, translated, rendered again after a `language-change` and sanitised, as `LabelController` does it. Without it the element's content is left alone |
+
+This is also the Eligian positional order.
+
+```json
+{"id": "l1", "systemName": "selectElement", "operationData": {"selector": "#globe .iss-label"}},
+{"id": "l2", "systemName": "getControllerInstance", "operationData": {"systemName": "PinnedLabelController"}},
+{"id": "l3", "systemName": "addControllerToElement", "operationData": {"target": "globe", "anchor": "ISS", "translationKey": "labels.iss"}}
+```
+
+### Point and named anchors
+
+The renderer decides what an anchor means in its `project(anchor, out)` method: it writes where the anchor appears in the picture that the last `render` drew, in CSS pixels from the canvas' top-left corner, sets `out.visible` (false behind the camera, occluded or clipped, as the renderer sees fit), and returns `true`. It returns `false` for an anchor it cannot resolve (an unknown name, a point it cannot use); `out` is then ignored. `project` must not throw for an unknown name and must not allocate, since it runs for every label in every rendered frame. For a three.js scene:
+
+```ts
+private readonly point = new Vector3();
+private readonly anchors = new Map<string, Object3D>(); // filled in setup: 'ISS' -> the ISS model
+
+project(anchor: TProjectionAnchor, out: IProjectedPoint): boolean {
+  if (typeof anchor === 'string') {
+    const object = this.anchors.get(anchor);
+    if (!object) {
+      return false;
+    }
+    object.getWorldPosition(this.point);
+  } else {
+    this.point.set(anchor[0], anchor[1], anchor[2]);
+  }
+  this.point.project(this.camera); // normalised device coordinates
+  out.x = ((this.point.x + 1) / 2) * this.size.cssWidth;
+  out.y = ((1 - this.point.y) / 2) * this.size.cssHeight;
+  out.visible = this.point.z > -1 && this.point.z < 1;
+  return true;
+}
+```
+
+- **Motion.** The controller increments its target's `projectionVersion` after every render (and every resize, visibility change, context loss and restore), and a label projects again whenever the version changed. A label on a named anchor therefore follows a moving object in the same frame as the render that drew it, with no extra work in the renderer.
+- **Unknown anchors.** When `project` returns `false`, the label hides and the anchor is reported once per attachment ("PinnedLabelController: target 'globe' cannot project anchor 'ISS': ...") through the eventbus's `reportError`, or `console.warn` when there is none. The label keeps projecting on later versions, so an anchor that the renderer learns later (a model that finished loading) shows the label without attaching it again.
+- A `project` that throws hides the label and is reported once per attachment.
+
+### Placement
+
+- **The placement rule.** The label must be a descendant of the `CanvasController`'s element, with no other positioned element in between: the label's origin and the canvas then share that element's padding box. A label outside it is warned about once ("...its position will be offset").
+- While attached, the label is `position: absolute` at `left: 0; top: 0` and is moved with a `transform` only: `translate(Xpx, Ypx) translate(-50%, -50%)`, which **centres** it on the projected point. Put **offsets** in CSS margins (for example `margin-top: -2em` to sit above the point), not in `transform`, which the controller owns.
+- **Visibility.** The label is `visibility: hidden` until a projection places it, and is hidden again while the target is missing or cannot project, the anchor is unknown, the projection is not visible (behind the camera, outside the canvas), the controller is not ready or the context is lost. A detached CanvasController and a lost context request a frame, so the label hides also while the engine is paused. Detaching the label restores the element's inline `position`, `left`, `top`, `transform` and `visibility`.
+- **Translation and sanitising.** With `translationKey` the text goes through an internal `LabelController`: translated from the configuration's `locales`, rendered again on `language-change`, and sanitised with the same allowlist as every other inserted translation. A `createImporter` bundle needs no `LabelController` registration for it.
+
+### Cost per label
+
+Labels run in the `'overlay'` phase, after the renderer drew. Per frame, each label does one parameter registry lookup by name; it projects only when the target's `projectionVersion` changed; positions are rounded to device pixels; and `transform` and `visibility` are written only when they changed. Nothing reads layout and nothing is allocated when nothing changed, so a frame causes no reflow: a label that moves costs a style update of its transform, not a layout. The manual checklist below checks a page with 50 labels.
+
+## Shaders as templates
+
+Shader source belongs with the presentation, not inside the renderer. Register GLSL as templates and reference it from `rendererOptions` with `template:` names; the configuration resolver replaces the placeholders before the renderer's `setup` sees `context.options`:
+
+```ts
+// load the .frag/.vert files as text with your bundler's raw-text import
+const importer = new EligiusResourceImporter({
+  renderers: {Globe: GlobeRenderer},
+  templates: {
+    'shader/globe.vert': globeVertexSource,
+    'shader/globe.frag': globeFragmentSource,
+  },
+});
+```
+
+```json
+{"id": "o3", "systemName": "addControllerToElement", "operationData": {
+  "renderer": "Globe", "target": "globe",
+  "rendererOptions": {"vertexShader": "template:shader/globe.vert", "fragmentShader": "template:shader/globe.frag"}}}
+```
+
+```ts
+setup({context: gl, options}: IRendererContext<WebGL2RenderingContext>): void {
+  const program = compile(gl, options.vertexShader as string, options.fragmentShader as string);
+  // ...
+}
+```
+
+A misspelled shader name fails at `createEngine` with the JSON path of the placeholder and a "did you mean" hint, and `lintConfiguration` reports it as `E001` when the shader names are passed in its `templates` option. **Templates are not sanitised.** Shader templates must only reach a renderer: never name one as `layoutTemplate` or anywhere else that inserts it into HTML.
+
+## Preloading assets
+
+Eligius has no asset loader of its own; textures, models and audio are loaded by host code. Two patterns keep the first frame from stalling on a texture upload:
+
+1. **A host operation in `initActions`** awaits its loader before the next operation runs. `engine.init()` waits for init actions, so the timeline starts with everything loaded. Report progress on the eventbus so a configuration can show it, through event actions on that event name (they receive the arguments as `eventArgs`), and finish with a `broadcastEvent` operation:
+
+   ```ts
+   import type {EventName, TOperation} from 'eligius';
+
+   export const assets = new Map<string, ImageBitmap>();
+
+   export const preloadAssets: TOperation<{urls: string[]}> = async function (operationData) {
+     const {urls} = operationData;
+     let loaded = 0;
+     await Promise.all(
+       urls.map(async url => {
+         const response = await fetch(url);
+         assets.set(url, await createImageBitmap(await response.blob()));
+         loaded++;
+         // a host event: EventMap only types the built-in ones
+         this.eventbus.broadcast('assets-progress' as EventName, [loaded, urls.length] as never);
+       })
+     );
+     return operationData;
+   };
+   ```
+
+   ```json
+   {"id": "p1", "systemName": "preloadAssets", "operationData": {"urls": ["textures/earth.jpg", "textures/clouds.png"]}},
+   {"id": "p2", "systemName": "broadcastEvent", "operationData": {"eventName": "assets-ready", "eventArgs": []}}
+   ```
+
+   Place it in an init action before the one that attaches the canvas, and let the renderer take the bitmaps from `assets` in `setup`. Register `preloadAssets` under `operations` and declare it in the lint `customOperations`.
+
+2. **The renderer awaits its loads in `setup`.** The `CanvasController` attach waits for `setup`, so the init action and `engine.init()` wait too. Pass `context.signal` to `fetch`, so a detach during the load cancels it.
+
+Either way, release the CPU copies once the GPU has them: call `bitmap.close()` after `texImage2D`, and drop references to decoded `ArrayBuffer`s and model data, so a long-running presentation does not hold every asset twice.
+
+## Manual browser checks
+
+jsdom has no canvas, WebGL, layout or real animation frames, so the specs use stubs. Check these by hand in a real browser (Chrome DevTools) once per release that changes the canvas code:
+
+1. **Context loss.** With a WebGL canvas playing, run `const ext = document.querySelector('.eligius-canvas').getContext('webgl2').getExtension('WEBGL_lose_context'); ext.loseContext();` in the console (`'webgl'` for a WebGL 1 renderer). Pinned labels hide and drawing stops. Then `ext.restoreContext();`: the picture comes back with the current parameter values, labels reappear, and at most one error is reported. Repeat while paused.
+2. **Device pixel ratio.** Zoom the page (Ctrl + and Ctrl -) or switch the device emulation. `canvas.width` follows `round(clientWidth * min(devicePixelRatio, maxPixelRatio))`, the picture stays sharp, labels stay on their anchors, and the paused picture redraws.
+3. **No layout in frames.** With 50 pinned labels, record 10 seconds of playback in the Performance panel. The animation frame callbacks contain no Layout entries, and no forced reflow warning appears.
+4. **No context leak.** Create, initialise and destroy an engine with a WebGL canvas 100 times (`await engine.init(); await destroy();` in a loop). The console shows no "Too many active WebGL contexts" warning, and a heap snapshot afterwards holds no detached `HTMLCanvasElement`.
+
 ## Configuration API
 
 Obviously having to type all of that JSON by hand can be a tad overwhelming and time consuming. Check out the [ConfigurationFactory](https://rolandzwaga.github.io/eligius/classes/ConfigurationFactory.html) for a strongly typed, fluent and extensible API to construct a configuration programmatically.
@@ -435,8 +1099,23 @@ Most presentations need a little application specific code: an analytics call, a
 | `controllers` | the `getControllerInstance` and `addControllerToElement` operations |
 | `templates` | `"template:<name>"` placeholders anywhere in the configuration |
 | `json` | `"json:<name>"` placeholders (the configuration receives a copy) |
+| `renderers` | the `renderer` property of the built-in `CanvasController` (see "Canvas rendering") |
 
-`getImport` can retrieve any registered resource. A registered name that clashes with a built-in name (for example a custom `selectElement`) throws, unless you pass `override: true`. Operations and functions must be functions, not classes; controllers must be classes that implement `IController`. Misspelled names fail with a "did you mean" hint that includes the registered names.
+`getImport` can retrieve any registered resource. A registered name that clashes with a built-in name (for example a custom `selectElement`, or a controller named `CanvasController` or `PinnedLabelController`) throws, unless you pass `override: true`; `override` never applies to renderers, so a renderer under a built-in name always throws. Operations and functions must be functions, not classes; controllers must be classes that implement `IController`; renderers must be classes whose prototype has `setup`, `render` and `dispose` (class methods, not arrow-function fields). Misspelled names fail with a "did you mean" hint that includes the registered names. `getRendererNames()` lists the registered renderers.
+
+**Configuration keys of host controllers.** Every operation in a list receives the operation data the earlier operations left behind, so the keys a configuration sets for one controller would reach the next controller in the same list. Built-in controllers declare a static `configurationKeys` list, and `addControllerToElement` deletes those keys from the operation data after a successful attach. A host controller opts in by declaring the same static (`TControllerClass.configurationKeys`); without it nothing is deleted. Only keys the configuration set are deleted: a value an earlier operation produced, such as `json` from `loadJson`, stays for the next controller. A controller that keeps the data passed to `init` must copy it, because its keys are deleted from that object afterwards:
+
+```ts
+class GaugeController extends BaseController<IGaugeOperationData> {
+  static readonly configurationKeys = ['min', 'max'] as const;
+  name = 'GaugeController';
+
+  init(operationData: IGaugeOperationData): void {
+    this.operationData = {...operationData}; // copy: min and max are deleted after attach
+  }
+  // ...
+}
+```
 
 A complete example: a custom `trackEvent` operation and a custom `formatPrice` function, authored with the fluent API and run by the engine.
 
@@ -528,7 +1207,23 @@ await engine.init();
 await engine.start();
 ```
 
-`createImporter` takes the same `operations`, `functions`, `controllers`, `templates` and `json` maps as the `EligiusResourceImporter` registrations, plus `providers` (position sources, container providers and playlists) and `engines` (defaults to `{EligiusEngine}`). There are no built-in names, so there is no `override`. A misspelled name in the configuration fails with a "did you mean" hint over the names you passed.
+`createImporter` takes the same `operations`, `functions`, `controllers`, `templates`, `json` and `renderers` maps as the `EligiusResourceImporter` registrations, plus `providers` (position sources, container providers and playlists) and `engines` (defaults to `{EligiusEngine}`). There are no built-in names, so there is no `override`. A misspelled name in the configuration fails with a "did you mean" hint over the names you passed. `getRendererNames()` lists the renderers.
+
+Built-in controllers are passed like any other, for example a canvas scene with pinned labels:
+
+```typescript
+import {CanvasController, createImporter, PinnedLabelController} from 'eligius/runtime';
+
+const importer = createImporter({
+  operations: {selectElement, getControllerInstance, addControllerToElement, animateParameter},
+  controllers: {CanvasController, PinnedLabelController},
+  renderers: {Globe: GlobeRenderer},
+  templates: {'shader/globe.frag': globeFragmentSource},
+  providers: {RafPositionSource, DomContainerProvider, SimplePlaylist},
+});
+```
+
+`PinnedLabelController` renders translated text with `LabelController` internally, so `LabelController` needs no entry of its own. Host controllers passed under `controllers` may declare `configurationKeys` (see "Extending Eligius").
 
 `eligius/runtime` exports everything `eligius` exports except the fluent configuration API (`ConfigurationFactory` and the editors) and `EligiusResourceImporter`. Both entries come out of one build, so an application that imports from both shares one engine, one global data store and one JSON cache. Authoring tools that need the fluent API without a DOM use `eligius/configuration-api`.
 
@@ -587,11 +1282,12 @@ It runs the real `ConfigurationResolver` with stand-ins for the operations, cont
 | `E140` / `E141` | a property chain with `__proto__`, `prototype` or `constructor`, a `__proto__` key in operation data |
 | `E160` / `W160` | an unrecognized `setData` target, a write to a scope field the engine uses |
 | `E310` | a `requestAction` name that no action has |
+| `E320` | a `CanvasController` `renderer` that is not in the `customRenderers` option (only checked when that option is given) |
 | `W110` | a dependency (such as `selectedElement`) that no earlier operation provides |
 | `W150` | a property chain in a field the operation does not resolve, so it is passed on as text |
 | `W151` | an `$operationdata` read of a property that nothing provides |
 
-Errors are certain. Warnings are likely mistakes; the data-flow warnings are only reported for timeline actions and init actions, which start with empty operation data, and never after an operation whose effect on the data is not described (a custom operation, `customFunction`, `startAction`). The options name the custom operations, controllers, providers and functions the host registers, and optionally the templates and JSON values `template:` and `json:` placeholders may use.
+Errors are certain. Warnings are likely mistakes; the data-flow warnings are only reported for timeline actions and init actions, which start with empty operation data, and never after an operation whose effect on the data is not described (a custom operation, `customFunction`, `startAction`). The options name the custom operations, controllers, providers and functions the host registers, and optionally the templates and JSON values `template:` and `json:` placeholders may use. `customRenderers` names the renderer classes the host registers under `renderers`: when it is given, a `CanvasController` `renderer` outside it is `E320`, with the closest name as a suggestion, and a declared renderer named as an operation `systemName` gets the runtime's "is a renderer, not an operation" message as `E001`; when it is left out, renderer names are not checked. A renderer named by a property chain is never checked.
 
 The engine reports the `E101` shapes as well: `ConfigurationResolver` warns about them on the console (or through its `onWarning` option) while still resolving the configuration. They become errors in the next major version.
 

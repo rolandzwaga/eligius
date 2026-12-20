@@ -98,6 +98,7 @@ export class Action implements IAction {
         eventbus: this.eventbus,
         services: this.services,
         operations,
+        action: this,
       },
     ];
   }
@@ -129,6 +130,12 @@ export class Action implements IAction {
       },
       get operations() {
         return parentScope.operations;
+      },
+      get action() {
+        return parentScope.action;
+      },
+      get runId() {
+        return parentScope.runId;
       },
       parent: parentScope,
     };

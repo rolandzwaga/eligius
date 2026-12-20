@@ -1,0 +1,502 @@
+<!DOCTYPE html><html class="default" lang="en" data-base="../"><head><meta charset="utf-8"/><meta http-equiv="x-ua-compatible" content="IE=edge"/><title>CanvasController | eligius</title><meta name="description" content="Documentation for eligius"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="stylesheet" href="../assets/style.css"/><link rel="stylesheet" href="../assets/highlight.css"/><script defer src="../assets/main.js"></script><script async src="../assets/icons.js" id="tsd-icons-script"></script><script async src="../assets/search.js" id="tsd-search-script"></script><script async src="../assets/navigation.js" id="tsd-nav-script"></script><script async src="../assets/hierarchy.js" id="tsd-hierarchy-script"></script></head><body><script>document.documentElement.dataset.theme = localStorage.getItem("tsd-theme") || "os";document.body.style.display="none";setTimeout(() => window.app?app.showPage():document.body.style.removeProperty("display"),500)</script><header class="tsd-page-toolbar">
+<div class="tsd-toolbar-contents container"><a href="../index.html" class="title">eligius</a>
+<div id="tsd-toolbar-links"></div><button id="tsd-search-trigger" class="tsd-widget" aria-label="Search"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-search"></use></svg></button><dialog id="tsd-search" aria-label="Search"><input role="combobox" id="tsd-search-input" aria-controls="tsd-search-results" aria-autocomplete="list" aria-expanded="true" autocapitalize="off" autocomplete="off" placeholder="Search the docs" maxLength="100"/>
+<ul role="listbox" id="tsd-search-results"></ul>
+<div id="tsd-search-status" aria-live="polite" aria-atomic="true">
+<div>Preparing search index...</div></div></dialog><a href="#" class="tsd-widget menu" id="tsd-toolbar-menu-trigger" data-toggle="menu" aria-label="Menu"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-menu"></use></svg></a></div></header>
+<div class="container container-main">
+<div class="col-content">
+<div class="tsd-page-title">
+<ul class="tsd-breadcrumb" aria-label="Breadcrumb">
+<li><a href="" aria-current="page">CanvasController</a></li></ul>
+<h1>Class CanvasController</h1></div>
+<section class="tsd-panel tsd-comment">
+<div class="tsd-comment tsd-typography"><p>This controller draws a canvas inside the selected element with a host
+renderer: raw WebGL or WebGL2, canvas 2D, or a library such as three.js
+that creates its own context. The renderer is a class registered under
+<code>renderers</code> with the resource importer and named by the <code>renderer</code>
+property; the renderer declares the context it needs (<code>contextType</code>,
+default <code>'webgl2'</code>), so the configuration only names it.</p>
+<p><code>rendererOptions</code> is passed to the renderer's <code>setup</code>, <code>maxPixelRatio</code>
+caps the device pixel ratio of the canvas backing store (default 2), and
+<code>renderWhenHidden</code> keeps rendering while the canvas is off screen (default
+false). With a <code>target</code> name the renderer can be driven by the
+<code>setParameter</code> and <code>animateParameter</code> operations, and pinned labels can
+use its projection.</p>
+<p><strong>Rendering.</strong> The renderer is driven from the engine's frame clock, in
+the default <code>'render'</code> phase, so animated parameters (written in the
+<code>'update'</code> phase) are applied before it draws. By default a frame is
+drawn only when something changed: the position moved, a transport frame
+arrived (<code>start</code>, <code>pause</code>, <code>seek</code>, <code>switch</code>, <code>stop</code>, <code>loop</code>,
+<code>complete</code>, <code>gap</code>, <code>subscribe</code> or <code>invalidate</code>), a parameter was
+written through the target, the setup finished or the canvas was
+resized. A paused engine therefore redraws after <code>setParameter</code>, and a
+still one costs nothing. A renderer that animates on its own (particles,
+a shader with a time uniform) declares <code>continuous: true</code> and is drawn
+on every delivered frame. Nothing is drawn while the canvas has no CSS
+size.</p>
+<p><strong>Size and pixel ratio.</strong> The backing store is the canvas' CSS size times
+the device pixel ratio, capped at <code>maxPixelRatio</code>, and at least 1 by 1.
+The canvas is measured at attach, by a <code>ResizeObserver</code> on the canvas (or
+on <code>timeline-resize</code> where the browser has none), and when the device
+pixel ratio changes (a <code>(resolution: Ndppx)</code> media query). Layout is read
+only then, never while drawing a frame. When the size changed, a frame is
+requested, so a paused engine redraws too. That frame sets the backing
+store, updates the size object <code>setup</code> received in place and calls the
+renderer's <code>resize</code> with it, right before <code>render</code>, so the canvas is never
+shown cleared. A resize while <code>setup</code> or a context restore runs, or while
+the context is lost, updates the backing store and the size object at
+once; <code>resize</code> is then called once when the renderer is ready again,
+before its next frame. A <code>resize</code> that throws is reported like a render
+error, once until a <code>resize</code> succeeds.</p>
+<p><strong>Off screen.</strong> Unless <code>renderWhenHidden</code> is true, an
+<code>IntersectionObserver</code> watches the canvas (where the browser has one), and
+nothing is drawn while it is off screen. When it scrolls back into view a
+frame is requested and drawn, also while the engine is paused.</p>
+<p><strong>Context loss.</strong> The controller listens on the canvas for
+<code>webglcontextlost</code> and <code>webglcontextrestored</code> (context types <code>'webgl'</code>,
+<code>'webgl2'</code> and <code>'none'</code>, where a library's own WebGL context fires them)
+or <code>contextlost</code> and <code>contextrestored</code> (<code>'2d'</code>). On a WebGL loss it calls
+<code>preventDefault()</code>, without which the browser never restores a WebGL
+context; a 2D loss is left alone, because canceling it stops the browser
+from restoring the 2D context. On any loss it calls the renderer's
+<code>contextLost</code>, stops drawing and requests a frame, so pinned labels are
+hidden also while the engine is paused. On a restore it awaits the
+renderer's <code>contextRestored</code> with the same context object <code>setup</code>
+received. A <code>'2d'</code>, <code>'webgl'</code> or <code>'webgl2'</code> renderer without
+<code>contextRestored</code> is disposed and set up again instead, because every
+resource it created is gone; a <code>'none'</code> renderer is never disposed there,
+because its library restores its own resources. Parameter writes through
+the target while that runs are not forwarded. Once it settled, the
+renderer's <code>resize</code> is called when the size changed meanwhile, the latest
+value of every parameter written through the target is passed to its
+<code>setParameter</code> again, and drawing resumes. An error in <code>contextLost</code> or in
+the restore is reported like a render error; after a failed restore nothing
+is drawn until the next successful restore.</p>
+<p><strong>Render errors.</strong> A <code>render</code> that throws is caught. The error is
+reported, wrapped in &quot;CanvasController: renderer '<name>' threw in
+render&quot; with the original as <code>cause</code>, through the eventbus's
+<code>reportError</code> (source <code>'CanvasController'</code>), or <code>console.error</code> when
+the eventbus has none. Rendering is then suspended: plain <code>'frame'</code>
+frames are skipped until a frame with another cause (a seek, a pause, an
+invalidate while paused), a resize, a parameter write through the target,
+the canvas coming back on screen or a context restore, which tries
+<code>render</code> again, also while the engine plays. Further throws are not
+reported until a <code>render</code> succeeds, so a renderer that keeps failing
+under an animated parameter reports once. The frame handler never throws,
+so the frame clock never drops it.</p>
+<p><strong>Target and anchors.</strong> With <code>target</code>, an <a href="../interfaces/IProjectionTarget.html" class="tsd-kind-interface">IProjectionTarget</a> is
+registered with the engine's parameter registry once the setup finished,
+and unregistered on detach. Its parameters are the renderer's
+<code>parameterNames</code> (any name when it declares none); a renderer without
+<code>setParameter</code> has no parameters, so every write fails. Its <code>project</code>
+passes an anchor through unchanged to the renderer's <code>project</code>: a world
+point the renderer understands, such as <code>[x, y, z]</code>, or the name of an
+anchor it resolves itself, such as <code>'ISS'</code>. It returns <code>false</code> when
+the renderer has no <code>project</code> or does not know the anchor. A point
+outside the canvas' CSS box is reported not visible, and so is every
+point while the renderer is not ready. <code>projectionVersion</code> is
+incremented after every render, so pinned labels follow moving anchors.</p>
+<p>Attach it in an init action, so the renderer is set up before the
+timeline starts: the attach resolves only after the renderer's <code>setup</code>
+settled, so the init action, and <code>engine.init()</code>, wait for shader
+compilation and texture loads. There is no timeout; a load that never
+settles holds <code>engine.init()</code>.</p>
+<p>The canvas (class <code>eligius-canvas</code>) is prepended to the selected element
+and fills its padding box, so positioned siblings such as labels paint
+above it. A selected element whose computed position is <code>static</code> becomes
+<code>position: relative</code> while the controller is attached. Detaching disposes
+the renderer, loses a WebGL context the controller created, removes the
+canvas and restores the element's inline position.</p>
+</div>
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-example">
+<h4 class="tsd-anchor-link" id="example">Example<a href="#example" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><pre><code class="typescript"><span class="hl-6">class</span><span class="hl-0"> </span><span class="hl-12">GlobeRenderer</span><span class="hl-0"> </span><span class="hl-6">implements</span><span class="hl-0"> </span><span class="hl-12">IRenderer</span><span class="hl-0">&lt;</span><span class="hl-12">WebGL2RenderingContext</span><span class="hl-0">&gt; {</span><br/><span class="hl-0">  </span><span class="hl-6">readonly</span><span class="hl-0"> </span><span class="hl-8">contextType</span><span class="hl-0"> = </span><span class="hl-3">&#39;webgl2&#39;</span><span class="hl-0">;</span><br/><br/><span class="hl-0">  </span><span class="hl-10">setup</span><span class="hl-0">(</span><span class="hl-8">context</span><span class="hl-0">: </span><span class="hl-12">IRendererContext</span><span class="hl-0">&lt;</span><span class="hl-12">WebGL2RenderingContext</span><span class="hl-0">&gt;): </span><span class="hl-12">void</span><span class="hl-0"> {</span><br/><span class="hl-0">    </span><span class="hl-11">// compile shaders, upload buffers</span><br/><span class="hl-0">  }</span><br/><br/><span class="hl-0">  </span><span class="hl-10">render</span><span class="hl-0">(</span><span class="hl-8">frame</span><span class="hl-0">: </span><span class="hl-12">IFrameInfo</span><span class="hl-0">): </span><span class="hl-12">void</span><span class="hl-0"> {</span><br/><span class="hl-0">    </span><span class="hl-11">// draw for frame.position</span><br/><span class="hl-0">  }</span><br/><br/><span class="hl-0">  </span><span class="hl-10">dispose</span><span class="hl-0">(): </span><span class="hl-12">void</span><span class="hl-0"> {</span><br/><span class="hl-0">    </span><span class="hl-11">// release GL resources</span><br/><span class="hl-0">  }</span><br/><span class="hl-0">}</span><br/><br/><span class="hl-6">const</span><span class="hl-0"> </span><span class="hl-9">importer</span><span class="hl-0"> = </span><span class="hl-6">new</span><span class="hl-0"> </span><span class="hl-10">EligiusResourceImporter</span><span class="hl-0">({</span><br/><span class="hl-0">  </span><span class="hl-8">renderers:</span><span class="hl-0"> {</span><span class="hl-8">Globe:</span><span class="hl-0"> </span><span class="hl-8">GlobeRenderer</span><span class="hl-0">},</span><br/><span class="hl-0">});</span>
+</code><button type="button">Copy</button></pre>
+
+<pre><code class="json"><span class="hl-0">{</span><br/><span class="hl-0">  </span><span class="hl-2">&quot;initActions&quot;</span><span class="hl-0">: [{</span><br/><span class="hl-0">    </span><span class="hl-2">&quot;name&quot;</span><span class="hl-0">: </span><span class="hl-3">&quot;SetupGlobe&quot;</span><span class="hl-0">,</span><br/><span class="hl-0">    </span><span class="hl-2">&quot;startOperations&quot;</span><span class="hl-0">: [</span><br/><span class="hl-0">      {</span><span class="hl-2">&quot;systemName&quot;</span><span class="hl-0">: </span><span class="hl-3">&quot;selectElement&quot;</span><span class="hl-0">, </span><span class="hl-2">&quot;operationData&quot;</span><span class="hl-0">: {</span><span class="hl-2">&quot;selector&quot;</span><span class="hl-0">: </span><span class="hl-3">&quot;#globe&quot;</span><span class="hl-0">}},</span><br/><span class="hl-0">      {</span><span class="hl-2">&quot;systemName&quot;</span><span class="hl-0">: </span><span class="hl-3">&quot;getControllerInstance&quot;</span><span class="hl-0">, </span><span class="hl-2">&quot;operationData&quot;</span><span class="hl-0">: {</span><span class="hl-2">&quot;systemName&quot;</span><span class="hl-0">: </span><span class="hl-3">&quot;CanvasController&quot;</span><span class="hl-0">}},</span><br/><span class="hl-0">      {</span><span class="hl-2">&quot;systemName&quot;</span><span class="hl-0">: </span><span class="hl-3">&quot;addControllerToElement&quot;</span><span class="hl-0">, </span><span class="hl-2">&quot;operationData&quot;</span><span class="hl-0">: {</span><span class="hl-2">&quot;renderer&quot;</span><span class="hl-0">: </span><span class="hl-3">&quot;Globe&quot;</span><span class="hl-0">, </span><span class="hl-2">&quot;target&quot;</span><span class="hl-0">: </span><span class="hl-3">&quot;globe&quot;</span><span class="hl-0">}}</span><br/><span class="hl-0">    ]</span><br/><span class="hl-0">  }]</span><br/><span class="hl-0">}</span>
+</code><button type="button">Copy</button></pre>
+
+</div></div></section>
+<section class="tsd-panel tsd-hierarchy" data-refl="2576">
+<h4>Hierarchy (<a href="../hierarchy.html#CanvasController">View Summary</a>)</h4>
+<ul class="tsd-hierarchy">
+<li class="tsd-hierarchy-item"><a href="BaseController.html" class="tsd-signature-type tsd-kind-class">BaseController</a><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/ICanvasControllerOperationData.html" class="tsd-signature-type tsd-kind-interface">ICanvasControllerOperationData</a><span class="tsd-signature-symbol">&gt;</span>
+<ul class="tsd-hierarchy">
+<li class="tsd-hierarchy-item"><span class="tsd-hierarchy-target">CanvasController</span></li></ul></li></ul></section><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/canvas-controller.ts#L223">controllers/canvas-controller.ts:223</a></li></ul></aside>
+<section class="tsd-panel-group tsd-index-group">
+<section class="tsd-panel tsd-index-panel">
+<details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
+<h5 class="tsd-index-heading uppercase">Index</h5></summary>
+<div class="tsd-accordion-details">
+<section class="tsd-index-section">
+<h3 class="tsd-index-heading tsd-anchor-link" id="constructors">Constructors<a href="#constructors" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-index-list"><a href="#constructor" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Constructor"><use href="../assets/icons.svg#icon-512"></use></svg><span>constructor</span></a>
+</div></section>
+<section class="tsd-index-section">
+<h3 class="tsd-index-heading tsd-anchor-link" id="properties">Properties<a href="#properties" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-index-list"><a href="#eventlisteners" class="tsd-index-link tsd-is-protected tsd-is-inherited"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>event<wbr/>Listeners</span></a>
+<a href="#isattached" class="tsd-index-link tsd-is-protected tsd-is-inherited"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>is<wbr/>Attached</span></a>
+<a href="#name" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>name</span></a>
+<a href="#operationdata" class="tsd-index-link tsd-is-inherited"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>operation<wbr/>Data</span></a>
+<a href="#configurationkeys" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>configuration<wbr/>Keys</span></a>
+</div></section>
+<section class="tsd-index-section">
+<h3 class="tsd-index-heading tsd-anchor-link" id="accessors">Accessors<a href="#accessors" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-index-list"><a href="#canvas" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Accessor"><use href="../assets/icons.svg#icon-262144"></use></svg><span>canvas</span></a>
+<a href="#renderer" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Accessor"><use href="../assets/icons.svg#icon-262144"></use></svg><span>renderer</span></a>
+</div></section>
+<section class="tsd-index-section">
+<h3 class="tsd-index-heading tsd-anchor-link" id="methods">Methods<a href="#methods" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-index-list"><a href="#addframelistener" class="tsd-index-link tsd-is-protected tsd-is-inherited"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>add<wbr/>Frame<wbr/>Listener</span></a>
+<a href="#addlistener" class="tsd-index-link tsd-is-protected tsd-is-inherited"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>add<wbr/>Listener</span></a>
+<a href="#addparametertarget" class="tsd-index-link tsd-is-protected tsd-is-inherited"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>add<wbr/>Parameter<wbr/>Target</span></a>
+<a href="#attach" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>attach</span></a>
+<a href="#beginattach" class="tsd-index-link tsd-is-protected tsd-is-inherited"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>begin<wbr/>Attach</span></a>
+<a href="#detach" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>detach</span></a>
+<a href="#init" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>init</span></a>
+</div></section></div></details></section></section>
+<details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Constructors"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
+<h2 class="tsd-anchor-link" id="constructors-1">Constructors<a href="#constructors-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
+<section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="constructor"><span>constructor</span><a href="#constructor" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<ul class="tsd-signatures">
+<li class="">
+<div class="tsd-signature tsd-anchor-link" id="constructorcanvascontroller"><span class="tsd-signature-keyword">new</span> <span class="tsd-kind-constructor-signature">CanvasController</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <a href="" class="tsd-signature-type tsd-kind-class">CanvasController</a><a href="#constructorcanvascontroller" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-description">
+<h4 class="tsd-returns-title">Returns <a href="" class="tsd-signature-type tsd-kind-class">CanvasController</a></h4><aside class="tsd-sources">
+<p>Inherited from <a href="BaseController.html">BaseController</a>.<a href="BaseController.html#constructor">constructor</a></p></aside></div></li></ul></section></section></details>
+<details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Properties"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
+<h2 class="tsd-anchor-link" id="properties-1">Properties<a href="#properties-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
+<section>
+<section class="tsd-panel tsd-member tsd-is-protected tsd-is-inherited">
+<h3 class="tsd-anchor-link" id="eventlisteners"><code class="tsd-tag">Protected</code><span>event<wbr/>Listeners</span><a href="#eventlisteners" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">eventListeners</span><span class="tsd-signature-symbol">:</span> <a href="../types/TEventbusRemover.html" class="tsd-signature-type tsd-kind-type-alias">TEventbusRemover</a><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol"> = []</span></div><aside class="tsd-sources">
+<p>Inherited from <a href="BaseController.html">BaseController</a>.<a href="BaseController.html#eventlisteners">eventListeners</a></p>
+<ul>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/base-controller.ts#L64">controllers/base-controller.ts:64</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member tsd-is-protected tsd-is-inherited">
+<h3 class="tsd-anchor-link" id="isattached"><code class="tsd-tag">Protected</code><span>is<wbr/>Attached</span><a href="#isattached" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">isAttached</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol"> = false</span></div>
+<div class="tsd-comment tsd-typography"><p>True between <a href="BaseController.html#beginattach" class="tsd-kind-method">BaseController.beginAttach</a> and the next detach.</p>
+</div><aside class="tsd-sources">
+<p>Inherited from <a href="BaseController.html">BaseController</a>.<a href="BaseController.html#isattached">isAttached</a></p>
+<ul>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/base-controller.ts#L66">controllers/base-controller.ts:66</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="name"><span>name</span><a href="#name" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">name</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol"> = &#39;CanvasController&#39;</span></div><aside class="tsd-sources">
+<p>Overrides <a href="BaseController.html">BaseController</a>.<a href="BaseController.html#name">name</a></p>
+<ul>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/canvas-controller.ts#L236">controllers/canvas-controller.ts:236</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member tsd-is-inherited">
+<h3 class="tsd-anchor-link" id="operationdata"><span>operation<wbr/>Data</span><a href="#operationdata" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">operationData</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/ICanvasControllerOperationData.html" class="tsd-signature-type tsd-kind-interface">ICanvasControllerOperationData</a> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">null</span><span class="tsd-signature-symbol"> = null</span></div><aside class="tsd-sources">
+<p>Inherited from <a href="BaseController.html">BaseController</a>.<a href="BaseController.html#operationdata">operationData</a></p>
+<ul>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/base-controller.ts#L60">controllers/base-controller.ts:60</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="configurationkeys"><code class="tsd-tag">Static</code> <code class="tsd-tag">Readonly</code><span>configuration<wbr/>Keys</span><a href="#configurationkeys" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">configurationKeys</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-keyword">readonly</span> <span class="tsd-signature-symbol">[</span><br/>    <span class="tsd-signature-type">&quot;renderer&quot;</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-signature-type">&quot;target&quot;</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-signature-type">&quot;rendererOptions&quot;</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-signature-type">&quot;maxPixelRatio&quot;</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-signature-type">&quot;renderWhenHidden&quot;</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">]</span><span class="tsd-signature-symbol"> = ...</span></div>
+<div class="tsd-comment tsd-typography"><p>The configuration keys <code>addControllerToElement</code> deletes from the
+operation data after a successful attach (see <code>TControllerClass</code>)</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/canvas-controller.ts#L228">controllers/canvas-controller.ts:228</a></li></ul></aside></section></section></details>
+<details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Accessors"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
+<h2 class="tsd-anchor-link" id="accessors-1">Accessors<a href="#accessors-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
+<section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="canvas"><span>canvas</span><a href="#canvas" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<ul class="tsd-signatures">
+<li>
+<div class="tsd-signature" id="canvascanvas"><span class="tsd-signature-keyword">get</span> <span class="tsd-kind-get-signature">canvas</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">HTMLCanvasElement</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">null</span></div>
+<div class="tsd-description">
+<div class="tsd-comment tsd-typography"><p>The canvas of the current attachment, <code>null</code> outside an attachment.</p>
+</div>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">HTMLCanvasElement</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">null</span></h4><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/canvas-controller.ts#L352">controllers/canvas-controller.ts:352</a></li></ul></aside></div></li></ul></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="renderer"><span>renderer</span><a href="#renderer" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<ul class="tsd-signatures">
+<li>
+<div class="tsd-signature" id="rendererrenderer"><span class="tsd-signature-keyword">get</span> <span class="tsd-kind-get-signature">renderer</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/IRenderer.html" class="tsd-signature-type tsd-kind-interface">IRenderer</a><span class="tsd-signature-symbol">&lt;</span><a href="../types/TCanvasContext.html" class="tsd-signature-type tsd-kind-type-alias">TCanvasContext</a> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">null</span><span class="tsd-signature-symbol">&gt;</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">null</span></div>
+<div class="tsd-description">
+<div class="tsd-comment tsd-typography"><p>The renderer of the current attachment, <code>null</code> outside an attachment.</p>
+</div>
+<h4 class="tsd-returns-title">Returns <a href="../interfaces/IRenderer.html" class="tsd-signature-type tsd-kind-interface">IRenderer</a><span class="tsd-signature-symbol">&lt;</span><a href="../types/TCanvasContext.html" class="tsd-signature-type tsd-kind-type-alias">TCanvasContext</a> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">null</span><span class="tsd-signature-symbol">&gt;</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">null</span></h4><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/canvas-controller.ts#L345">controllers/canvas-controller.ts:345</a></li></ul></aside></div></li></ul></section></section></details>
+<details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
+<h2 class="tsd-anchor-link" id="methods-1">Methods<a href="#methods-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
+<section>
+<section class="tsd-panel tsd-member tsd-is-protected tsd-is-inherited">
+<h3 class="tsd-anchor-link" id="addframelistener"><code class="tsd-tag">Protected</code><span>add<wbr/>Frame<wbr/>Listener</span><a href="#addframelistener" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<ul class="tsd-signatures tsd-is-protected tsd-is-inherited">
+<li class="tsd-is-inherited">
+<div class="tsd-signature tsd-anchor-link" id="addframelistener-1"><span class="tsd-kind-call-signature">addFrameListener</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">services</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/IEngineServices.html" class="tsd-signature-type tsd-kind-interface">IEngineServices</a><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">handler</span><span class="tsd-signature-symbol">:</span> <a href="../types/TFrameHandler.html" class="tsd-signature-type tsd-kind-type-alias">TFrameHandler</a><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">options</span><span class="tsd-signature-symbol">?:</span> <a href="../interfaces/IFrameSubscriptionOptions.html" class="tsd-signature-type tsd-kind-interface">IFrameSubscriptionOptions</a><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">void</span><a href="#addframelistener-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-description">
+<div class="tsd-comment tsd-typography"><p>Subscribe to the engine's display-rate frames with automatic binding and
+cleanup tracking. The remover returned by <code>services.onFrame</code> joins the
+event listeners, so <a href="BaseController.html#detach" class="tsd-kind-method">BaseController.detach</a>, and the detach that
+<a href="BaseController.html#beginattach" class="tsd-kind-method">BaseController.beginAttach</a> runs when the controller is attached
+again, remove the subscription.</p>
+<p>See <code>IEligiusEngine.onFrame</code> for when frames are delivered and what they
+carry, including <code>frame.progress(actionName)</code>.</p>
+</div>
+<div class="tsd-parameters">
+<h4 class="tsd-parameters-title">Parameters</h4>
+<ul class="tsd-parameter-list">
+<li><span><span class="tsd-kind-parameter">services</span>: <a href="../interfaces/IEngineServices.html" class="tsd-signature-type tsd-kind-interface">IEngineServices</a></span>
+<div class="tsd-comment tsd-typography"><p>The engine services passed to <code>attach</code></p>
+</div></li>
+<li><span><span class="tsd-kind-parameter">handler</span>: <a href="../types/TFrameHandler.html" class="tsd-signature-type tsd-kind-type-alias">TFrameHandler</a></span>
+<div class="tsd-comment tsd-typography"><p>Called once per delivered frame, bound to this
+controller. The frame object is reused, so copy the values you need to
+keep.</p>
+</div></li>
+<li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">options</span>: <a href="../interfaces/IFrameSubscriptionOptions.html" class="tsd-signature-type tsd-kind-interface">IFrameSubscriptionOptions</a></span>
+<div class="tsd-comment tsd-typography"><p>Phase (<code>update</code>, <code>render</code>, <code>overlay</code>) and change
+filter, passed to <code>services.onFrame</code></p>
+</div></li></ul></div>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">void</span></h4>
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error when the engine was destroyed or is not available yet, or
+when there is no engine (linting), as <code>services.onFrame</code> does</p>
+</div>
+<div class="tsd-tag-example">
+<h4 class="tsd-anchor-link" id="example-1">Example<a href="#example-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><pre><code class="typescript"><span class="hl-6">class</span><span class="hl-0"> </span><span class="hl-12">ScrubController</span><span class="hl-0"> </span><span class="hl-6">extends</span><span class="hl-0"> </span><span class="hl-12">BaseController</span><span class="hl-0">&lt;</span><span class="hl-12">IScrubOperationData</span><span class="hl-0">&gt; {</span><br/><span class="hl-0">  </span><span class="hl-8">name</span><span class="hl-0"> = </span><span class="hl-3">&#39;ScrubController&#39;</span><span class="hl-0">;</span><br/><br/><span class="hl-0">  </span><span class="hl-10">init</span><span class="hl-0">(</span><span class="hl-8">operationData</span><span class="hl-0">: </span><span class="hl-12">IScrubOperationData</span><span class="hl-0">): </span><span class="hl-12">void</span><span class="hl-0"> {</span><br/><span class="hl-0">    </span><span class="hl-6">this</span><span class="hl-0">.</span><span class="hl-8">operationData</span><span class="hl-0"> = {...</span><span class="hl-8">operationData</span><span class="hl-0">};</span><br/><span class="hl-0">  }</span><br/><br/><span class="hl-0">  </span><span class="hl-10">attach</span><span class="hl-0">(</span><span class="hl-8">eventbus</span><span class="hl-0">: </span><span class="hl-12">IEventbus</span><span class="hl-0">, </span><span class="hl-8">services</span><span class="hl-0">: </span><span class="hl-12">IEngineServices</span><span class="hl-0">): </span><span class="hl-12">void</span><span class="hl-0"> {</span><br/><span class="hl-0">    </span><span class="hl-6">this</span><span class="hl-0">.</span><span class="hl-10">beginAttach</span><span class="hl-0">(</span><span class="hl-8">eventbus</span><span class="hl-0">);</span><br/><span class="hl-0">    </span><span class="hl-6">this</span><span class="hl-0">.</span><span class="hl-10">addFrameListener</span><span class="hl-0">(</span><span class="hl-8">services</span><span class="hl-0">, </span><span class="hl-6">this</span><span class="hl-0">.</span><span class="hl-8">draw</span><span class="hl-0">, {</span><span class="hl-8">onlyOnChange:</span><span class="hl-0"> </span><span class="hl-6">true</span><span class="hl-0">});</span><br/><span class="hl-0">  }</span><br/><br/><span class="hl-0">  </span><span class="hl-6">private</span><span class="hl-0"> </span><span class="hl-10">draw</span><span class="hl-0">(</span><span class="hl-8">frame</span><span class="hl-0">: </span><span class="hl-12">IFrameInfo</span><span class="hl-0">): </span><span class="hl-12">void</span><span class="hl-0"> {</span><br/><span class="hl-0">    </span><span class="hl-6">const</span><span class="hl-0"> </span><span class="hl-9">progress</span><span class="hl-0"> = </span><span class="hl-8">frame</span><span class="hl-0">.</span><span class="hl-10">progress</span><span class="hl-0">(</span><span class="hl-3">&#39;Intro&#39;</span><span class="hl-0">) ?? </span><span class="hl-4">0</span><span class="hl-0">;</span><br/><span class="hl-0">    </span><span class="hl-6">this</span><span class="hl-0">.</span><span class="hl-8">operationData</span><span class="hl-0">?.</span><span class="hl-8">selectedElement</span><span class="hl-0">.</span><span class="hl-10">css</span><span class="hl-0">(</span><span class="hl-3">&#39;opacity&#39;</span><span class="hl-0">, </span><span class="hl-8">progress</span><span class="hl-0">);</span><br/><span class="hl-0">  }</span><br/><span class="hl-0">}</span>
+</code><button type="button">Copy</button></pre>
+
+</div></div><aside class="tsd-sources">
+<p>Inherited from <a href="BaseController.html">BaseController</a>.<a href="BaseController.html#addframelistener">addFrameListener</a></p>
+<ul>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/base-controller.ts#L126">controllers/base-controller.ts:126</a></li></ul></aside></div></li></ul></section>
+<section class="tsd-panel tsd-member tsd-is-protected tsd-is-inherited">
+<h3 class="tsd-anchor-link" id="addlistener"><code class="tsd-tag">Protected</code><span>add<wbr/>Listener</span><a href="#addlistener" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<ul class="tsd-signatures tsd-is-protected tsd-is-inherited">
+<li class="tsd-is-inherited">
+<div class="tsd-signature tsd-anchor-link" id="addlistener-1"><span class="tsd-kind-call-signature">addListener</span><span class="tsd-signature-symbol">&lt;</span><br/>    <a class="tsd-signature-type tsd-kind-type-parameter" href="#addlistenere">E</a> <span class="tsd-signature-keyword">extends</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;before-request-timeline-uri&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;before-request-video-url&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;dom-mutation&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;engine-command-error&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;engine-error&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;highlight-navigation&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;language-change&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;navigate-to-video-url&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;push-history-state&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-current-language&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-current-navigation&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-current-timeline-position&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-current-video-position&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-label-collection&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-label-collections&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-timeline-cleanup&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-timeline-uri&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-translation&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-video-cleanup&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-video-url&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-complete&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-container-request&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-current-timeline-change&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-duration-request&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-duration&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-firstframe&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-pause-request&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-pause&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-play-request&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-play-toggle-request&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-play&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-request-current-timeline&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-resize-request&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-resize&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-restart&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-seek-request&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-seek&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-seeked&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-stop-request&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-stop&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-time&quot;</span><br/>        <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;video-complete&quot;</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">eventbus</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/IEventbus.html" class="tsd-signature-type tsd-kind-interface">IEventbus</a><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">eventName</span><span class="tsd-signature-symbol">:</span> <a class="tsd-signature-type tsd-kind-type-parameter" href="BaseController.html#addlistenere">E</a><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">handler</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">this</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">this</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-symbol">...</span><span class="tsd-kind-parameter">args</span><span class="tsd-signature-symbol">:</span> <a href="../types/EventMap.html" class="tsd-signature-type tsd-kind-type-alias">EventMap</a><span class="tsd-signature-symbol">[</span><a class="tsd-signature-type tsd-kind-type-parameter" href="BaseController.html#addlistenere">E</a><span class="tsd-signature-symbol">]</span><span class="tsd-signature-symbol">)</span> <span class="tsd-signature-symbol">=&gt;</span> <span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">void</span><a href="#addlistener-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-description">
+<div class="tsd-comment tsd-typography"><p>Register event listener with automatic binding and cleanup tracking</p>
+</div>
+<section class="tsd-panel">
+<h4>Type Parameters</h4>
+<ul class="tsd-type-parameter-list">
+<li><span id="addlistenere"><span class="tsd-kind-type-parameter">E</span> <span class="tsd-signature-keyword">extends</span> <br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;before-request-timeline-uri&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;before-request-video-url&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;dom-mutation&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;engine-command-error&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;engine-error&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;highlight-navigation&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;language-change&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;navigate-to-video-url&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;push-history-state&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-current-language&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-current-navigation&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-current-timeline-position&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-current-video-position&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-label-collection&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-label-collections&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-timeline-cleanup&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-timeline-uri&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-translation&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-video-cleanup&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;request-video-url&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-complete&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-container-request&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-current-timeline-change&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-duration-request&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-duration&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-firstframe&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-pause-request&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-pause&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-play-request&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-play-toggle-request&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-play&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-request-current-timeline&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-resize-request&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-resize&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-restart&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-seek-request&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-seek&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-seeked&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-stop-request&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-stop&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;timeline-time&quot;</span><br/>    <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;video-complete&quot;</span></span></li></ul></section>
+<div class="tsd-parameters">
+<h4 class="tsd-parameters-title">Parameters</h4>
+<ul class="tsd-parameter-list">
+<li><span><span class="tsd-kind-parameter">eventbus</span>: <a href="../interfaces/IEventbus.html" class="tsd-signature-type tsd-kind-interface">IEventbus</a></span>
+<div class="tsd-comment tsd-typography"><p>The eventbus to register with</p>
+</div></li>
+<li><span><span class="tsd-kind-parameter">eventName</span>: <a class="tsd-signature-type tsd-kind-type-parameter" href="BaseController.html#addlistenere">E</a></span>
+<div class="tsd-comment tsd-typography"><p>Name of the event to listen for</p>
+</div></li>
+<li><span><span class="tsd-kind-parameter">handler</span>: <span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">this</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">this</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-symbol">...</span><span class="tsd-kind-parameter">args</span><span class="tsd-signature-symbol">:</span> <a href="../types/EventMap.html" class="tsd-signature-type tsd-kind-type-alias">EventMap</a><span class="tsd-signature-symbol">[</span><a class="tsd-signature-type tsd-kind-type-parameter" href="BaseController.html#addlistenere">E</a><span class="tsd-signature-symbol">]</span><span class="tsd-signature-symbol">)</span> <span class="tsd-signature-symbol">=&gt;</span> <span class="tsd-signature-type">void</span></span>
+<div class="tsd-comment tsd-typography"><p>Event handler function (will be bound to this controller).
+Its parameters must match the event's argument tuple.</p>
+</div></li></ul></div>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">void</span></h4><aside class="tsd-sources">
+<p>Inherited from <a href="BaseController.html">BaseController</a>.<a href="BaseController.html#addlistener">addListener</a></p>
+<ul>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/base-controller.ts#L76">controllers/base-controller.ts:76</a></li></ul></aside></div></li></ul></section>
+<section class="tsd-panel tsd-member tsd-is-protected tsd-is-inherited">
+<h3 class="tsd-anchor-link" id="addparametertarget"><code class="tsd-tag">Protected</code><span>add<wbr/>Parameter<wbr/>Target</span><a href="#addparametertarget" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<ul class="tsd-signatures tsd-is-protected tsd-is-inherited">
+<li class="tsd-is-inherited">
+<div class="tsd-signature tsd-anchor-link" id="addparametertarget-1"><span class="tsd-kind-call-signature">addParameterTarget</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">services</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/IEngineServices.html" class="tsd-signature-type tsd-kind-interface">IEngineServices</a><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">name</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">target</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/IParameterTarget.html" class="tsd-signature-type tsd-kind-interface">IParameterTarget</a><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">void</span><a href="#addparametertarget-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-description">
+<div class="tsd-comment tsd-typography"><p>Register an object as a parameter target of the engine's parameter
+registry (see <code>IEngineServices.getParameterRegistry</code>), so the
+<code>setParameter</code> and <code>animateParameter</code> operations can drive it by name.
+The remover joins the event listeners, so <a href="BaseController.html#detach" class="tsd-kind-method">BaseController.detach</a>,
+and the detach that <a href="BaseController.html#beginattach" class="tsd-kind-method">BaseController.beginAttach</a> runs when the
+controller is attached again, unregister the target.</p>
+</div>
+<div class="tsd-parameters">
+<h4 class="tsd-parameters-title">Parameters</h4>
+<ul class="tsd-parameter-list">
+<li><span><span class="tsd-kind-parameter">services</span>: <a href="../interfaces/IEngineServices.html" class="tsd-signature-type tsd-kind-interface">IEngineServices</a></span>
+<div class="tsd-comment tsd-typography"><p>The engine services passed to <code>attach</code></p>
+</div></li>
+<li><span><span class="tsd-kind-parameter">name</span>: <span class="tsd-signature-type">string</span></span>
+<div class="tsd-comment tsd-typography"><p>The name configuration uses to address the target; unique
+per engine</p>
+</div></li>
+<li><span><span class="tsd-kind-parameter">target</span>: <a href="../interfaces/IParameterTarget.html" class="tsd-signature-type tsd-kind-interface">IParameterTarget</a></span>
+<div class="tsd-comment tsd-typography"><p>The target; its <code>setParameter</code> is called synchronously,
+during a frame for animated parameters</p>
+</div></li></ul></div>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">void</span></h4>
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws-1">Throws<a href="#throws-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error when the name is already registered, when the target has
+no <code>setParameter</code> method, or when the engine was destroyed or there is
+no engine (linting)</p>
+</div>
+<div class="tsd-tag-example">
+<h4 class="tsd-anchor-link" id="example-2">Example<a href="#example-2" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><pre><code class="typescript"><span class="hl-6">class</span><span class="hl-0"> </span><span class="hl-12">SceneController</span><span class="hl-0"> </span><span class="hl-6">extends</span><span class="hl-0"> </span><span class="hl-12">BaseController</span><span class="hl-0">&lt;</span><span class="hl-12">ISceneOperationData</span><span class="hl-0">&gt; {</span><br/><span class="hl-0">  </span><span class="hl-8">name</span><span class="hl-0"> = </span><span class="hl-3">&#39;SceneController&#39;</span><span class="hl-0">;</span><br/><br/><span class="hl-0">  </span><span class="hl-10">init</span><span class="hl-0">(</span><span class="hl-8">operationData</span><span class="hl-0">: </span><span class="hl-12">ISceneOperationData</span><span class="hl-0">): </span><span class="hl-12">void</span><span class="hl-0"> {</span><br/><span class="hl-0">    </span><span class="hl-6">this</span><span class="hl-0">.</span><span class="hl-8">operationData</span><span class="hl-0"> = {...</span><span class="hl-8">operationData</span><span class="hl-0">};</span><br/><span class="hl-0">  }</span><br/><br/><span class="hl-0">  </span><span class="hl-10">attach</span><span class="hl-0">(</span><span class="hl-8">eventbus</span><span class="hl-0">: </span><span class="hl-12">IEventbus</span><span class="hl-0">, </span><span class="hl-8">services</span><span class="hl-0">: </span><span class="hl-12">IEngineServices</span><span class="hl-0">): </span><span class="hl-12">void</span><span class="hl-0"> {</span><br/><span class="hl-0">    </span><span class="hl-6">this</span><span class="hl-0">.</span><span class="hl-10">beginAttach</span><span class="hl-0">(</span><span class="hl-8">eventbus</span><span class="hl-0">);</span><br/><span class="hl-0">    </span><span class="hl-6">this</span><span class="hl-0">.</span><span class="hl-10">addParameterTarget</span><span class="hl-0">(</span><span class="hl-8">services</span><span class="hl-0">, </span><span class="hl-3">&#39;globe&#39;</span><span class="hl-0">, {</span><br/><span class="hl-0">      </span><span class="hl-8">parameterNames:</span><span class="hl-0"> [</span><span class="hl-3">&#39;cameraDistance&#39;</span><span class="hl-0">],</span><br/><span class="hl-0">      </span><span class="hl-10">setParameter</span><span class="hl-8">:</span><span class="hl-0"> (</span><span class="hl-8">name</span><span class="hl-0">, </span><span class="hl-8">value</span><span class="hl-0">) </span><span class="hl-6">=&gt;</span><span class="hl-0"> {</span><br/><span class="hl-0">        </span><span class="hl-6">this</span><span class="hl-0">.</span><span class="hl-8">cameraDistance</span><span class="hl-0"> = </span><span class="hl-8">value</span><span class="hl-0"> </span><span class="hl-7">as</span><span class="hl-0"> </span><span class="hl-12">number</span><span class="hl-0">;</span><br/><span class="hl-0">      },</span><br/><span class="hl-0">    });</span><br/><span class="hl-0">  }</span><br/><span class="hl-0">}</span>
+</code><button type="button">Copy</button></pre>
+
+</div></div><aside class="tsd-sources">
+<p>Inherited from <a href="BaseController.html">BaseController</a>.<a href="BaseController.html#addparametertarget">addParameterTarget</a></p>
+<ul>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/base-controller.ts#L174">controllers/base-controller.ts:174</a></li></ul></aside></div></li></ul></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="attach"><span>attach</span><a href="#attach" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<ul class="tsd-signatures">
+<li class="">
+<div class="tsd-signature tsd-anchor-link" id="attach-1"><span class="tsd-kind-call-signature">attach</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">eventbus</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/IEventbus.html" class="tsd-signature-type tsd-kind-interface">IEventbus</a><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">services</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/IEngineServices.html" class="tsd-signature-type tsd-kind-interface">IEngineServices</a><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span><a href="#attach-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-description">
+<div class="tsd-comment tsd-typography"><p>Looks up the renderer class, creates the canvas and its context inside
+the selected element, and resolves once the renderer's <code>setup</code> has
+settled, so an init action, and <code>engine.init()</code>, wait for shader
+compilation and texture loads.</p>
+<p>There is no timeout: a <code>setup</code> that never settles holds the init action,
+and with it <code>engine.init()</code>, forever.</p>
+<p>The canvas (class <code>eligius-canvas</code>) is the first child of the selected
+element and fills its padding box. A host whose computed position is
+<code>static</code> is made <code>position: relative</code> while attached, so the canvas and
+absolutely positioned children share its origin.</p>
+<p>The size observers (see &quot;Size and pixel ratio&quot; in the class
+documentation) are installed before <code>setup</code> runs, so a resize during
+<code>setup</code> is not missed: when the size changed by the time <code>setup</code>
+resolved, the renderer's <code>resize</code> is called once before the first frame.</p>
+<p>Once <code>setup</code> resolved, the controller subscribes to the engine's frames
+(<code>'render'</code> phase), registers the <code>target</code> (when given) with the
+parameter registry and requests a frame, so the first picture is drawn
+also while the engine is paused.</p>
+</div>
+<div class="tsd-parameters">
+<h4 class="tsd-parameters-title">Parameters</h4>
+<ul class="tsd-parameter-list">
+<li><span><span class="tsd-kind-parameter">eventbus</span>: <a href="../interfaces/IEventbus.html" class="tsd-signature-type tsd-kind-interface">IEventbus</a></span>
+<div class="tsd-comment tsd-typography"><p>The engine's eventbus, passed to the renderer's
+constructor and <code>setup</code>, and used to report render errors</p>
+</div></li>
+<li><span><span class="tsd-kind-parameter">services</span>: <a href="../interfaces/IEngineServices.html" class="tsd-signature-type tsd-kind-interface">IEngineServices</a></span>
+<div class="tsd-comment tsd-typography"><p>The engine's services, used to look up the renderer
+class, passed to <code>setup</code>, and used for frames and the parameter target</p>
+</div></li></ul></div>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><p>a promise that resolves after the renderer's <code>setup</code> resolved</p>
+
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws-2">Throws<a href="#throws-2" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error (as a rejection) when no element is selected, the renderer
+name is not provided or is not a renderer class, its <code>contextType</code> is
+unknown, the context cannot be created, its <code>setup</code> rejects, the
+controller is detached before <code>setup</code> settled, or a parameter target
+named <code>target</code> is already registered</p>
+</div></div><aside class="tsd-sources">
+<p>Overrides <a href="BaseController.html">BaseController</a>.<a href="BaseController.html#attach">attach</a></p>
+<ul>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/canvas-controller.ts#L391">controllers/canvas-controller.ts:391</a></li></ul></aside></div></li></ul></section>
+<section class="tsd-panel tsd-member tsd-is-protected tsd-is-inherited">
+<h3 class="tsd-anchor-link" id="beginattach"><code class="tsd-tag">Protected</code><span>begin<wbr/>Attach</span><a href="#beginattach" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<ul class="tsd-signatures tsd-is-protected tsd-is-inherited">
+<li class="tsd-is-inherited">
+<div class="tsd-signature tsd-anchor-link" id="beginattach-1"><span class="tsd-kind-call-signature">beginAttach</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">eventbus</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/IEventbus.html" class="tsd-signature-type tsd-kind-interface">IEventbus</a><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">void</span><a href="#beginattach-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-description">
+<div class="tsd-comment tsd-typography"><p>Call at the start of <code>attach</code>. When the controller is still attached, it
+is detached first, so attaching twice replaces the previous attachment
+instead of registering every listener (and any DOM it builds) twice.</p>
+</div>
+<div class="tsd-parameters">
+<h4 class="tsd-parameters-title">Parameters</h4>
+<ul class="tsd-parameter-list">
+<li><span><span class="tsd-kind-parameter">eventbus</span>: <a href="../interfaces/IEventbus.html" class="tsd-signature-type tsd-kind-interface">IEventbus</a></span>
+<div class="tsd-comment tsd-typography"><p>The eventbus passed to <code>attach</code></p>
+</div></li></ul></div>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">void</span></h4><aside class="tsd-sources">
+<p>Inherited from <a href="BaseController.html">BaseController</a>.<a href="BaseController.html#beginattach">beginAttach</a></p>
+<ul>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/base-controller.ts#L190">controllers/base-controller.ts:190</a></li></ul></aside></div></li></ul></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="detach"><span>detach</span><a href="#detach" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<ul class="tsd-signatures">
+<li class="">
+<div class="tsd-signature tsd-anchor-link" id="detach-1"><span class="tsd-kind-call-signature">detach</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">eventbus</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/IEventbus.html" class="tsd-signature-type tsd-kind-interface">IEventbus</a><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">void</span><a href="#detach-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-description">
+<div class="tsd-comment tsd-typography"><p>Releases the attachment: aborts the renderer's signal, removes listeners,
+frame subscriptions and the parameter target, disposes the renderer once
+its <code>setup</code> has settled, loses a WebGL context this controller created,
+removes the canvas and restores the host's inline position.</p>
+<p>Idempotent and safe after a partial attach. Every step runs even when an
+earlier one throws. A renderer whose <code>setup</code> or context restore is still
+running is disposed once that settled.</p>
+</div>
+<div class="tsd-parameters">
+<h4 class="tsd-parameters-title">Parameters</h4>
+<ul class="tsd-parameter-list">
+<li><span><span class="tsd-kind-parameter">eventbus</span>: <a href="../interfaces/IEventbus.html" class="tsd-signature-type tsd-kind-interface">IEventbus</a></span>
+<div class="tsd-comment tsd-typography"><p>The engine's eventbus</p>
+</div></li></ul></div>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">void</span></h4>
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws-3">Throws<a href="#throws-3" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>the first error of a step, or an <code>AggregateError</code> when several
+steps threw</p>
+</div></div><aside class="tsd-sources">
+<p>Overrides <a href="BaseController.html">BaseController</a>.<a href="BaseController.html#detach">detach</a></p>
+<ul>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/canvas-controller.ts#L556">controllers/canvas-controller.ts:556</a></li></ul></aside></div></li></ul></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="init"><span>init</span><a href="#init" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<ul class="tsd-signatures">
+<li class="">
+<div class="tsd-signature tsd-anchor-link" id="init-1"><span class="tsd-kind-call-signature">init</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">operationData</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/ICanvasControllerOperationData.html" class="tsd-signature-type tsd-kind-interface">ICanvasControllerOperationData</a><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">void</span><a href="#init-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-description">
+<div class="tsd-comment tsd-typography"><p>Validates the operation data and stores a copy with the defaults
+<code>rendererOptions</code> <code>{}</code>, <code>maxPixelRatio</code> 2 and <code>renderWhenHidden</code> false.</p>
+</div>
+<div class="tsd-parameters">
+<h4 class="tsd-parameters-title">Parameters</h4>
+<ul class="tsd-parameter-list">
+<li><span><span class="tsd-kind-parameter">operationData</span>: <a href="../interfaces/ICanvasControllerOperationData.html" class="tsd-signature-type tsd-kind-interface">ICanvasControllerOperationData</a></span>
+<div class="tsd-comment tsd-typography"><p>The selected element and the renderer settings</p>
+</div></li></ul></div>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">void</span></h4>
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws-4">Throws<a href="#throws-4" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error when <code>renderer</code> is not a non-empty string, when <code>target</code>
+is given and is not a non-empty string, when <code>rendererOptions</code> is given
+and is not a plain object, or when <code>maxPixelRatio</code> is given and is not a
+positive finite number</p>
+</div></div><aside class="tsd-sources">
+<p>Overrides <a href="BaseController.html">BaseController</a>.<a href="BaseController.html#init">init</a></p>
+<ul>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/controllers/canvas-controller.ts#L301">controllers/canvas-controller.ts:301</a></li></ul></aside></div></li></ul></section></section></details></div>
+<div class="col-sidebar">
+<div class="page-menu">
+<div class="tsd-navigation settings">
+<details class="tsd-accordion"><summary class="tsd-accordion-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
+<h3>Settings</h3></summary>
+<div class="tsd-accordion-details">
+<div class="tsd-filter-visibility"><span class="settings-label">Member Visibility</span>
+<ul id="tsd-filter-options">
+<li class="tsd-filter-item"><label class="tsd-filter-input"><input type="checkbox" id="tsd-filter-protected" name="protected"/><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect class="tsd-checkbox-background" width="30" height="30" x="1" y="1" rx="6" fill="none"></rect><path class="tsd-checkbox-checkmark" d="M8.35422 16.8214L13.2143 21.75L24.6458 10.25" stroke="none" stroke-width="3.5" stroke-linejoin="round" fill="none"></path></svg><span>Protected</span></label></li>
+<li class="tsd-filter-item"><label class="tsd-filter-input"><input type="checkbox" id="tsd-filter-inherited" name="inherited" checked/><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect class="tsd-checkbox-background" width="30" height="30" x="1" y="1" rx="6" fill="none"></rect><path class="tsd-checkbox-checkmark" d="M8.35422 16.8214L13.2143 21.75L24.6458 10.25" stroke="none" stroke-width="3.5" stroke-linejoin="round" fill="none"></path></svg><span>Inherited</span></label></li></ul></div>
+<div class="tsd-theme-toggle"><label class="settings-label" for="tsd-theme">Theme</label><select id="tsd-theme"><option value="os">OS</option><option value="light">Light</option><option value="dark">Dark</option></select></div></div></details></div>
+<details open class="tsd-accordion tsd-page-navigation"><summary class="tsd-accordion-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
+<h3>On This Page</h3></summary>
+<div class="tsd-accordion-details">
+<details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Constructors"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Constructors</summary>
+<div><a href="#constructor"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Constructor"><use href="../assets/icons.svg#icon-512"></use></svg><span>constructor</span></a></div></details>
+<details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Properties"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Properties</summary>
+<div><a href="#eventlisteners" class="tsd-is-protected tsd-is-inherited"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>event<wbr/>Listeners</span></a><a href="#isattached" class="tsd-is-protected tsd-is-inherited"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>is<wbr/>Attached</span></a><a href="#name"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>name</span></a><a href="#operationdata" class="tsd-is-inherited"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>operation<wbr/>Data</span></a><a href="#configurationkeys"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>configuration<wbr/>Keys</span></a></div></details>
+<details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Accessors"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Accessors</summary>
+<div><a href="#canvas"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Accessor"><use href="../assets/icons.svg#icon-262144"></use></svg><span>canvas</span></a><a href="#renderer"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Accessor"><use href="../assets/icons.svg#icon-262144"></use></svg><span>renderer</span></a></div></details>
+<details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Methods</summary>
+<div><a href="#addframelistener" class="tsd-is-protected tsd-is-inherited"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>add<wbr/>Frame<wbr/>Listener</span></a><a href="#addlistener" class="tsd-is-protected tsd-is-inherited"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>add<wbr/>Listener</span></a><a href="#addparametertarget" class="tsd-is-protected tsd-is-inherited"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>add<wbr/>Parameter<wbr/>Target</span></a><a href="#attach"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>attach</span></a><a href="#beginattach" class="tsd-is-protected tsd-is-inherited"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>begin<wbr/>Attach</span></a><a href="#detach"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>detach</span></a><a href="#init"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>init</span></a></div></details></div></details></div>
+<div class="site-menu">
+<nav class="tsd-navigation"><a href="../modules.html">eligius</a>
+<ul class="tsd-small-nested-navigation" id="tsd-nav-container">
+<li>Loading...</li></ul></nav></div></div></div><footer>
+<p class="tsd-generator">Generated using <a href="https://typedoc.org/" target="_blank">TypeDoc</a></p></footer>
+<div class="overlay"></div></body></html>

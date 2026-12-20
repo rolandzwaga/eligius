@@ -1,9 +1,9 @@
-import type {IAction} from '@action/types.ts';
+import type {IAction, ITimelineAction} from '@action/types.ts';
 import type {
   IEngineConfiguration,
   IResolvedEngineConfiguration,
 } from '@configuration/types.ts';
-import type {IController} from '@controllers/types.ts';
+import type {IController, IRenderer} from '@controllers/types.ts';
 import type {IEventbus, IEventbusListener} from '@eventbus/types.ts';
 import type {TOperation, TOperationData} from '@operation/types.ts';
 import type {
@@ -11,6 +11,7 @@ import type {
   IPlaylist,
   IPositionSource,
 } from '@timelineproviders/types.ts';
+import type {TEasingName} from '@util/easing.ts';
 import type {IEngineServices} from './engine-services.ts';
 import type {ILocaleManager, TLanguageCode} from './locale/types.ts';
 
@@ -93,6 +94,311 @@ export interface IEngineEventSubscriptionOptions {
 }
 
 /**
+ * Why a frame was delivered.
+ *
+ * - `frame`: a regular frame while playing
+ * - `start`: the first frame after an activation (start, resume, switch activation)
+ * - `pause`, `seek`, `switch`, `stop`: the frame that follows that transport transition
+ * - `loop`: a clocked position source wrapped to the start
+ * - `complete`: a clocked position source ended without looping; the position is the duration
+ * - `gap`: the wall-clock gap between two frames exceeded the maximum frame delta
+ *   (hidden tab, long task)
+ * - `subscribe`: the first frame for a new subscriber while nothing plays
+ * - `invalidate`: a frame requested explicitly while nothing plays
+ */
+export type TFrameCause =
+  | 'frame'
+  | 'start'
+  | 'pause'
+  | 'seek'
+  | 'switch'
+  | 'stop'
+  | 'loop'
+  | 'complete'
+  | 'gap'
+  | 'subscribe'
+  | 'invalidate';
+
+/**
+ * Describes one display frame.
+ *
+ * The engine reuses one object for every frame, so it is only valid during
+ * the handler call. Copy the values you need to keep.
+ */
+export interface IFrameInfo {
+  /**
+   * The animation frame timestamp in milliseconds (`performance.now` timebase).
+   */
+  readonly time: number;
+  /**
+   * The timeline position in seconds, continuous between position source ticks.
+   */
+  readonly position: number;
+  /**
+   * Wall-clock seconds since the previous frame, capped at the maximum frame
+   * delta. 0 for every cause except `frame`.
+   */
+  readonly deltaTime: number;
+  /**
+   * The position minus the position of the previously delivered frame.
+   * 0 when {@link IFrameInfo.jump} is true.
+   */
+  readonly positionDelta: number;
+  /**
+   * The duration of the active timeline in seconds.
+   */
+  readonly duration: number;
+  /**
+   * True while the active position source is playing.
+   */
+  readonly playing: boolean;
+  /**
+   * Why this frame was delivered.
+   */
+  readonly cause: TFrameCause;
+  /**
+   * True when the position did not move continuously since the previous
+   * frame: a seek, switch, stop, loop, gap, or a start from a position other
+   * than the previous frame's. A resume from the paused position is no
+   * jump, although the clock has moved on a little by the `start` frame.
+   * Time-integrated state (particles, physics) should be reset.
+   */
+  readonly jump: boolean;
+  /**
+   * The URI of the active timeline.
+   */
+  readonly timelineUri: string;
+  /**
+   * Returns the progress 0..1 of the timeline action with the given name at
+   * {@link IFrameInfo.position}, as `getActionProgress` computes it
+   * (open ranges end at {@link IFrameInfo.duration}). It depends only on the
+   * position, so it is correct while scrubbing and after a backward seek.
+   *
+   * Timeline action names need not be unique: with several actions of that
+   * name on the current timeline, the one with the greatest start at or
+   * before the position counts, or the first one when none has started.
+   * A name that no timeline has logs one `console.warn` per name, with a
+   * "did you mean" hint; a name that only another timeline has returns
+   * `undefined` silently.
+   *
+   * @param actionName - The name of a timeline action
+   * @returns The progress, or `undefined` when the current timeline has no
+   * timeline action with that name
+   *
+   * @example
+   * ```ts
+   * engine.onFrame(frame => {
+   *   const reveal = frame.progress('Reveal'); // 0.5 halfway through [2, 6]
+   *   if (reveal !== undefined) {
+   *     material.uniforms.reveal.value = reveal;
+   *   }
+   * });
+   * ```
+   */
+  progress(actionName: string): number | undefined;
+}
+
+/**
+ * A synchronous handler that is called once per delivered frame.
+ */
+export type TFrameHandler = (frame: IFrameInfo) => void;
+
+/**
+ * Options for a frame subscription.
+ */
+export interface IFrameSubscriptionOptions {
+  /**
+   * The phase in which the handler runs. In every frame the `update` handlers
+   * run first, then the `render` handlers, then the `overlay` handlers.
+   *
+   * Defaults to `'render'`.
+   */
+  phase?: 'update' | 'render' | 'overlay';
+  /**
+   * Skip `frame` frames whose position did not change. The handler still
+   * gets its first frame, every frame with another cause, and the frame after
+   * a {@link IEligiusEngine.requestFrame} (which a parameter registry
+   * `set()` makes), also while the timeline plays at rest.
+   */
+  onlyOnChange?: boolean;
+}
+
+/**
+ * Schedules frame callbacks. It abstracts `requestAnimationFrame` and
+ * `cancelAnimationFrame`, so tests can inject a manual scheduler.
+ */
+export interface IFrameScheduler {
+  /**
+   * Schedules `callback` for the next frame.
+   *
+   * @param callback - Receives the frame timestamp in milliseconds
+   * @returns A handle for {@link IFrameScheduler.cancelFrame}
+   */
+  requestFrame(callback: (time: number) => void): number;
+  /**
+   * Cancels a callback scheduled with {@link IFrameScheduler.requestFrame}.
+   *
+   * @param handle - The handle returned by `requestFrame`
+   */
+  cancelFrame(handle: number): void;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Frame parameters
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * A value written to a parameter of an {@link IParameterTarget}.
+ *
+ * Animated parameters are numbers or number arrays. An array a target receives
+ * from an animated binding is a buffer the registry reuses on every frame:
+ * copy it when you need to keep it.
+ */
+export type TParameterValue = number | readonly number[] | string | boolean;
+
+/**
+ * An object whose parameters configuration drives by name, frame by frame: a
+ * WebGL scene, a 2D sketch, an SVG morph, an audio visualiser or a controller.
+ * Register it with {@link IParameterRegistry.register}.
+ *
+ * @example
+ * ```ts
+ * services.getParameterRegistry().register('globe', {
+ *   parameterNames: ['cameraDistance'],
+ *   setParameter: (name, value) => {
+ *     scene.cameraDistance = value as number;
+ *   },
+ * });
+ * ```
+ */
+export interface IParameterTarget {
+  /**
+   * Writes one parameter. Called synchronously, during a frame for animated
+   * parameters, so it must be cheap.
+   *
+   * @param name - The parameter name
+   * @param value - The new value
+   */
+  setParameter(name: string, value: TParameterValue): void;
+  /**
+   * The parameter names this target accepts. When given, writing any other
+   * name is an error (with a "did you mean" hint); when left out, every name
+   * is passed on.
+   */
+  readonly parameterNames?: readonly string[];
+}
+
+/**
+ * One animated parameter: a ramp from `from` to `to` over the duration of one
+ * run of a timeline action.
+ */
+export interface IParameterBindingInput {
+  /**
+   * The name the target was (or will be) registered under.
+   */
+  target: string;
+  /**
+   * The parameter name.
+   */
+  parameter: string;
+  /**
+   * The value at progress 0: a number, or a number array of the same length
+   * as `to`.
+   */
+  from: number | readonly number[];
+  /**
+   * The value at progress 1: a number, or a number array of the same length
+   * as `from`.
+   */
+  to: number | readonly number[];
+  /**
+   * The easing applied to the action progress before interpolating.
+   */
+  easing: TEasingName;
+  /**
+   * The timeline action whose progress drives the ramp.
+   */
+  action: ITimelineAction;
+  /**
+   * The run of `action` the binding belongs to: the `runId` of the operation
+   * scope that makes the binding (`action.runId` when its run started). Once
+   * the action ends or starts a new run, the binding is released.
+   */
+  runId: number;
+}
+
+/**
+ * The per-engine registry of parameter targets and animated parameter
+ * bindings, reached through the engine services.
+ *
+ * Bindings are evaluated in the `update` phase of every frame whose position
+ * changed, before render handlers draw. A binding whose action run ended
+ * (the action ended, or ended and restarted) is released in the next frame:
+ * on the same timeline it writes the value for that frame's position once
+ * (`to` after the range, `from` before it), unless an active binding drives
+ * the same parameter. A binding belongs to its action's timeline: a frame of
+ * another timeline (after a switch, also while the old timeline's action is
+ * still ending) releases it without writing. When several active bindings
+ * drive the same parameter of the same target, the one made last wins. A
+ * binding whose target is not registered yet waits for it.
+ */
+export interface IParameterRegistry {
+  /**
+   * Registers a parameter target under a name.
+   *
+   * @param name - The name configuration uses to address the target
+   * @param target - The target
+   * @returns A function that unregisters the target; calling it again does
+   * nothing
+   * @throws Error when the name is already registered, or when the target has
+   * no `setParameter` method
+   */
+  register(name: string, target: IParameterTarget): () => void;
+  /**
+   * Returns the target registered under a name.
+   *
+   * @param name - The target name
+   * @returns The target, or `undefined` when no target has that name
+   */
+  find(name: string): IParameterTarget | undefined;
+  /**
+   * Writes one parameter value immediately, then requests a frame (see
+   * {@link IEligiusEngine.requestFrame}) so the change is drawn also while
+   * the timeline is paused or its position does not move. Writes made while
+   * the registry applies its animated parameters request no frame.
+   *
+   * A `set()` from a `render` or `overlay` frame handler requests another
+   * frame each time, so a handler that calls it on every frame keeps a paused
+   * engine rendering.
+   *
+   * A `set()` on a parameter that an active `animateParameter` binding
+   * drives holds it: the binding does not overwrite the value until the
+   * position next moves (`positionDelta` not 0, or a jump) or a new binding
+   * of that parameter starts, whether the engine is paused or plays at rest.
+   *
+   * @param target - The target name
+   * @param parameter - The parameter name
+   * @param value - The value
+   * @throws Error for an unknown target name, or for a parameter the target's
+   * `parameterNames` does not list, with a "did you mean" hint. A target
+   * whose `parameterNames` is empty has no parameters, so every `set()`
+   * throws.
+   */
+  set(target: string, parameter: string, value: TParameterValue): void;
+  /**
+   * Animates one parameter over a run of a timeline action. The value is
+   * applied in the next frame, also while the engine is paused.
+   *
+   * @param binding - The ramp, its action and run
+   * @returns A function that removes the binding without writing; calling it
+   * again does nothing
+   * @throws Error for an unknown easing, or when `from` and `to` are not both
+   * numbers or number arrays of the same length
+   */
+  bind(binding: IParameterBindingInput): () => void;
+}
+
+/**
  * Options for {@link EligiusEngine}.
  */
 export interface IEligiusEngineOptions {
@@ -106,6 +412,27 @@ export interface IEligiusEngineOptions {
    * Defaults to `Infinity`: every skipped action runs.
    */
   maxCatchUp?: number;
+  /**
+   * Schedules the display frames delivered through
+   * {@link IEligiusEngine.onFrame}. Tests pass a manual scheduler.
+   *
+   * `EngineFactory` passes a scheduler over its window's
+   * `requestAnimationFrame` and `cancelAnimationFrame` when this is left
+   * out (see {@link IEngineFactoryOptions.engineOptions}). An engine
+   * constructed directly without one uses `globalThis.requestAnimationFrame`
+   * and `cancelAnimationFrame`, looked up on the first `onFrame()` call. Either
+   * way, an engine that nobody subscribes to never calls them.
+   */
+  frameScheduler?: IFrameScheduler;
+  /**
+   * Largest `deltaTime` of a frame, in seconds. A larger wall-clock gap
+   * between two frames while playing (a hidden tab, a long task) is
+   * delivered as a `gap` frame with `deltaTime` 0. Must be a positive
+   * finite number.
+   *
+   * Defaults to `0.1`.
+   */
+  maxFrameDelta?: number;
 }
 
 /**
@@ -229,6 +556,10 @@ export interface IEngineFactoryOptions {
   eventbus?: IEventbus;
   /**
    * Options passed to every engine the factory creates.
+   *
+   * Without `frameScheduler`, the factory gives each engine a scheduler over
+   * the factory window's `requestAnimationFrame` and `cancelAnimationFrame`,
+   * so an engine created for an iframe runs on that iframe's frames.
    */
   engineOptions?: IEligiusEngineOptions;
   /**
@@ -343,6 +674,69 @@ export interface IEligiusEngine {
   ): () => void;
 
   // ─────────────────────────────────────────────────────────────────────────
+  // FRAMES
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Subscribe to display frames.
+   *
+   * While the timeline plays the handler is called once per animation frame
+   * with the position between position source updates (action dispatch keeps
+   * its own granularity). Every transport transition delivers one labelled
+   * frame (see {@link TFrameCause}): `start` after the timeline activates,
+   * `pause` at the exact paused position, `stop` at 0, `seek` at the target
+   * once a seek completes and `switch` for the new timeline after
+   * `timelineChange`. No frame is delivered while a seek has not settled or
+   * a timeline switch is in progress. A clocked source (RAF, video) that
+   * wraps delivers a `loop` frame near 0, and one that ends without looping
+   * a final `complete` frame at the duration with `playing: false` (while
+   * `position` is 0); frames before the wrap never pass the duration. Other
+   * sources (keyboard, scroll) deliver ordinary `frame` frames for Home, End
+   * and the page edges. A new subscriber while nothing plays gets one
+   * `subscribe` frame at the resting position.
+   * Frames are delivered on animation frames, never synchronously from a
+   * transport call. Nothing is scheduled while nobody subscribes.
+   *
+   * The frame object is reused: copy the values you need to keep. A handler
+   * that throws is removed and logged once. After `destroy()` this returns a
+   * remover that does nothing, and the handler is never called.
+   *
+   * @param handler - Called synchronously once per delivered frame
+   * @param options - Phase (`update`, `render`, `overlay`) and change filter
+   * @returns A function that removes the handler; calling it again does nothing
+   * @throws Error when no frame scheduler was given and the global
+   * `requestAnimationFrame` is missing
+   *
+   * @example
+   * ```ts
+   * const off = engine.onFrame(frame => {
+   *   if (frame.jump) {
+   *     particles.reset();
+   *   }
+   *   scene.render(frame.position, frame.deltaTime);
+   * });
+   * // later
+   * off();
+   * ```
+   */
+  onFrame(
+    handler: TFrameHandler,
+    options?: IFrameSubscriptionOptions
+  ): () => void;
+
+  /**
+   * Requests one frame for the subscribers, with cause `invalidate`, for
+   * example after resizing a canvas cleared what a paused timeline drew.
+   * Does nothing without subscribers or after `destroy()`.
+   *
+   * While the timeline plays, the next frame comes anyway: it stays an
+   * ordinary `frame` with its real `deltaTime`, but `onlyOnChange`
+   * subscribers receive it also when the position did not move (a scroll or
+   * keyboard timeline at rest).
+   */
+  requestFrame(): void;
+
+  // ─────────────────────────────────────────────────────────────────────────
   // LIFECYCLE
   // ─────────────────────────────────────────────────────────────────────────
 
@@ -370,7 +764,19 @@ export interface IEligiusEngine {
   start(): Promise<void>;
 
   /**
-   * Pause playback
+   * Pause playback. Emits `pause` when the timeline was playing.
+   *
+   * The engine pauses at the exact paused position: clocked sources (RAF,
+   * video) move to the exact paused time on suspend, instead of the last
+   * position update. When the position moved, the engine dispatches up to
+   * it before pausing: the start and end operations of the actions whose
+   * start or end lies between the last update and the paused position run
+   * synchronously at pause time (wall-clock operations such as `animate`
+   * therefore begin during the pause), and `time` is emitted with the
+   * paused position before `pause`. When the position did not move, no
+   * `time` is emitted. While paused, `position`, the `time` listeners and
+   * the started actions agree, and resuming from the same position starts
+   * or ends nothing again.
    */
   pause(): void;
 
@@ -412,7 +818,7 @@ export interface IEligiusEngine {
  *
  * Most hosts do not implement it. `EligiusResourceImporter` provides all of
  * Eligius' own resources, and its constructor accepts custom operations,
- * functions, controllers, templates and JSON (see
+ * functions, controllers, templates, JSON and renderers (see
  * {@link IEligiusResourceRegistrations}). Implement this interface only for
  * resources that cannot be registered that way, such as a custom position
  * source, and delegate the other names to an `EligiusResourceImporter`.
@@ -464,6 +870,14 @@ export interface IResourceImporter extends ISimpleResourceImporter {
    * @returns The system names of the custom functions the importer provides
    */
   getFunctionNames?(): string[];
+  /**
+   * Optional. When present, the configuration resolver rejects these names as
+   * an operation `systemName` and as a timeline provider `systemName`, and
+   * points to the `renderer` property of a `CanvasController`.
+   *
+   * @returns The system names of the renderers the importer provides
+   */
+  getRendererNames?(): string[];
 }
 
 /**
@@ -471,10 +885,52 @@ export interface IResourceImporter extends ISimpleResourceImporter {
  * `EligiusResourceImporter`. The engine constructs a new instance, with
  * the eventbus as its only argument, each time the `getControllerInstance`
  * operation asks for it.
+ *
+ * Every built-in controller declares a static `configurationKeys` list. A
+ * host controller may declare the same static to opt in; without it nothing
+ * changes and its keys stay in the operation data.
+ *
+ * @example
+ * ```typescript
+ * class GaugeController extends BaseController<IGaugeOperationData> {
+ *   static readonly configurationKeys = ['min', 'max'] as const;
+ *   name = 'GaugeController';
+ *
+ *   init(operationData: IGaugeOperationData): void {
+ *     // copy: the keys are deleted from the passed object after attach
+ *     this.operationData = {...operationData};
+ *   }
+ *   // ...
+ * }
+ * ```
  */
-export type TControllerClass = new (
+export type TControllerClass = (new (
   ...args: any[]
-) => IController<TOperationData>;
+) => IController<TOperationData>) & {
+  /**
+   * The operation data keys a configuration sets for this controller, never
+   * a `@dependency` key. After a successful attach, `addControllerToElement`
+   * deletes the ones the configuration set (in the configured operation data
+   * of that step or an earlier one in the list) from the operation data, so
+   * they do not reach later operations in the same list. A value an earlier
+   * operation produced, such as `json` from `loadJson`, stays. A controller that keeps the data it
+   * receives in `init` must therefore copy it. Optional: a controller
+   * without it keeps the old behaviour.
+   */
+  readonly configurationKeys?: readonly string[];
+};
+
+/**
+ * A renderer class that can be registered under `renderers` with a resource
+ * importer, for the `renderer` property of a `CanvasController`. The
+ * controller constructs a new instance with the engine's eventbus as its only
+ * argument.
+ *
+ * Its prototype must have `setup`, `render` and `dispose` methods
+ * (inherited methods count, arrow-function class fields do not), see
+ * {@link IRenderer}.
+ */
+export type TRendererClass = new (eventbus: IEventbus) => IRenderer<any>;
 
 /**
  * Custom resources to register with the `EligiusResourceImporter`, keyed
@@ -483,6 +939,7 @@ export type TControllerClass = new (
  * Every name has to be unique across all the maps. A name that is already
  * provided by Eligius itself (an operation, controller, timeline provider,
  * eventbus export or `EligiusEngine`) is rejected, unless `override` is `true`.
+ * A renderer under a built-in name is rejected even with `override`.
  *
  * @example
  * ```ts
@@ -492,6 +949,7 @@ export type TControllerClass = new (
  *   controllers: {ChartController},
  *   templates: {intro: '<div class="intro"></div>'},
  *   json: {chartData: {labels: ['a', 'b'], values: [1, 2]}},
+ *   renderers: {Globe: GlobeRenderer},
  * });
  * ```
  */
@@ -525,9 +983,18 @@ export interface IEligiusResourceRegistrations {
    */
   json?: Readonly<Record<string, unknown>>;
   /**
+   * Renderer classes for the `renderer` property of a `CanvasController`.
+   * Each value must be a class whose prototype has `setup`, `render` and
+   * `dispose` methods (see {@link IRenderer}). Names are unique across all
+   * the maps, and `override` does not apply: a renderer can never replace a
+   * built-in resource.
+   */
+  renderers?: Readonly<Record<string, TRendererClass>>;
+  /**
    * When `true`, a registered name may replace a resource that Eligius itself
    * provides, for example a custom `selectElement` operation. Defaults to
-   * `false`, so a clash with a built-in name throws.
+   * `false`, so a clash with a built-in name throws. It does not apply to
+   * `renderers`.
    */
   override?: boolean;
 }
@@ -588,7 +1055,8 @@ export type TRegisteredResourceKind =
   | 'function'
   | 'controller'
   | 'template'
-  | 'json';
+  | 'json'
+  | 'renderer';
 
 /**
  * A configuration problem that does not stop the resolver, reported through

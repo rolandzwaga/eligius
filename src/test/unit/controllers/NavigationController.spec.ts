@@ -134,6 +134,23 @@ describe('NavigationController', () => {
       expect(nav3.previous).toBe(nav2);
       expect(nav2.next).toBe(nav3); // nextId reference resolved
     });
+
+    it('given init with operation data, when json is later deleted from that object, then controller.operationData still has json', () => {
+      // given
+      const json = createNavigationData();
+      const operationData: {selectedElement: any; json?: any} = {
+        selectedElement: mockContainer,
+        json,
+      };
+      controller.init(operationData as {selectedElement: any; json: any});
+
+      // test
+      delete operationData.json;
+
+      // expect
+      expect(controller.operationData?.json).toBe(json);
+      expect(controller.operationData?.selectedElement).toBe(mockContainer);
+    });
   });
 
   describe('attach', () => {
@@ -229,6 +246,30 @@ describe('NavigationController', () => {
 
       expect(mockLabelController.detach).toHaveBeenCalledWith(mockEventbus);
       expect(controller.labelControllers.length).toBe(0);
+    });
+
+    it('given a label controller whose attach throws, when the navigation controller is detached, then that label controller is detached too', () => {
+      const failingLabelController = {
+        init: vi.fn(),
+        attach: vi.fn(() => {
+          throw new Error('label attach failed');
+        }),
+        detach: vi.fn(),
+      };
+      mockServices.createInstance.mockImplementation(
+        () => failingLabelController
+      );
+
+      controller.init({
+        selectedElement: mockContainer,
+        json: createNavigationData(),
+      });
+      expect(() => controller.attach(mockEventbus, mockServices)).toThrow(
+        'label attach failed'
+      );
+      controller.detach(mockEventbus);
+
+      expect(failingLabelController.detach).toHaveBeenCalledWith(mockEventbus);
     });
 
     it('should clear the eventbus reference and keep the container so the controller can be re-attached', () => {

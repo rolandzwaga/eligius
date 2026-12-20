@@ -1,0 +1,69 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://rolandzwaga.github.io/eligius/jsonschema/operations/set-parameter.json",
+  "type": "object",
+  "title": "setParameter Operation",
+  "description": "Schema for the setParameter operation",
+  "required": [
+    "id",
+    "systemName",
+    "operationData"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Unique identifier for the operation"
+    },
+    "systemName": {
+      "const": "setParameter",
+      "description": "The operation system name"
+    },
+    "operationData": {
+      "type": "object",
+      "description": "Operation-specific configuration data",
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "The name the parameter target was registered under (by a controller through `addParameterTarget`, or by the host with `services.getParameterRegistry().register`)."
+        },
+        "parameter": {
+          "type": "string",
+          "description": "The name of the parameter to set on the target."
+        },
+        "value": {
+          "$ref": "#/definitions/TParameterValue",
+          "description": "The value to write: a number, an array of numbers, a string or a boolean."
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "target",
+        "parameter",
+        "value"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "TParameterValue": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "boolean"
+        }
+      ],
+      "description": "A value written to a parameter of an  {@link  IParameterTarget } .\n\nAnimated parameters are numbers or number arrays. An array a target receives from an animated binding is a buffer the registry reuses on every frame: copy it when you need to keep it."
+    }
+  }
+}

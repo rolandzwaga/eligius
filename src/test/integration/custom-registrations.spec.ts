@@ -1,13 +1,26 @@
 import {ConfigurationFactory} from '@configuration/api/index.ts';
-import type {IController} from '@controllers/types.ts';
+import type {
+  ICanvasSize,
+  IController,
+  IRenderer,
+  IRendererContext,
+} from '@controllers/types.ts';
 import {Eventbus, type IEventbus} from '@eventbus/index.ts';
-import {EligiusResourceImporter} from '@importer/index.ts';
+import {
+  createImporter as createMinimalImporter,
+  EligiusResourceImporter,
+} from '@importer/index.ts';
 import type {IOperationScope, TOperation} from '@operation/types.ts';
 import $ from 'jquery';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {EngineFactory} from '@/engine-factory.ts';
-import {EngineServices} from '@/engine-services.ts';
-import type {IEngineFactoryResult} from '@/types.ts';
+import {EngineServices, type IEngineServices} from '@/engine-services.ts';
+import {BaseController} from '@/index.ts';
+import type {
+  IEngineFactoryResult,
+  IFrameInfo,
+  TRendererClass,
+} from '@/types.ts';
 
 /**
  * Custom operations, functions, controllers, templates and JSON registered with
@@ -195,5 +208,61 @@ describe('Custom registrations through EngineFactory (integration)', () => {
     expect(services.getImport('empty')).toBe('');
     expect(services.getImport('off')).toBe(false);
     expect(() => services.getImport('missing')).toThrow();
+  });
+
+  test('given a host class extending BaseController, when it is registered under controllers, then registration succeeds', () => {
+    // given: only init and attach are its own; detach is inherited
+    class HostFrameController extends BaseController<Record<string, unknown>> {
+      name = 'HostFrameController';
+      init(operationData: Record<string, unknown>) {
+        this.operationData = operationData;
+      }
+      attach(bus: IEventbus, services: IEngineServices) {
+        this.beginAttach(bus);
+        this.addFrameListener(services, () => {});
+      }
+    }
+
+    // test
+    const importer = new EligiusResourceImporter({
+      controllers: {HostFrameController},
+    });
+
+    // expect
+    expect(importer.getControllerNames()).toContain('HostFrameController');
+    expect(importer.import('HostFrameController')).toEqual({
+      HostFrameController,
+    });
+  });
+
+  test('given the default importer, when its controller names are listed, then BaseController is not a built-in controller', () => {
+    const names = new EligiusResourceImporter().getControllerNames();
+
+    expect(names).not.toContain('BaseController');
+    expect(names).toContain('LabelController');
+  });
+
+  test('given a renderer class whose setup, render and dispose are inherited from a base class, when it is registered under renderers, then registration succeeds', () => {
+    // given: the subclass declares only an optional hook of its own
+    abstract class BaseRenderer implements IRenderer<WebGL2RenderingContext> {
+      readonly contextType = 'webgl2' as const;
+      setup(_context: IRendererContext<WebGL2RenderingContext>): void {}
+      render(_frame: IFrameInfo): void {}
+      dispose(): void {}
+    }
+    class GlobeRenderer extends BaseRenderer {
+      resize(_size: Readonly<ICanvasSize>): void {}
+    }
+    const renderers: Record<string, TRendererClass> = {Globe: GlobeRenderer};
+
+    // test
+    const importer = new EligiusResourceImporter({renderers});
+    const minimal = createMinimalImporter({renderers});
+
+    // expect
+    expect(importer.getRendererNames()).toEqual(['Globe']);
+    expect(importer.import('Globe')).toEqual({Globe: GlobeRenderer});
+    expect(minimal.getRendererNames?.()).toEqual(['Globe']);
+    expect(minimal.import('Globe')).toEqual({Globe: GlobeRenderer});
   });
 });

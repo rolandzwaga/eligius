@@ -1,5 +1,7 @@
+import {RafPositionSource} from '@timelineproviders/position-sources/raf-position-source.ts';
 import {
   type IPositionSource,
+  isFramePositionSource,
   isSeekable,
   type TSourceState,
 } from '@timelineproviders/types.ts';
@@ -45,5 +47,24 @@ describe('isSeekable', () => {
     const source = Object.assign(new SeekableSource(), createPositionSource());
 
     expect(isSeekable(source)).toBe(true);
+  });
+});
+
+describe('isFramePositionSource', () => {
+  test('given a RafPositionSource, when checked, then it is a frame position source', () => {
+    const source = new RafPositionSource({duration: 10});
+
+    expect(isFramePositionSource(source)).toBe(true);
+    source.destroy();
+  });
+
+  test('given a plain IPositionSource object, when checked, then it is not a frame position source', () => {
+    expect(isFramePositionSource(createPositionSource())).toBe(false);
+  });
+
+  test('given a position source whose getFramePosition is not a function, when checked, then it is not a frame position source', () => {
+    expect(
+      isFramePositionSource(createPositionSource({getFramePosition: 1}))
+    ).toBe(false);
   });
 });

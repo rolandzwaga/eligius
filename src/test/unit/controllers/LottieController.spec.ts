@@ -1,9 +1,16 @@
 import {LottieController} from '@controllers/lottie-controller.js';
 import type {IEventbus} from '@eventbus/types.js';
+import {createMockTimelineAction} from '@test/fixtures/action-factory.ts';
+import {
+  createMockServices,
+  type IMockServicesHelpers,
+  type TMockServices,
+} from '@test/fixtures/engine-services-factory.ts';
 import {createMockEventbus} from '@test/fixtures/eventbus-factory.js';
 import {createMockJQueryElement} from '@test/fixtures/jquery-factory.js';
 import type {LottiePlayer} from 'lottie-web';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
+import type {IEngineServices} from '@/engine-services.ts';
 
 // One shared lottie-web module object, so a test that swaps the mock with
 // vi.doMock can restore exactly the same module afterwards.
@@ -68,11 +75,13 @@ describe('LottieController', () => {
   let controller: LottieController;
   let mockEventbus: IEventbus;
   let mockElement: any;
+  let services: TMockServices & IEngineServices & IMockServicesHelpers;
 
   beforeEach(() => {
     vi.clearAllMocks();
     controller = new LottieController();
     mockEventbus = createMockEventbus();
+    services = createMockServices();
     mockElement = createMockJQueryElement();
   });
 
@@ -187,7 +196,7 @@ describe('LottieController', () => {
       };
 
       controller.init(operationData);
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       expect(controller.animationItem).toBeDefined();
       expect(controller.animationItem).not.toBeNull();
@@ -222,7 +231,7 @@ describe('LottieController', () => {
       controller.labelData = {label1: {}};
 
       controller.init(operationData);
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       expect(mockEventbus.request).toHaveBeenCalledWith(
         'request-current-language'
@@ -258,7 +267,7 @@ describe('LottieController', () => {
       controller.labelData = {label1: {}};
 
       controller.init(operationData);
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       expect(mockEventbus.on).toHaveBeenCalledWith(
         'language-change',
@@ -267,14 +276,16 @@ describe('LottieController', () => {
     });
 
     it('should handle missing operationData gracefully', async () => {
-      await expect(controller.attach(mockEventbus)).resolves.toBeUndefined();
+      await expect(
+        controller.attach(mockEventbus, services)
+      ).resolves.toBeUndefined();
       expect(lottie.loadAnimation).not.toHaveBeenCalled();
     });
 
     it('given an initialised controller, when attach is called, then it returns a promise and the animation exists once it resolves', async () => {
       controller.init(createOperationData());
 
-      const result = controller.attach(mockEventbus);
+      const result = controller.attach(mockEventbus, services);
 
       expect(result).toBeInstanceOf(Promise);
       await result;
@@ -289,7 +300,7 @@ describe('LottieController', () => {
         labelIds: ['title'],
       });
 
-      const pending = controller.attach(mockEventbus);
+      const pending = controller.attach(mockEventbus, services);
       controller.detach(mockEventbus);
       await pending;
 
@@ -320,7 +331,7 @@ describe('LottieController', () => {
 
         const freshController = new FreshController();
         freshController.init(createOperationData());
-        await freshController.attach(mockEventbus);
+        await freshController.attach(mockEventbus, services);
 
         expect(factory).toHaveBeenCalledTimes(1);
         expect(lottie.loadAnimation).toHaveBeenCalledTimes(1);
@@ -336,14 +347,14 @@ describe('LottieController', () => {
         const FreshController = await importFreshController();
         const first = new FreshController();
         first.init(createOperationData());
-        await first.attach(mockEventbus);
+        await first.attach(mockEventbus, services);
         vi.doMock('lottie-web', () => {
           throw new Error('lottie-web must not be imported twice');
         });
 
         const second = new FreshController();
         second.init(createOperationData());
-        await second.attach(mockEventbus);
+        await second.attach(mockEventbus, services);
 
         expect(factory).toHaveBeenCalledTimes(1);
         expect(lottie.loadAnimation).toHaveBeenCalledTimes(2);
@@ -361,10 +372,31 @@ describe('LottieController', () => {
         const freshController = new FreshController();
         freshController.init(createOperationData());
 
-        await expect(freshController.attach(mockEventbus)).rejects.toThrow(
+        await expect(
+          freshController.attach(mockEventbus, services)
+        ).rejects.toThrow(
           /LottieController requires the optional peer dependency 'lottie-web'/
         );
         expect(freshController.animationItem).toBeNull();
+      } finally {
+        restoreLottieMock();
+      }
+    });
+
+    it("given target 'intro' and lottie-web fails to load, when attach rejects, then 'intro' is no longer registered", async () => {
+      vi.doMock('lottie-web', () => {
+        throw new Error("Cannot find package 'lottie-web'");
+      });
+      try {
+        const FreshController = await importFreshController();
+        const freshController = new FreshController();
+        freshController.init({...createOperationData(), target: 'intro'});
+
+        await expect(
+          freshController.attach(mockEventbus, services)
+        ).rejects.toThrow(/lottie-web/);
+
+        expect(services.getParameterRegistry().find('intro')).toBeUndefined();
       } finally {
         restoreLottieMock();
       }
@@ -385,7 +417,7 @@ describe('LottieController', () => {
       };
 
       controller.init(operationData);
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       expect(lottie.loadAnimation).toHaveBeenCalledTimes(1);
       expect(controller.animationItem!.destroy).not.toHaveBeenCalled();
@@ -407,9 +439,9 @@ describe('LottieController', () => {
       };
 
       controller.init(operationData);
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
       controller.detach(mockEventbus);
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       expect(lottie.loadAnimation).toHaveBeenCalledTimes(2);
       expect(controller.animationItem).not.toBeNull();
@@ -432,7 +464,7 @@ describe('LottieController', () => {
       };
 
       controller.init(operationData);
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       const animationItem = controller.animationItem!;
       const destroySpy = vi.spyOn(animationItem, 'destroy');
@@ -460,7 +492,7 @@ describe('LottieController', () => {
       };
 
       controller.init(operationData);
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       const animationItem = controller.animationItem!;
       const destroySpy = vi.spyOn(animationItem, 'destroy');
@@ -489,7 +521,7 @@ describe('LottieController', () => {
       };
 
       controller.init(operationData);
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       const animationItem = controller.animationItem!;
       const destroySpy = vi.spyOn(animationItem, 'destroy');
@@ -518,7 +550,7 @@ describe('LottieController', () => {
       };
 
       controller.init(operationData);
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       const animationItem = controller.animationItem!;
       const destroySpy = vi.spyOn(animationItem, 'destroy');
@@ -555,7 +587,7 @@ describe('LottieController', () => {
       };
 
       controller.init(operationData);
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       const playSegmentsSpy = vi.spyOn(
         controller.animationItem!,
@@ -594,7 +626,7 @@ describe('LottieController', () => {
 
       controller.labelData = {label1: {}};
       controller.init(operationData);
-      await controller.attach(testEventbus);
+      await controller.attach(testEventbus, services);
 
       // Verify event listeners were registered
       expect(testEventbus.on).toHaveBeenCalled();
@@ -633,7 +665,7 @@ describe('LottieController', () => {
 
       controller.labelData = {label1: {}};
       controller.init(operationData);
-      await controller.attach(testEventbus);
+      await controller.attach(testEventbus, services);
 
       // Animation should be created with replaced text
       expect(controller.animationItem).toBeDefined();
@@ -657,7 +689,7 @@ describe('LottieController', () => {
 
       controller.labelData = {label1: {'en-US': 'Hello'}};
       controller.init(operationData);
-      await controller.attach(testEventbus);
+      await controller.attach(testEventbus, services);
 
       expect(controller.currentLanguage).toBe('en-US');
     });
@@ -692,7 +724,7 @@ describe('LottieController', () => {
         label1: {'en-US': 'Hello', 'nl-NL': 'Hallo'},
       };
       controller.init(operationData);
-      await controller.attach(testEventbus);
+      await controller.attach(testEventbus, services);
 
       // Verify handler was captured
       expect(languageChangeHandler).not.toBeNull();
@@ -727,7 +759,9 @@ describe('LottieController', () => {
 
       controller.init(createLabelOperationData(['title'], '!!title!!'));
 
-      await expect(controller.attach(mockEventbus)).resolves.toBeUndefined();
+      await expect(
+        controller.attach(mockEventbus, services)
+      ).resolves.toBeUndefined();
       expect(lastAnimationData().animationData.text).toBe('Hi');
     });
 
@@ -740,7 +774,7 @@ describe('LottieController', () => {
       controller.init(
         createLabelOperationData(['title', 'missing'], '!!title!! !!missing!!')
       );
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       expect(lastAnimationData().animationData.text).toBe('Hallo !!missing!!');
     });
@@ -750,7 +784,7 @@ describe('LottieController', () => {
       mockEventbus.onRequest('request-translation', () => 'Say "hi" \\o/');
 
       controller.init(createLabelOperationData(['title'], '!!title!!'));
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       expect(lastAnimationData().animationData.text).toBe('Say "hi" \\o/');
     });
@@ -763,7 +797,7 @@ describe('LottieController', () => {
       );
 
       controller.init(createLabelOperationData(['title'], '!!title!!'));
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
       expect(lastAnimationData().animationData.text).toBe('Hello');
 
       language = 'nl-NL';
@@ -779,7 +813,7 @@ describe('LottieController', () => {
       ]);
 
       controller.init(createLabelOperationData(['__proto__'], 'x'));
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       expect(({} as any).polluted).toBeUndefined();
     });
@@ -811,7 +845,7 @@ describe('LottieController', () => {
       const {url: _url, ...operationData} = createOperationData();
 
       expect(() => controller.init(operationData)).not.toThrow();
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       expect(lottie.loadAnimation).toHaveBeenCalledTimes(1);
     });
@@ -843,7 +877,7 @@ describe('LottieController', () => {
       };
 
       controller.init(operationData);
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       // Verify find and attr were called
       expect(mockElement.find).toHaveBeenCalledWith('svg');
@@ -868,7 +902,7 @@ describe('LottieController', () => {
     const attachWithLabels = async () => {
       mockEventbus.onRequest('request-current-language', () => 'en-US');
       controller.init({...createOperationData(), labelIds: ['title']});
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
     };
 
     it.each([
@@ -903,7 +937,7 @@ describe('LottieController', () => {
         labelIds: ['title'],
         url: 'animation[freeze=10].json',
       });
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       mockEventbus.broadcast('language-change', ['nl-NL']);
 
@@ -918,8 +952,8 @@ describe('LottieController', () => {
       controller.init({...createOperationData(), labelIds: ['title']});
 
       await Promise.all([
-        controller.attach(mockEventbus),
-        controller.attach(mockEventbus),
+        controller.attach(mockEventbus, services),
+        controller.attach(mockEventbus, services),
       ]);
 
       expect(lottie.loadAnimation).toHaveBeenCalledTimes(1);
@@ -938,7 +972,7 @@ describe('LottieController', () => {
         iefallback: {v: 'ie'},
       });
 
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       expect(
         (vi.mocked(lottie.loadAnimation).mock.calls[0][0] as any).animationData
@@ -954,12 +988,206 @@ describe('LottieController', () => {
       };
       controller.init({...createOperationData(), renderer});
 
-      await controller.attach(mockEventbus);
+      await controller.attach(mockEventbus, services);
 
       const config = vi.mocked(lottie.loadAnimation).mock.calls[0][0] as any;
       expect(config.rendererSettings).toEqual(renderer);
       expect(config.renderer).toBeUndefined();
       expect(config.container).toBe(mockElement[0]);
+    });
+  });
+
+  describe('parameter target', () => {
+    const createItem = (totalFrames: number) => ({
+      destroy: vi.fn(),
+      playSegments: vi.fn(),
+      goToAndStop: vi.fn(),
+      addEventListener: vi.fn(),
+      totalFrames,
+    });
+
+    const registry = () => services.getParameterRegistry();
+
+    const attachWithItem = async (totalFrames = 101) => {
+      const item = createItem(totalFrames);
+      vi.mocked(lottie.loadAnimation).mockReturnValueOnce(item as any);
+      controller.init({...createOperationData(), target: 'intro'});
+      await controller.attach(mockEventbus, services);
+      return item;
+    };
+
+    it("given target 'intro', when attached, then services.getParameterRegistry().find('intro') is defined", async () => {
+      await attachWithItem();
+
+      const target = registry().find('intro');
+      expect(target).toBeDefined();
+      expect(target?.parameterNames).toEqual(['progress', 'frame']);
+    });
+
+    it('given an attached controller with totalFrames 101, when the registry sets progress 0.5, then goToAndStop(50, true) is called', async () => {
+      const item = await attachWithItem(101);
+
+      registry().set('intro', 'progress', 0.5);
+
+      expect(item.goToAndStop).toHaveBeenCalledExactlyOnceWith(50, true);
+    });
+
+    it('given an attached controller with totalFrames 101, when the registry sets progress 0 and 1, then the first and the last frame are shown', async () => {
+      const item = await attachWithItem(101);
+
+      registry().set('intro', 'progress', 0);
+      registry().set('intro', 'progress', 1);
+
+      expect(item.goToAndStop.mock.calls).toEqual([
+        [0, true],
+        [100, true],
+      ]);
+    });
+
+    it('given an attached controller with a target, when the registry sets frame 12, then goToAndStop(12, true) is called', async () => {
+      const item = await attachWithItem();
+
+      registry().set('intro', 'frame', 12);
+
+      expect(item.goToAndStop).toHaveBeenCalledExactlyOnceWith(12, true);
+    });
+
+    it('given a pending lottie import, when frame 10 is set before the item exists, then goToAndStop(10, true) runs once the item is created', async () => {
+      const item = createItem(101);
+      vi.mocked(lottie.loadAnimation).mockReturnValueOnce(item as any);
+      controller.init({...createOperationData(), target: 'intro'});
+
+      const pending = controller.attach(mockEventbus, services);
+      registry().set('intro', 'frame', 10);
+      expect(controller.animationItem).toBeNull();
+      await pending;
+
+      expect(item.goToAndStop).toHaveBeenCalledExactlyOnceWith(10, true);
+    });
+
+    it('given a pending lottie import, when two values are set before the item exists, then only the last one is applied, using the frame count of the created item', async () => {
+      const item = createItem(11);
+      vi.mocked(lottie.loadAnimation).mockReturnValueOnce(item as any);
+      controller.init({...createOperationData(), target: 'intro'});
+
+      const pending = controller.attach(mockEventbus, services);
+      registry().set('intro', 'frame', 3);
+      registry().set('intro', 'progress', 0.5);
+      await pending;
+
+      expect(item.goToAndStop).toHaveBeenCalledExactlyOnceWith(5, true);
+    });
+
+    it('given a value set while lottie-web loads, when detach is called before it has loaded, then a later attach does not apply the value', async () => {
+      const item = createItem(101);
+      vi.mocked(lottie.loadAnimation).mockReturnValueOnce(item as any);
+      controller.init({...createOperationData(), target: 'intro'});
+
+      const pending = controller.attach(mockEventbus, services);
+      registry().set('intro', 'frame', 10);
+      controller.detach(mockEventbus);
+      await pending;
+      await controller.attach(mockEventbus, services);
+
+      expect(item.goToAndStop).not.toHaveBeenCalled();
+    });
+
+    it("given an attached controller with a target, when detached, then find('intro') is undefined", async () => {
+      await attachWithItem();
+
+      controller.detach(mockEventbus);
+
+      expect(registry().find('intro')).toBeUndefined();
+    });
+
+    it('given an attached controller with a target, when attached again, then the target is registered again without a duplicate-name error', async () => {
+      await attachWithItem();
+
+      await expect(
+        controller.attach(mockEventbus, services)
+      ).resolves.toBeUndefined();
+
+      expect(registry().find('intro')).toBeDefined();
+    });
+
+    it('given no target, when attached, then nothing is registered', async () => {
+      controller.init(createOperationData());
+
+      await controller.attach(mockEventbus, services);
+
+      expect(services.getParameterRegistry).not.toHaveBeenCalled();
+    });
+
+    it('given an attached controller with a target, when a parameter gets a value that is not a finite number, then it throws naming the controller and the parameter', async () => {
+      await attachWithItem();
+
+      expect(() => registry().set('intro', 'progress', 'half')).toThrow(
+        'LottieController: parameter \'progress\' needs a finite number, got "half".'
+      );
+      expect(() => registry().set('intro', 'frame', [1, 2])).toThrow(
+        "LottieController: parameter 'frame' needs a finite number, got [1,2]."
+      );
+    });
+
+    it('given an animated progress bound to a running action from 0 to 10, when a frame at position 2.5 arrives, then the quarter frame is shown', async () => {
+      const item = await attachWithItem(101);
+      const action = createMockTimelineAction({start: 0, end: 10});
+      await action.start();
+      registry().bind({
+        target: 'intro',
+        parameter: 'progress',
+        from: 0,
+        to: 1,
+        easing: 'linear',
+        action,
+        runId: action.runId,
+      });
+
+      services.emitFrame({position: 2.5, positionDelta: 0.1, duration: 20});
+
+      expect(item.goToAndStop).toHaveBeenCalledExactlyOnceWith(25, true);
+    });
+
+    it("given target 'intro' and creating the animation throws, when attach rejects, then 'intro' is unregistered and a new controller can attach under the same name", async () => {
+      vi.mocked(lottie.loadAnimation).mockImplementationOnce(() => {
+        throw new Error('bad animation');
+      });
+      controller.init({...createOperationData(), target: 'intro'});
+
+      await expect(controller.attach(mockEventbus, services)).rejects.toThrow(
+        'bad animation'
+      );
+      expect(registry().find('intro')).toBeUndefined();
+
+      const retry = new LottieController();
+      const item = createItem(101);
+      vi.mocked(lottie.loadAnimation).mockReturnValueOnce(item as any);
+      retry.init({...createOperationData(), target: 'intro'});
+      await expect(
+        retry.attach(mockEventbus, services)
+      ).resolves.toBeUndefined();
+      registry().set('intro', 'frame', 3);
+
+      expect(item.goToAndStop).toHaveBeenCalledExactlyOnceWith(3, true);
+    });
+
+    it('given a failed attach and a value set while lottie-web loaded, when attach rejects, then the pending value is dropped', async () => {
+      vi.mocked(lottie.loadAnimation).mockImplementationOnce(() => {
+        throw new Error('bad animation');
+      });
+      controller.init({...createOperationData(), target: 'intro'});
+      const pending = controller.attach(mockEventbus, services);
+      registry().set('intro', 'frame', 10);
+
+      await expect(pending).rejects.toThrow('bad animation');
+
+      expect((controller as any)._pendingParameter).toBeNull();
+    });
+
+    it('given an attached controller with a target, when an unknown parameter is set, then the registry rejects it', async () => {
+      await attachWithItem();
+
+      expect(() => registry().set('intro', 'speed', 1)).toThrow(/speed/);
     });
   });
 });

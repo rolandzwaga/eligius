@@ -301,6 +301,58 @@ describe.skipIf(!schemaExists)(
       expect(validateOperation('log', {logValue: {a: 1}}).valid).toBe(true);
     });
 
+    test('given setParameter with a number, a number array, a string or a boolean value, when validated, then each passes and an object value or a missing value fails', () => {
+      for (const value of [2, [1, 0.5, 0], 'label', true]) {
+        expect(
+          validateOperation('setParameter', {
+            target: 'scene',
+            parameter: 'speed',
+            value,
+          }).valid
+        ).toBe(true);
+      }
+      expect(
+        validateOperation('setParameter', {
+          target: 'scene',
+          parameter: 'speed',
+          value: {a: 1},
+        }).valid
+      ).toBe(false);
+      expect(
+        validateOperation('setParameter', {target: 'scene', parameter: 'speed'})
+          .valid
+      ).toBe(false);
+    });
+
+    test('given animateParameter with number or number array values and an optional easing, when validated, then they pass, and an unknown easing, a string value or a missing to fails', () => {
+      const base = {target: 'scene', parameter: 'speed'};
+      expect(
+        validateOperation('animateParameter', {...base, from: 0, to: 1}).valid
+      ).toBe(true);
+      expect(
+        validateOperation('animateParameter', {
+          ...base,
+          from: [0, 0, 0],
+          to: [1, 0.5, 0],
+          easing: 'easeInOutCubic',
+        }).valid
+      ).toBe(true);
+      expect(
+        validateOperation('animateParameter', {
+          ...base,
+          from: 0,
+          to: 1,
+          easing: 'easeInOutQuart',
+        }).valid
+      ).toBe(false);
+      expect(
+        validateOperation('animateParameter', {...base, from: '0', to: 1}).valid
+      ).toBe(false);
+      expect(
+        validateOperation('animateParameter', {...base, from: 0}).valid
+      ).toBe(false);
+    });
+
     test('given setElementContent without insertionType, when validated, then it passes', () => {
       expect(
         validateOperation('setElementContent', {template: '<p/>'}).valid

@@ -827,6 +827,7 @@ describe('RafPositionSource clock anchoring', () => {
     vi.mocked(animationInterval).mockImplementation(
       (_ms: number, _signal: AbortSignal, callback: (time: number) => void) => {
         ticks.push(callback);
+        return undefined;
       }
     );
     source = new RafPositionSource({duration: 60});
@@ -954,6 +955,7 @@ describe('RafPositionSource tick quantisation', () => {
     vi.mocked(animationInterval).mockImplementation(
       (_ms: number, _signal: AbortSignal, callback: (time: number) => void) => {
         ticks.push(callback);
+        return undefined;
       }
     );
   });
@@ -1134,6 +1136,34 @@ describe('RafPositionSource with the real animationInterval and jittered frames'
     source.destroy();
   });
 
+  test('given a source paused inside the first emit of its activation, when it is resumed, then positions only move forward and no timers remain after destroy', async () => {
+    const source = new RafPositionSource({duration: 60, tickInterval: 100});
+    let pauseOnEmit = true;
+    source.onPosition(() => {
+      if (pauseOnEmit) {
+        pauseOnEmit = false;
+        source.suspend();
+      }
+    });
+    await source.init();
+    await source.activate();
+    expect(source.state).toBe('suspended');
+    expect(vi.getTimerCount()).toBe(0);
+    const positions: number[] = [];
+    source.onPosition(p => positions.push(p));
+
+    vi.advanceTimersByTime(300);
+    await source.activate();
+    vi.advanceTimersByTime(1_030);
+
+    for (let i = 1; i < positions.length; i++) {
+      expect(positions[i]).toBeGreaterThanOrEqual(positions[i - 1]);
+    }
+    expect(positions.at(-1)).toBe(1);
+    source.destroy();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   test('given an active source, when it is destroyed, then no timers remain', async () => {
     const source = new RafPositionSource({duration: 60, tickInterval: 1000});
     await source.init();
@@ -1155,6 +1185,7 @@ describe('RafPositionSource duration that is not a multiple of the tick interval
     vi.mocked(animationInterval).mockImplementation(
       (_ms: number, _signal: AbortSignal, callback: (time: number) => void) => {
         ticks.push(callback);
+        return undefined;
       }
     );
   });
@@ -1218,7 +1249,7 @@ describe('RafPositionSource seek after destroy', () => {
   });
 
   test('given a destroyed source, when seek(30) is awaited, then it resolves with position 0 and starts no ticking session', async () => {
-    vi.mocked(animationInterval).mockImplementation(() => {});
+    vi.mocked(animationInterval).mockImplementation(() => undefined);
     const source = new RafPositionSource({duration: 60});
     await source.init();
     await source.activate();
@@ -1231,5 +1262,304 @@ describe('RafPositionSource seek after destroy', () => {
     expect(source.getPosition()).toBe(0);
     expect(source.state).toBe('inactive');
     expect(animationInterval).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Continuous frame position. Between ticks the frame clock reads
+ * getFramePosition(frameTime), which extrapolates from the session anchor
+ * (the start timestamp animationInterval returns) instead of the 100 ms tick
+ * grid. Ticks, dispatch and getPosition() are unchanged.
+ */
+describe('RafPositionSource frame position', () => {
+  const T0 = 10_000;
+  let source: RafPositionSource;
+  let ticks: Array<(time: number) => void>;
+  let anchors: number[];
+
+  const latestTick = () => ticks[ticks.length - 1];
+
+  beforeEach(() => {
+    ticks = [];
+    anchors = [T0];
+    vi.mocked(animationInterval).mockImplementation(
+      (_ms: number, _signal: AbortSignal, callback: (time: number) => void) => {
+        ticks.push(callback);
+        return anchors.shift();
+      }
+    );
+    source = new RafPositionSource({duration: 60});
+  });
+
+  afterEach(() => {
+    source.destroy();
+    vi.clearAllMocks();
+  });
+
+  test('given an active source anchored at t0 with ticks up to 1.0 s, when getFramePosition(t0 + 1050), then it returns 1.05', async () => {
+    await source.init();
+    await source.activate();
+    for (let elapsed = 100; elapsed <= 1000; elapsed += 100) {
+      latestTick()(elapsed);
+    }
+
+    expect(source.getFramePosition(T0 + 1050)).toBeCloseTo(1.05, 10);
+    expect(source.getPosition()).toBe(1);
+  });
+
+  test('given the last reported tick is 1.0 and the next tick is late, when getFramePosition(t0 + 1130), then it returns 1.13', async () => {
+    await source.init();
+    await source.activate();
+    latestTick()(1000);
+
+    expect(source.getFramePosition(T0 + 1130)).toBeCloseTo(1.13, 10);
+  });
+
+  test('given the last reported tick is 1.0, when getFramePosition is read for a time before that tick, then it returns the reported position', async () => {
+    await source.init();
+    await source.activate();
+    latestTick()(1000);
+
+    expect(source.getFramePosition(T0 + 900)).toBe(1);
+  });
+
+  test('given duration 60, when getFramePosition is read past 60 s, then it returns 60', async () => {
+    await source.init();
+    await source.activate();
+    latestTick()(59_900);
+
+    expect(source.getFramePosition(T0 + 61_000)).toBe(60);
+  });
+
+  test('given a looping source that wrapped at 60, when getFramePosition is read 50 ms after the wrap grid point, then it returns 0.05', async () => {
+    source.loop = true;
+    await source.init();
+    await source.activate();
+    latestTick()(60_000);
+
+    expect(source.getPosition()).toBe(0);
+    expect(source.getFramePosition(T0 + 60_050)).toBeCloseTo(0.05, 10);
+  });
+
+  test('given an active source, when seek(30) and getFramePosition(newAnchor + 20), then it returns 30.02', async () => {
+    const newAnchor = 25_000;
+    anchors.push(newAnchor);
+    await source.init();
+    await source.activate();
+    latestTick()(2000);
+
+    await source.seek(30);
+
+    expect(source.getFramePosition(newAnchor + 20)).toBeCloseTo(30.02, 10);
+  });
+
+  test('given a suspended source, when getFramePosition is read, then it equals getPosition()', async () => {
+    await source.init();
+    await source.activate();
+    latestTick()(2000);
+    source.suspend();
+
+    expect(source.getFramePosition(T0 + 5000)).toBe(source.getPosition());
+  });
+
+  test('given an inactive source, when getFramePosition is read, then it equals getPosition()', async () => {
+    await source.init();
+
+    expect(source.getFramePosition(T0 + 5000)).toBe(source.getPosition());
+  });
+
+  test('given animationInterval returns undefined, when the session starts, then the anchor is performance.now()', async () => {
+    anchors.length = 0;
+    vi.spyOn(performance, 'now').mockReturnValue(7000);
+    await source.init();
+    await source.activate();
+
+    expect(source.getFramePosition(7250)).toBeCloseTo(0.25, 10);
+  });
+});
+
+/**
+ * Exact pause. suspend() latches the session clock position at
+ * performance.now(), rounded to whole milliseconds and kept below the
+ * duration, so engine.position after pause() is the paused time instead of
+ * the last 100 ms tick. The latch is not emitted. deactivate() and destroy()
+ * do not latch.
+ */
+describe('RafPositionSource exact pause', () => {
+  const T0 = 10_000;
+  let ticks: Array<(time: number) => void>;
+  let anchors: number[];
+  let now: number;
+
+  const latestTick = () => ticks[ticks.length - 1];
+
+  const createSource = (duration = 60) => {
+    const source = new RafPositionSource({duration});
+    const positions: number[] = [];
+    source.onPosition(p => positions.push(p));
+    return {source, positions};
+  };
+
+  beforeEach(() => {
+    ticks = [];
+    anchors = [T0];
+    now = T0;
+    vi.mocked(animationInterval).mockImplementation(
+      (_ms: number, _signal: AbortSignal, callback: (time: number) => void) => {
+        ticks.push(callback);
+        return anchors.shift();
+      }
+    );
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  test('given an active source whose last tick was 2.0 and performance.now 40 ms later, when suspend(), then getPosition() is 2.04 and no position callback fires', async () => {
+    const {source, positions} = createSource();
+    await source.init();
+    await source.activate();
+    latestTick()(2000);
+    const emitted = positions.length;
+    now = T0 + 2040;
+
+    source.suspend();
+
+    expect(source.getPosition()).toBe(2.04);
+    expect(positions.length).toBe(emitted);
+  });
+
+  test('given a source latched at 2.04, when activated again and 1000 ms elapse, then the reported position is 3.04', async () => {
+    const {source, positions} = createSource();
+    await source.init();
+    await source.activate();
+    latestTick()(2000);
+    now = T0 + 2040;
+    source.suspend();
+    anchors.push(20_000);
+
+    await source.activate();
+    expect(positions.at(-1)).toBe(2.04);
+    latestTick()(1000);
+
+    expect(source.getPosition()).toBe(3.04);
+    expect(positions.at(-1)).toBe(3.04);
+  });
+
+  test('given an active source, when deactivate(), then getPosition() is 0 and no position callback fires', async () => {
+    const {source, positions} = createSource();
+    await source.init();
+    await source.activate();
+    latestTick()(2000);
+    const emitted = positions.length;
+    now = T0 + 2040;
+
+    source.deactivate();
+
+    expect(source.getPosition()).toBe(0);
+    expect(positions.length).toBe(emitted);
+  });
+
+  test('given an active source, when destroy(), then no position callback fires', async () => {
+    const {source, positions} = createSource();
+    await source.init();
+    await source.activate();
+    latestTick()(2000);
+    const emitted = positions.length;
+    now = T0 + 2040;
+
+    source.destroy();
+
+    expect(positions.length).toBe(emitted);
+  });
+
+  test('given no wall time passes between the last tick and suspend, when suspend(), then the position equals the last tick', async () => {
+    const {source} = createSource();
+    await source.init();
+    await source.activate();
+    latestTick()(2000);
+    now = T0 + 2000;
+
+    source.suspend();
+
+    expect(source.getPosition()).toBe(2);
+  });
+
+  test('given duration 10 and a continuous position of 10.05, when suspend(), then getPosition() is 9.999', async () => {
+    const {source} = createSource(10);
+    await source.init();
+    await source.activate();
+    latestTick()(9900);
+    now = T0 + 10_050;
+
+    source.suspend();
+
+    expect(source.getPosition()).toBe(9.999);
+  });
+
+  test('given an active source seeked to a sub-millisecond position, when suspend() with no wall time elapsed, then the position does not move backward', async () => {
+    const {source} = createSource();
+    anchors.push(T0);
+    await source.init();
+    await source.activate();
+    await source.seek(1.2346);
+
+    source.suspend();
+
+    expect(source.getPosition()).toBe(1.2346);
+  });
+
+  test('given a position callback that suspends on the first emit of the first activation, when activate(), then getPosition() stays 0', async () => {
+    const {source} = createSource();
+    source.onPosition(() => source.suspend());
+    await source.init();
+
+    await source.activate();
+
+    expect(source.state).toBe('suspended');
+    expect(source.getPosition()).toBe(0);
+  });
+
+  test('given a source latched at 2.04, when a position callback suspends on the first emit of the resume, then getPosition() stays 2.04', async () => {
+    const {source} = createSource();
+    await source.init();
+    await source.activate();
+    latestTick()(2000);
+    now = T0 + 2040;
+    source.suspend();
+    now = 20_000;
+    anchors.push(20_000);
+    source.onPosition(() => source.suspend());
+
+    await source.activate();
+
+    expect(source.state).toBe('suspended');
+    expect(source.getPosition()).toBe(2.04);
+  });
+
+  test('given a position callback that suspends on the first emit of an activation, when the source is resumed, then exactly one ticking session is live', async () => {
+    const signals: AbortSignal[] = [];
+    vi.mocked(animationInterval).mockImplementation(
+      (_ms: number, signal: AbortSignal, callback: (time: number) => void) => {
+        signals.push(signal);
+        ticks.push(callback);
+        return now;
+      }
+    );
+    const {source} = createSource();
+    const unsubscribe = source.onPosition(() => source.suspend());
+    await source.init();
+
+    await source.activate();
+    expect(signals.filter(signal => !signal.aborted)).toHaveLength(0);
+
+    unsubscribe();
+    await source.activate();
+    expect(signals.filter(signal => !signal.aborted)).toHaveLength(1);
+
+    source.destroy();
+    expect(signals.filter(signal => !signal.aborted)).toHaveLength(0);
   });
 });

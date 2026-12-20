@@ -1,4 +1,6 @@
+import type {ITimelineAction} from '@action/types.ts';
 import {vi} from 'vitest';
+import type {IStrictDuration} from '@/types.ts';
 
 /**
  * Creates a mock action for testing controllers
@@ -16,6 +18,61 @@ export function createMockAction(actionName = 'mockAction') {
     end: vi.fn(function (this: any, operationData: any) {
       this.endOperationData = operationData;
       return Promise.resolve(operationData);
+    }),
+  };
+}
+
+/**
+ * A mock timeline action, see {@link createMockTimelineAction}.
+ */
+export type TMockTimelineAction = ITimelineAction & {
+  start: ReturnType<typeof vi.fn<ITimelineAction['start']>>;
+  end: ReturnType<typeof vi.fn<ITimelineAction['end']>>;
+};
+
+/**
+ * Creates a mock timeline action without operations. `start()` and `end()`
+ * follow the real `TimelineAction` rules: `start()` on an inactive action sets
+ * `active` and increments `runId` synchronously, `end()` on an active action
+ * clears `active`, and both are no-ops otherwise. Both are `vi.fn()` mocks that
+ * resolve with the operation data they receive.
+ *
+ * @param duration - The action's duration, `{start: 0, end: 10}` by default
+ * @param name - The action's name
+ * @param timelineUri - The URI of the action's timeline; left out by default,
+ * like an action that was not created by the configuration resolver
+ * @returns The mock action, inactive with `runId` 0
+ */
+export function createMockTimelineAction(
+  duration: IStrictDuration = {start: 0, end: 10},
+  name = 'mockTimelineAction',
+  timelineUri?: string
+): TMockTimelineAction {
+  let active = false;
+  let runId = 0;
+  return {
+    id: name,
+    name,
+    startOperations: [],
+    endOperations: [],
+    duration,
+    ...(timelineUri !== undefined && {timelineUri}),
+    get active() {
+      return active;
+    },
+    get runId() {
+      return runId;
+    },
+    start: vi.fn<ITimelineAction['start']>(operationData => {
+      if (!active) {
+        active = true;
+        runId++;
+      }
+      return Promise.resolve(operationData ?? {});
+    }),
+    end: vi.fn<ITimelineAction['end']>(operationData => {
+      active = false;
+      return Promise.resolve(operationData ?? {});
     }),
   };
 }

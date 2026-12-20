@@ -43,6 +43,16 @@ export interface IDOMEventListenerControllerOperationData {
 export class DOMEventListenerController
   implements IController<IDOMEventListenerControllerOperationData>
 {
+  /**
+   * The configuration keys `addControllerToElement` deletes from the
+   * operation data after a successful attach (see `TControllerClass`)
+   */
+  static readonly configurationKeys = [
+    'eventName',
+    'actions',
+    'actionOperationData',
+  ] as const satisfies readonly (keyof IDOMEventListenerControllerOperationData)[];
+
   operationData?: IDOMEventListenerControllerOperationData;
   actionInstanceInfos?: IControllerAction[];
   name = 'DOMEventListenerController';

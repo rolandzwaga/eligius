@@ -1,5 +1,9 @@
 import {BasePositionSource} from '@timelineproviders/position-sources/base-position-source.ts';
-import type {IContainerProvider, ISeekable} from '@timelineproviders/types.ts';
+import type {
+  IContainerProvider,
+  IFramePositionSource,
+  ISeekable,
+} from '@timelineproviders/types.ts';
 import $ from 'jquery';
 
 /**
@@ -115,7 +119,15 @@ function describeMediaError(error: MediaError | null | undefined): string {
  * selector's element. Browser autoplay policies may reject `activate()`
  * with a `NotAllowedError`.
  *
- * Implements `IPositionSource`, `ISeekable`, and `IContainerProvider`.
+ * Implements `IPositionSource`, `ISeekable`, `IContainerProvider` and
+ * `IFramePositionSource`: `getFramePosition()` reads the media time
+ * directly, so code that draws every frame is not limited to the
+ * `timeupdate` rate. `suspend()` keeps the media time the video paused at,
+ * without emitting it, and `activate()` emits the position it holds before
+ * starting playback, so resuming starts or ends no action again and the
+ * first `timeupdate` is dispatched from the paused position. A natural end
+ * first reports the duration, so the actions up to the end of the media are
+ * dispatched before the `'end'` boundary.
  *
  * @example
  * ```typescript
@@ -142,7 +154,7 @@ function describeMediaError(error: MediaError | null | undefined): string {
  */
 export class VideoPositionSource
   extends BasePositionSource
-  implements ISeekable, IContainerProvider
+  implements ISeekable, IContainerProvider, IFramePositionSource
 {
   // ─────────────────────────────────────────────────────────────────────────
   // State
@@ -210,15 +222,63 @@ export class VideoPositionSource
   }
 
   protected async startTicking(): Promise<void> {
-    // Position comes from 'timeupdate'; only playback needs starting.
-    // play() rejects when the browser blocks autoplay (NotAllowedError);
-    // activate() then reverts the state and rethrows. Awaiting undefined
-    // (an environment whose play() returns no promise) is fine.
+    // Re-emit the current (latched) position at once, as RafPositionSource
+    // does, so the engine's reconcile after an activation sees the unchanged
+    // position and the first 'timeupdate' is dispatched as an interval.
+    this.setPosition(this.getPosition());
+    if (this.state !== 'active') {
+      // A position callback paused, stopped or destroyed the source
+      return;
+    }
+    // Position comes from 'timeupdate' from here on; only playback needs
+    // starting. play() rejects when the browser blocks autoplay
+    // (NotAllowedError); activate() then reverts the state and rethrows.
+    // Awaiting undefined (an environment whose play() returns no promise) is
+    // fine.
     await this._video?.play();
   }
 
   protected stopTicking(): void {
-    this._video?.pause();
+    const video = this._video;
+    video?.pause();
+    // suspend() sets the state before calling this; deactivate() and
+    // destroy() call it while still active, and must not latch. The source
+    // is no longer active, so setPosition does not emit.
+    if (
+      video &&
+      this.state === 'suspended' &&
+      Number.isFinite(video.currentTime)
+    ) {
+      this.setPosition(video.currentTime);
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // IFramePositionSource Implementation
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Get the media time at an animation frame.
+   *
+   * While the source is active, the media is not seeking and its current
+   * time is finite, this is `video.currentTime`, which advances between
+   * `timeupdate` events. Otherwise it is `getPosition()`.
+   *
+   * @param _frameTime - Animation frame timestamp in milliseconds; unused,
+   * because the media clock is read directly
+   * @returns Position in seconds
+   */
+  getFramePosition(_frameTime: number): number {
+    const video = this._video;
+    if (
+      this.state !== 'active' ||
+      !video ||
+      video.seeking ||
+      !Number.isFinite(video.currentTime)
+    ) {
+      return this.getPosition();
+    }
+    return video.currentTime;
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -695,6 +755,15 @@ export class VideoPositionSource
   private _handleEnded(): void {
     if (this.state !== 'active') {
       return;
+    }
+
+    // Report the end of the media while still active, as RafPositionSource
+    // does: the last timeupdate can be up to ~250 ms earlier, and the
+    // actions between it and the end, and those ending at the duration,
+    // must be dispatched before the end boundary
+    const duration = this.getDuration();
+    if (Number.isFinite(duration) && duration > this.getPosition()) {
+      this.setPosition(duration);
     }
 
     this.emitBoundary('end');

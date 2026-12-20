@@ -9,6 +9,8 @@ This is a list of all the available operations with links to their respective do
 
 - [animate](https://rolandzwaga.github.io/eligius/variables/animate.html "This operation animates the specified selected element with the given [jQuery animation](https://api.jquery.com/animate/) properties, duration and easing. It resolves after the animation completes, or immediately when the selected element set is empty.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/animate.json))
 
+- [animateParameter](https://rolandzwaga.github.io/eligius/variables/animateParameter.html "Animates a parameter of a parameter target over the timeline action this operation runs in, through the engine's parameter registry (`this.services.getParameterRegistry().bind`).") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/animate-parameter.json))
+
 - [animateWithClass](https://rolandzwaga.github.io/eligius/variables/animateWithClass.html "This operation adds the specified class name to the specified selected element and assumes that this class triggers an animation on the selected element. It then waits for this animation to complete before it resolves.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/animate-with-class.json))
 
 - [announceToScreenReader](https://rolandzwaga.github.io/eligius/variables/announceToScreenReader.html "Announces a message to screen readers using an ARIA live region.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/announce-to-screen-reader.json))
@@ -138,6 +140,8 @@ This is a list of all the available operations with links to their respective do
 - [setGlobalData](https://rolandzwaga.github.io/eligius/variables/setGlobalData.html "This operation copies the specified properties from the operationData to the global data.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/set-global-data.json))
 
 - [setOperationData](https://rolandzwaga.github.io/eligius/variables/setOperationData.html "This operation assigns the specified properties to the current operation data. When override is set to true the properties replace the current operation data entirely.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/set-operation-data.json))
+
+- [setParameter](https://rolandzwaga.github.io/eligius/variables/setParameter.html "Sets a parameter of a parameter target once, through the engine's parameter registry (`this.services.getParameterRegistry().set`).") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/set-parameter.json))
 
 - [setStyle](https://rolandzwaga.github.io/eligius/variables/setStyle.html "This operation assigns the specified CSS style properties to the given selected element.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/set-style.json))
 

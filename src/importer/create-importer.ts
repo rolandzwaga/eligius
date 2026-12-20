@@ -18,6 +18,7 @@ const RESOURCE_KINDS: ReadonlyArray<
   ['engines', 'engine'],
   ['operations', 'operation'],
   ['controllers', 'controller'],
+  ['renderers', 'renderer'],
   ['providers', 'provider'],
   ['functions', 'function'],
   ['templates', 'template'],
@@ -36,9 +37,10 @@ const RESOURCE_KINDS: ReadonlyArray<
  *
  * The maps follow the same rules as the `EligiusResourceImporter`
  * registrations: operations and functions must be functions, not classes;
- * controllers must be classes implementing `IController`; templates must be
- * strings; JSON must be JSON data. Engines, position sources, container
- * providers and playlists are given as classes. Every name must be unique
+ * controllers must be classes implementing `IController`; renderers must be
+ * classes whose prototype has `setup`, `render` and `dispose` (see
+ * `IRenderer`); templates must be strings; JSON must be JSON data. Engines,
+ * position sources, container providers and playlists are given as classes. Every name must be unique
  * across all the maps. There are no built-in names, so nothing is shadowed and
  * `override` does not exist here.
  *
@@ -65,6 +67,7 @@ const RESOURCE_KINDS: ReadonlyArray<
  *   operations: {selectElement, addClass, trackEvent},
  *   providers: {RafPositionSource, DomContainerProvider, SimplePlaylist},
  *   functions: {formatPrice},
+ *   renderers: {Globe: GlobeRenderer},
  * });
  * const factory = new EngineFactory(importer, window);
  * ```
@@ -127,6 +130,7 @@ export function createImporter(
     getControllerNames: () => namesOf('controller'),
     getProviderNames: () => namesOf('provider'),
     getFunctionNames: () => namesOf('function'),
+    getRendererNames: () => namesOf('renderer'),
     import(name: string): Record<string, any> {
       const resource = provided.get(name);
       if (resource === undefined) {

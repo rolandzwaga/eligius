@@ -46,9 +46,11 @@ import {
 } from './locale/types.ts';
 import type {
   IEligiusEngine,
+  IEligiusEngineOptions,
   IEngineFactory,
   IEngineFactoryOptions,
   IEngineFactoryResult,
+  IFrameScheduler,
   ISimpleResourceImporter,
   ITimelineProviderInfo,
   TimelineTypes,
@@ -97,6 +99,7 @@ export class EngineFactory implements IEngineFactory {
   private _importer: ISimpleResourceImporter;
   private _windowRef: Window;
   private _options: IEngineFactoryOptions | undefined;
+  private _windowFrameScheduler: IFrameScheduler | undefined;
 
   /**
    * @param importer - Resolves system names (engine, operations, controllers,
@@ -127,6 +130,15 @@ export class EngineFactory implements IEngineFactory {
 
   private _importSystemEntry(systemName: string): any {
     return importSystemEntry(this._importer, systemName);
+  }
+
+  /**
+   * The frame scheduler over the factory window, shared by the engines this
+   * factory creates without `engineOptions.frameScheduler`.
+   */
+  private _getWindowFrameScheduler(): IFrameScheduler {
+    this._windowFrameScheduler ??= createWindowFrameScheduler(this._windowRef);
+    return this._windowFrameScheduler;
   }
 
   /**
@@ -271,6 +283,12 @@ export class EngineFactory implements IEngineFactory {
         localeLoads.signal
       );
 
+      const engineOptions = this._options?.engineOptions;
+      const options: IEligiusEngineOptions = {
+        ...engineOptions,
+        frameScheduler:
+          engineOptions?.frameScheduler ?? this._getWindowFrameScheduler(),
+      };
       engineInstance = new EngineClass(
         resolvedConfiguration,
         eventbus,
@@ -278,7 +296,7 @@ export class EngineFactory implements IEngineFactory {
         localeManager,
         timelineProvidersByUri,
         localesReady,
-        this._options?.engineOptions
+        options
       );
       services.setEngine(engineInstance);
 
@@ -737,6 +755,71 @@ export class EngineFactory implements IEngineFactory {
     }
     return sharedContainers.get(key);
   }
+}
+
+/**
+ * A frame scheduler over the given window's `requestAnimationFrame` and
+ * `cancelAnimationFrame`, so an engine in an iframe runs on that iframe's
+ * frames. Both are looked up on every call, not captured.
+ *
+ * Frame timestamps are converted to the time origin of the global
+ * `performance`, which `RafPositionSource` anchors its clock to (through
+ * `document.timeline` or `performance.now()`). An iframe's timestamps count
+ * from the iframe's own time origin; unconverted, the source would compute
+ * every frame position against the wrong anchor. When both origins are the
+ * same, callbacks are passed on unchanged.
+ *
+ * @param windowRef - The window whose animation frames to use
+ * @returns The scheduler
+ */
+function createWindowFrameScheduler(windowRef: Window): IFrameScheduler {
+  const offset = timeOriginOffset(windowRef);
+  // one wrapper per callback: the frame clock passes the same callback for
+  // every frame, so a running clock does not allocate
+  const wrappers = new WeakMap<FrameRequestCallback, FrameRequestCallback>();
+  const convert = (callback: FrameRequestCallback): FrameRequestCallback => {
+    if (offset === 0) {
+      return callback;
+    }
+    let wrapper = wrappers.get(callback);
+    if (!wrapper) {
+      wrapper = time => callback(time + offset);
+      wrappers.set(callback, wrapper);
+    }
+    return wrapper;
+  };
+  return {
+    requestFrame: callback => {
+      if (typeof windowRef.requestAnimationFrame !== 'function') {
+        throw new Error(
+          'EngineFactory: the factory window has no requestAnimationFrame; pass options.engineOptions.frameScheduler'
+        );
+      }
+      return windowRef.requestAnimationFrame(convert(callback));
+    },
+    cancelFrame: handle => {
+      windowRef.cancelAnimationFrame?.(handle);
+    },
+  };
+}
+
+/**
+ * Milliseconds to add to a timestamp of the given window's animation frames
+ * to put it on the time scale of the global `performance.now()`. 0 when
+ * either time origin is unknown.
+ */
+function timeOriginOffset(windowRef: Window): number {
+  const own = (windowRef as Partial<Window>).performance?.timeOrigin;
+  const global = globalThis.performance?.timeOrigin;
+  if (
+    typeof own !== 'number' ||
+    typeof global !== 'number' ||
+    !Number.isFinite(own) ||
+    !Number.isFinite(global)
+  ) {
+    return 0;
+  }
+  return own - global;
 }
 
 function hasIntrinsicContainer(source: IPositionSource): boolean {

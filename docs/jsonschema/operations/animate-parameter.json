@@ -1,0 +1,97 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://rolandzwaga.github.io/eligius/jsonschema/operations/animate-parameter.json",
+  "type": "object",
+  "title": "animateParameter Operation",
+  "description": "Schema for the animateParameter operation",
+  "required": [
+    "id",
+    "systemName",
+    "operationData"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Unique identifier for the operation"
+    },
+    "systemName": {
+      "const": "animateParameter",
+      "description": "The operation system name"
+    },
+    "operationData": {
+      "type": "object",
+      "description": "Operation-specific configuration data",
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "The name the parameter target was (or will be) registered under."
+        },
+        "parameter": {
+          "type": "string",
+          "description": "The name of the parameter to animate on the target."
+        },
+        "from": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          ],
+          "description": "The value at the start of the action."
+        },
+        "to": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          ],
+          "description": "The value at the end of the action."
+        },
+        "easing": {
+          "$ref": "#/definitions/TEasingName",
+          "description": "The easing applied to the action progress. Defaults to `'linear'`."
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "target",
+        "parameter",
+        "from",
+        "to"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "TEasingName": {
+      "type": "string",
+      "enum": [
+        "linear",
+        "easeInQuad",
+        "easeOutQuad",
+        "easeInOutQuad",
+        "easeInCubic",
+        "easeOutCubic",
+        "easeInOutCubic",
+        "easeInSine",
+        "easeOutSine",
+        "easeInOutSine",
+        "easeInExpo",
+        "easeOutExpo",
+        "easeInOutExpo"
+      ],
+      "description": "The names of the built-in easing functions in  {@link  easings } .\n\nThe `In` variants start slowly, the `Out` variants end slowly and the `InOut` variants do both. `Quad`, `Cubic`, `Sine` and `Expo` name the curve."
+    }
+  }
+}

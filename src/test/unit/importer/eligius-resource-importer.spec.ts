@@ -215,6 +215,22 @@ describe('EligiusResourceImporter registrations', () => {
     ).toThrowError(/shadows the built-in eventbus export 'Eventbus'/);
   });
 
+  test('given a default importer, then CanvasController is a built-in controller and a registered controller of that name without override throws the shadow error', () => {
+    // given
+    const importer = new EligiusResourceImporter();
+
+    // test + expect
+    expect(importer.getControllerNames()).toContain('CanvasController');
+    expect(
+      () =>
+        new EligiusResourceImporter({
+          controllers: {CanvasController: TestController},
+        })
+    ).toThrowError(
+      "EligiusResourceImporter: registrations.controllers.CanvasController shadows the built-in controller 'CanvasController'. Rename it, or pass override: true to replace the built-in."
+    );
+  });
+
   test('given a registered operation that shadows a built-in operation, when the importer is constructed with override, then the registered operation replaces the built-in', () => {
     // given
     const customSelectElement = (data: any) => data;
@@ -359,5 +375,138 @@ describe('EligiusResourceImporter registrations', () => {
     expect(() => importer.import('constructor')).toThrowError(
       /unknown system name 'constructor'/
     );
+  });
+});
+
+class GlobeRenderer {
+  setup() {}
+  render() {}
+  dispose() {}
+}
+
+describe('EligiusResourceImporter renderers', () => {
+  test('given a registered renderer class, when the importer is constructed, then getRendererNames lists it and import returns it', () => {
+    // given
+    const importer = new EligiusResourceImporter({
+      renderers: {Globe: GlobeRenderer},
+    });
+
+    // test + expect
+    expect(importer.getRendererNames()).toEqual(['Globe']);
+    expect(importer.import('Globe')).toEqual({Globe: GlobeRenderer});
+  });
+
+  test('given a renderer class without render, when the importer is constructed, then it throws naming the missing method', () => {
+    // given
+    class NoRender {
+      setup() {}
+      dispose() {}
+    }
+
+    // test + expect
+    expect(
+      () => new EligiusResourceImporter({renderers: {Globe: NoRender as any}})
+    ).toThrowError(
+      "EligiusResourceImporter: registrations.renderers.Globe must implement IRenderer: it has no 'render' method."
+    );
+  });
+
+  test('given a renderer class with neither setup nor render, when the importer is constructed, then it names setup first', () => {
+    // given
+    class OnlyDispose {
+      dispose() {}
+    }
+
+    // test + expect
+    expect(
+      () =>
+        new EligiusResourceImporter({renderers: {Globe: OnlyDispose as any}})
+    ).toThrowError(
+      "EligiusResourceImporter: registrations.renderers.Globe must implement IRenderer: it has no 'setup' method."
+    );
+  });
+
+  test('given a renderer whose render is an arrow-function class field, when the importer is constructed, then it throws because the prototype has no render', () => {
+    // given
+    class FieldRender {
+      setup() {}
+      render = () => {};
+      dispose() {}
+    }
+
+    // test + expect
+    expect(
+      () =>
+        new EligiusResourceImporter({renderers: {Globe: FieldRender as any}})
+    ).toThrowError(
+      "EligiusResourceImporter: registrations.renderers.Globe must implement IRenderer: it has no 'render' method."
+    );
+  });
+
+  test('given a plain function registered as a renderer, when the importer is constructed, then it throws that it must be a renderer class', () => {
+    // test + expect
+    expect(
+      () =>
+        new EligiusResourceImporter({
+          renderers: {Globe: (() => undefined) as any},
+        })
+    ).toThrowError(
+      'EligiusResourceImporter: registrations.renderers.Globe must be a renderer class, got a function.'
+    );
+  });
+
+  test('given the same name under controllers and renderers, when the importer is constructed, then it throws that the name is registered more than once', () => {
+    // test + expect
+    expect(
+      () =>
+        new EligiusResourceImporter({
+          controllers: {Globe: TestController},
+          renderers: {Globe: GlobeRenderer},
+        })
+    ).toThrowError(
+      "EligiusResourceImporter: 'Globe' is registered more than once (as a controller and as a renderer). Every registered name must be unique, rename one of them."
+    );
+  });
+
+  test('given a renderer under a built-in name, when the importer is constructed with override, then it throws because override does not apply to renderers', () => {
+    // test + expect
+    expect(
+      () =>
+        new EligiusResourceImporter({
+          renderers: {LabelController: GlobeRenderer},
+          override: true,
+        })
+    ).toThrowError(
+      "EligiusResourceImporter: registrations.renderers.LabelController uses the built-in name 'LabelController'; override does not apply to renderers, rename it."
+    );
+  });
+
+  test('given a renderer under a built-in name, when the importer is constructed without override, then it throws the same message', () => {
+    // test + expect
+    expect(
+      () =>
+        new EligiusResourceImporter({
+          renderers: {selectElement: GlobeRenderer},
+        })
+    ).toThrowError(
+      "EligiusResourceImporter: registrations.renderers.selectElement uses the built-in name 'selectElement'; override does not apply to renderers, rename it."
+    );
+  });
+
+  test('given a registered renderer, when the names are listed, then neither the controller nor the operation names contain it', () => {
+    // given
+    const importer = new EligiusResourceImporter({
+      renderers: {Globe: GlobeRenderer},
+    });
+
+    // test + expect
+    expect(importer.getControllerNames()).not.toContain('Globe');
+    expect(importer.getOperationNames()).not.toContain('Globe');
+    expect(importer.getProviderNames()).not.toContain('Globe');
+    expect(importer.getFunctionNames()).not.toContain('Globe');
+  });
+
+  test('given no registrations, when the renderer names are listed, then the list is empty', () => {
+    expect(new EligiusResourceImporter().getRendererNames()).toEqual([]);
   });
 });

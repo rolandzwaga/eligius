@@ -1,6 +1,13 @@
 import type {IAction} from '@action/types.ts';
+import {ParameterRegistry} from '@util/parameter-registry.ts';
 import {vi} from 'vitest';
 import type {IEngineServices} from '@/engine-services.ts';
+import type {
+  IFrameInfo,
+  IFrameSubscriptionOptions,
+  IParameterRegistry,
+  TFrameHandler,
+} from '@/types.ts';
 
 export interface IMockServicesOptions {
   /** What `getAction` returns, by name; other names throw `Unknown action` */
@@ -12,6 +19,12 @@ export interface IMockServicesOptions {
   imports?: Record<string, unknown>;
   /** What `getEngineRoot` returns; without it, `getEngineRoot` throws */
   engineRoot?: JQuery<HTMLElement>;
+  /**
+   * The active timeline URI: the parameter registry records it for every
+   * binding, and `emitFrame` uses it as the default `timelineUri`.
+   * Defaults to `'timeline'`.
+   */
+  currentTimelineUri?: string;
 }
 
 export type TMockServices = {
@@ -20,17 +33,56 @@ export type TMockServices = {
 };
 
 /**
+ * Test helpers of {@link createMockServices} that are not part of
+ * `IEngineServices`.
+ */
+export interface IMockServicesHelpers {
+  /**
+   * Delivers one frame to the handlers subscribed through `onFrame`: the
+   * `update` handlers first, then `render`, then `overlay`, each in
+   * subscription order. Like the engine, an `onlyOnChange` handler that
+   * already received a frame skips a `frame` frame whose `positionDelta` is 0.
+   *
+   * Defaults: `time`, `position`, `deltaTime`, `positionDelta` and `duration`
+   * 0, `playing` true, `cause` `'frame'`, `jump` false, `timelineUri` the
+   * `currentTimelineUri` option (`'timeline'`), and a `progress` that returns
+   * `undefined`.
+   *
+   * @param partial - The frame values that differ from the defaults
+   * @returns The delivered frame
+   */
+  emitFrame(partial?: Partial<IFrameInfo>): IFrameInfo;
+}
+
+interface IMockFrameSubscriber {
+  handler: TFrameHandler;
+  onlyOnChange: boolean;
+  received: boolean;
+  active: boolean;
+}
+
+/**
  * Creates engine services for specs. Every method is a `vi.fn`, answering
  * from `options` and throwing for anything it was not given, like the real
- * services do for unknown names.
+ * services do for unknown names. `onFrame` stores its handlers per phase for
+ * {@link IMockServicesHelpers.emitFrame}; `requestFrame` only records calls.
+ * `getParameterRegistry` returns one real `ParameterRegistry` (created on the
+ * first call), subscribed through the `onFrame` mock, so `emitFrame` drives
+ * its bindings.
  *
- * @param options - The actions, imports and engine root to answer with
+ * @param options - The actions, imports, engine root and timeline URI to
+ * answer with
  * @returns Mock services
  */
 export function createMockServices(
   options: IMockServicesOptions = {}
-): TMockServices & IEngineServices {
-  const {actions = {}, imports = {}, engineRoot} = options;
+): TMockServices & IEngineServices & IMockServicesHelpers {
+  const {
+    actions = {},
+    imports = {},
+    engineRoot,
+    currentTimelineUri = 'timeline',
+  } = options;
 
   const getImport = vi.fn((systemName: string): unknown => {
     if (Object.hasOwn(imports, systemName)) {
@@ -39,6 +91,75 @@ export function createMockServices(
     throw new Error(
       `Failed to import '${systemName}': module does not export '${systemName}'`
     );
+  });
+
+  const phases: Record<
+    NonNullable<IFrameSubscriptionOptions['phase']>,
+    IMockFrameSubscriber[]
+  > = {update: [], render: [], overlay: []};
+
+  const onFrame = vi.fn(
+    (handler: TFrameHandler, frameOptions?: IFrameSubscriptionOptions) => {
+      const list = phases[frameOptions?.phase ?? 'render'];
+      const subscriber: IMockFrameSubscriber = {
+        handler,
+        onlyOnChange: frameOptions?.onlyOnChange ?? false,
+        received: false,
+        active: true,
+      };
+      list.push(subscriber);
+      return () => {
+        subscriber.active = false;
+        const index = list.indexOf(subscriber);
+        if (index >= 0) {
+          list.splice(index, 1);
+        }
+      };
+    }
+  );
+
+  const emitFrame = (partial: Partial<IFrameInfo> = {}): IFrameInfo => {
+    const frame: IFrameInfo = {
+      time: 0,
+      position: 0,
+      deltaTime: 0,
+      positionDelta: 0,
+      duration: 0,
+      playing: true,
+      cause: 'frame',
+      jump: false,
+      timelineUri: currentTimelineUri,
+      progress: () => undefined,
+      ...partial,
+    };
+    const unchanged = frame.cause === 'frame' && frame.positionDelta === 0;
+    for (const list of [phases.update, phases.render, phases.overlay]) {
+      // a snapshot; a handler removed during this frame is skipped
+      for (const subscriber of [...list]) {
+        if (
+          !subscriber.active ||
+          (unchanged && subscriber.onlyOnChange && subscriber.received)
+        ) {
+          continue;
+        }
+        subscriber.received = true;
+        subscriber.handler(frame);
+      }
+    }
+    return frame;
+  };
+
+  const requestFrame = vi.fn();
+
+  let parameterRegistry: ParameterRegistry | undefined;
+  const getParameterRegistry = vi.fn((): IParameterRegistry => {
+    // through the mocks, so specs see the registry's subscription and requests
+    parameterRegistry ??= new ParameterRegistry({
+      onFrame: (handler, frameOptions) => onFrame(handler, frameOptions),
+      requestFrame: () => requestFrame(),
+      getTimelineUri: () => currentTimelineUri,
+    });
+    return parameterRegistry;
   });
 
   return {
@@ -59,5 +180,9 @@ export function createMockServices(
       }
       return engineRoot;
     }),
-  } as TMockServices & IEngineServices;
+    onFrame,
+    requestFrame,
+    getParameterRegistry,
+    emitFrame,
+  } as TMockServices & IEngineServices & IMockServicesHelpers;
 }

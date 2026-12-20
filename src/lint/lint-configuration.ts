@@ -29,6 +29,8 @@ import type {ILintDiagnostic, ILintOptions} from './types.ts';
  * - `E141` a `__proto__` key in operation data
  * - `E160` an unrecognized `setData` target, `W160` a reserved scope field
  * - `E310` a `requestAction` name that no action has
+ * - `E320` a `CanvasController` `renderer` that is not in the
+ *   `customRenderers` option (only checked when that option is given)
  * - `W110` a dependency on an earlier operation that no earlier operation provides
  * - `W150` a property chain in a field the operation does not resolve
  * - `W151` an `$operationdata` read of a property that nothing provides
@@ -105,6 +107,10 @@ export function lintConfiguration(
     diagnostics,
     actionNames: collectActionNames(configuration),
     customOperations: new Set(options.customOperations ?? []),
+    customRenderers:
+      options.customRenderers === undefined
+        ? undefined
+        : new Set(options.customRenderers),
   };
   for (const list of collectOperationLists(configuration)) {
     lintOperationList(list, context);

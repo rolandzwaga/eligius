@@ -2,6 +2,7 @@ import {
   type ILabelControllerMetadata,
   LabelController,
 } from '@controllers/label-controller.ts';
+import {LabelController as labelControllerMetadata} from '@controllers/metadata/label-controller.ts';
 import {Eventbus, type IEventbus} from '@eventbus/index.ts';
 import $ from 'jquery';
 import {beforeEach, describe, expect, type TestContext, test} from 'vitest';
@@ -39,6 +40,21 @@ describe<LabelControllerSuiteContext>('LabelController', () => {
       selectedElement: context.selectedElement,
       translationKey: 'nav.home',
     };
+  });
+
+  test('given the generated metadata LabelController(), then translationKey is a required ParameterType:labelId like the translationKey of PinnedLabelController', () => {
+    // given
+    const metadata = labelControllerMetadata();
+
+    // expect
+    expect(metadata.properties?.translationKey).toEqual({
+      type: 'ParameterType:labelId',
+      required: true,
+    });
+    expect(metadata.properties?.attributeName).toEqual({
+      type: 'ParameterType:string',
+    });
+    expect(metadata.dependentProperties).toEqual(['selectedElement']);
   });
 
   test<LabelControllerSuiteContext>('should create the LabelController', context => {

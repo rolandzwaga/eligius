@@ -13,8 +13,8 @@
 <div class="tsd-signature"><span class="tsd-kind-variable">getImport</span><span class="tsd-signature-symbol">:</span> <a href="../types/TOperation.html" class="tsd-signature-type tsd-kind-type-alias">TOperation</a><span class="tsd-signature-symbol">&lt;</span><br/>    <a href="../interfaces/IGetImportOperationData.html" class="tsd-signature-type tsd-kind-interface">IGetImportOperationData</a><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-signature-type">Omit</span><span class="tsd-signature-symbol">&lt;</span><br/>        <a href="../types/RequireKeys.html" class="tsd-signature-type tsd-kind-type-alias">RequireKeys</a><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/IGetImportOperationData.html" class="tsd-signature-type tsd-kind-interface">IGetImportOperationData</a><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">&quot;importedInstance&quot;</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">,</span><br/>        <span class="tsd-signature-type">&quot;systemName&quot;</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol"> = ...</span></div>
 <div class="tsd-comment tsd-typography"><p>This operation retrieves the import specified by the given <code>systemName</code> and
 assigns it to the <code>importedInstance</code> property on the current operaton date.</p>
-<p>The import is looked up with the <code>request-function</code> event, which the
-<code>EngineFactory</code> answers from its resource importer. Functions, templates
+<p>The import is looked up with <code>this.services.getImport</code>, which answers from
+the engine's resource importer. Functions, templates
 and JSON registered with the <code>EligiusResourceImporter</code> constructor
 (<code>new EligiusResourceImporter({json: {settings}})</code>) can be imported this
 way, as can every built-in operation, controller and provider export.</p>
@@ -28,7 +28,7 @@ registered under that name (with the closest registered names when the
 importer can suggest them).</p>
 </div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/b9fc801ded0106415ac63b5b09adc39dc8baf796/src/operation/get-import.ts#L35">operation/get-import.ts:35</a></li></ul></aside></div>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/operation/get-import.ts#L35">operation/get-import.ts:35</a></li></ul></aside></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">

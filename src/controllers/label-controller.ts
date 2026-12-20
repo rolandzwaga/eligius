@@ -14,6 +14,7 @@ export interface ILabelControllerMetadata {
   /**
    * Translation key for rosetta-based locale system.
    * Example: 'nav.home', 'buttons.submit'
+   * @type=ParameterType:labelId
    * @required
    */
   translationKey: string;
@@ -50,6 +51,15 @@ const FORBIDDEN_ATTRIBUTE_PATTERN = /^(on.*|srcdoc)$/i;
  * Uses the rosetta-based locale system via `request-translation` event.
  */
 export class LabelController extends BaseController<ILabelControllerMetadata> {
+  /**
+   * The configuration keys `addControllerToElement` deletes from the
+   * operation data after a successful attach (see `TControllerClass`)
+   */
+  static readonly configurationKeys = [
+    'translationKey',
+    'attributeName',
+  ] as const satisfies readonly (keyof ILabelControllerMetadata)[];
+
   name = 'LabelController';
   private _eventbus: IEventbus | null = null;
 

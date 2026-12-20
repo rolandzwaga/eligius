@@ -33,6 +33,7 @@ const REGISTRATION_KINDS: ReadonlyArray<
   ['controllers', 'controller'],
   ['templates', 'template'],
   ['json', 'json'],
+  ['renderers', 'renderer'],
 ];
 
 /**
@@ -40,14 +41,16 @@ const REGISTRATION_KINDS: ReadonlyArray<
  * timeline provider and eventbus export of Eligius, plus the `EligiusEngine`
  * class.
  *
- * Custom operations, functions, controllers, templates and JSON can be
- * registered by passing an {@link IEligiusResourceRegistrations} map to the
- * constructor. Registered operations and controllers are listed by
+ * Custom operations, functions, controllers, templates, JSON and renderers
+ * can be registered by passing an {@link IEligiusResourceRegistrations} map to
+ * the constructor. Registered operations and controllers are listed by
  * {@link getOperationNames} and {@link getControllerNames}, so the
  * configuration resolver accepts them and includes them in its "did you mean"
- * hints. Registered functions serve `customFunction`, and registered
- * templates and JSON serve the `template:` and `json:` placeholders;
- * `getImport` can retrieve any registered resource.
+ * hints. Registered functions serve `customFunction`, registered templates
+ * and JSON serve the `template:` and `json:` placeholders, and registered
+ * renderers (listed by {@link getRendererNames}) serve the `renderer`
+ * property of a `CanvasController`; `getImport` can retrieve any registered
+ * resource.
  *
  * For resources that cannot be registered this way (custom position sources,
  * container providers or playlists), pass a custom {@link IResourceImporter}
@@ -72,9 +75,10 @@ export class EligiusResourceImporter implements IResourceImporter {
    * {@link IEligiusResourceRegistrations}
    * @throws Error when a registered value has the wrong shape for its kind
    * (for example a class registered as an operation), when a name is
-   * registered in more than one map, or when a name clashes with a built-in
-   * name and `override` is not `true`. The message names the map and the
-   * name.
+   * registered in more than one map, when a name clashes with a built-in
+   * name and `override` is not `true`, or when a renderer uses a built-in
+   * name (`override` does not apply to renderers). The message names the map
+   * and the name.
    */
   constructor(registrations: IEligiusResourceRegistrations = {}) {
     this.engines.set('EligiusEngine', EligiusEngine);
@@ -107,6 +111,14 @@ export class EligiusResourceImporter implements IResourceImporter {
    */
   getFunctionNames(): string[] {
     return this._listNames([], 'function');
+  }
+
+  /**
+   * @returns The names of the registered renderers (for the `renderer`
+   * property of a `CanvasController`)
+   */
+  getRendererNames(): string[] {
+    return this._listNames([], 'renderer');
   }
 
   /**
@@ -182,6 +194,14 @@ export class EligiusResourceImporter implements IResourceImporter {
         }
 
         const builtIn = describeBuiltIn(name, this.engines);
+        // A renderer may never replace a built-in: it would, for example,
+        // turn NavigationController's createInstance('LabelController') into
+        // a renderer.
+        if (builtIn && kind === 'renderer') {
+          throw new Error(
+            `EligiusResourceImporter: registrations.${mapName}.${name} uses the built-in name '${name}'; override does not apply to renderers, rename it.`
+          );
+        }
         if (builtIn && !override) {
           throw new Error(
             `EligiusResourceImporter: registrations.${mapName}.${name} shadows the built-in ${builtIn} '${name}'. Rename it, or pass override: true to replace the built-in.`

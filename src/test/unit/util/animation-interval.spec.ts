@@ -51,6 +51,30 @@ describe('animationInterval', () => {
     expect(callback.mock.calls.map(c => c[0])).toEqual([1000, 2000, 3000]);
   });
 
+  test('given performance.now is 50000 and no document.timeline, when animationInterval starts, then it returns 50000', () => {
+    Object.defineProperty(document, 'timeline', {
+      value: undefined,
+      configurable: true,
+    });
+    const controller = new AbortController();
+
+    try {
+      const start = animationInterval(1000, controller.signal, vi.fn());
+
+      expect(start).toBe(50_000);
+    } finally {
+      controller.abort();
+      Reflect.deleteProperty(document, 'timeline');
+    }
+  });
+
+  test('given an aborted signal, when animationInterval starts, then it returns undefined', () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    expect(animationInterval(1000, controller.signal, vi.fn())).toBeUndefined();
+  });
+
   test('given aborted signal, when next frame fires, then callback is not called', () => {
     const callback = vi.fn();
     const controller = new AbortController();

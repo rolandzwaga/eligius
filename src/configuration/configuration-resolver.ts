@@ -437,6 +437,11 @@ function assertProviderOverride(
   }
   const isListedAs = (getterName: string) =>
     getImporterNames(importer, getterName).includes(systemName);
+  if (!isListedAs('getProviderNames') && isListedAs('getRendererNames')) {
+    throw new Error(
+      `Unknown ${kind} '${systemName}' at ${path}.systemName: '${systemName}' is a renderer, not a ${kind}: name it in the renderer property of a CanvasController.`
+    );
+  }
   if (
     !isListedAs('getProviderNames') &&
     (isListedAs('getOperationNames') || isListedAs('getControllerNames'))
@@ -575,7 +580,8 @@ function resolveTimelines(
             services,
             actionConfig,
             `${path}.timelineActions[${index}]`,
-            warn
+            warn,
+            config.uri
           )
         ),
       };
@@ -642,6 +648,9 @@ function describeNonOperation(
     }
     if (isListedAs('getFunctionNames')) {
       return `'${systemName}' is a custom function, not an operation: call it with the customFunction operation ({systemName: '${systemName}'}).`;
+    }
+    if (isListedAs('getRendererNames')) {
+      return `'${systemName}' is a renderer, not an operation: name it in the renderer property of a CanvasController.`;
     }
   }
   if (isClass(instance)) {
@@ -784,7 +793,8 @@ function resolveTimelineAction(
   services: IEngineServices,
   actionConfiguration: ITimelineActionConfiguration,
   path: string,
-  warn: TWarn
+  warn: TWarn,
+  timelineUri: string
 ) {
   const duration = resolveDuration(
     actionConfiguration.duration,
@@ -807,6 +817,7 @@ function resolveTimelineAction(
     services
   );
   action.id = id;
+  action.timelineUri = timelineUri;
   return action;
 }
 

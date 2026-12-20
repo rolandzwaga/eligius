@@ -50,13 +50,20 @@ type). 4.0.0 removed the video.js player options.</p>
 </div>
 <div class="tsd-tag-throws">
 <h4 class="tsd-anchor-link" id="throws-6">Throws<a href="#throws-6" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>When a <code>template:</code>, <code>json:</code> or <code>config:</code> placeholder cannot be resolved.</p>
+<p>Control-flow blocks that are not well formed (an <code>endWhen</code> without a <code>when</code>,
+an <code>endWhen</code> that closes a <code>forEach</code>, a <code>when</code> that is never closed, a
+<code>breakForEach</code> outside a <code>forEach</code>) are reported as warnings through
+<a href="../interfaces/IConfigurationResolverOptions.html#onwarning" class="tsd-kind-property">IConfigurationResolverOptions.onWarning</a>, by default on the console.
+The interpreter runs them as before: an operation list with such a block
+fails at runtime, or runs with the wrong scope. They become errors in the
+next major version. <code>eligius/lint</code> reports the same shapes as errors.</p>
 </div></div></section>
 <section class="tsd-panel">
 <h4>Implements</h4>
 <ul class="tsd-hierarchy">
 <li><a href="../interfaces/IConfigurationResolver.html" class="tsd-signature-type tsd-kind-interface">IConfigurationResolver</a></li></ul></section><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/b9fc801ded0106415ac63b5b09adc39dc8baf796/src/configuration/configuration-resolver.ts#L67">configuration/configuration-resolver.ts:67</a></li></ul></aside>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/configuration/configuration-resolver.ts#L90">configuration/configuration-resolver.ts:90</a></li></ul></aside>
 <section class="tsd-panel-group tsd-index-group">
 <section class="tsd-panel tsd-index-panel">
 <details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
@@ -77,16 +84,27 @@ type). 4.0.0 removed the video.js player options.</p>
 <h3 class="tsd-anchor-link" id="constructor"><span>constructor</span><a href="#constructor" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
 <li class="">
-<div class="tsd-signature tsd-anchor-link" id="constructorconfigurationresolver"><span class="tsd-signature-keyword">new</span> <span class="tsd-kind-constructor-signature">ConfigurationResolver</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">importer</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/ISimpleResourceImporter.html" class="tsd-signature-type tsd-kind-interface">ISimpleResourceImporter</a><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">eventbus</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/IEventbus.html" class="tsd-signature-type tsd-kind-interface">IEventbus</a><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="" class="tsd-signature-type tsd-kind-class">ConfigurationResolver</a><a href="#constructorconfigurationresolver" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-signature tsd-anchor-link" id="constructorconfigurationresolver"><span class="tsd-signature-keyword">new</span> <span class="tsd-kind-constructor-signature">ConfigurationResolver</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">importer</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/ISimpleResourceImporter.html" class="tsd-signature-type tsd-kind-interface">ISimpleResourceImporter</a><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">eventbus</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/IEventbus.html" class="tsd-signature-type tsd-kind-interface">IEventbus</a><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">services</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/IEngineServices.html" class="tsd-signature-type tsd-kind-interface">IEngineServices</a><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">options</span><span class="tsd-signature-symbol">?:</span> <a href="../interfaces/IConfigurationResolverOptions.html" class="tsd-signature-type tsd-kind-interface">IConfigurationResolverOptions</a><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="" class="tsd-signature-type tsd-kind-class">ConfigurationResolver</a><a href="#constructorconfigurationresolver" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
 <ul class="tsd-parameter-list">
-<li><span><span class="tsd-kind-parameter">importer</span>: <a href="../interfaces/ISimpleResourceImporter.html" class="tsd-signature-type tsd-kind-interface">ISimpleResourceImporter</a></span></li>
-<li><span><span class="tsd-kind-parameter">eventbus</span>: <a href="../interfaces/IEventbus.html" class="tsd-signature-type tsd-kind-interface">IEventbus</a></span></li></ul></div>
+<li><span><span class="tsd-kind-parameter">importer</span>: <a href="../interfaces/ISimpleResourceImporter.html" class="tsd-signature-type tsd-kind-interface">ISimpleResourceImporter</a></span>
+<div class="tsd-comment tsd-typography"><p>Resolves system names to operations, controllers and providers</p>
+</div></li>
+<li><span><span class="tsd-kind-parameter">eventbus</span>: <a href="../interfaces/IEventbus.html" class="tsd-signature-type tsd-kind-interface">IEventbus</a></span>
+<div class="tsd-comment tsd-typography"><p>The eventbus the resolved actions run on</p>
+</div></li>
+<li><span><span class="tsd-kind-parameter">services</span>: <a href="../interfaces/IEngineServices.html" class="tsd-signature-type tsd-kind-interface">IEngineServices</a></span>
+<div class="tsd-comment tsd-typography"><p>The services of the engine the resolved actions run in</p>
+</div></li>
+<li><span><span class="tsd-kind-parameter">options</span>: <a href="../interfaces/IConfigurationResolverOptions.html" class="tsd-signature-type tsd-kind-interface">IConfigurationResolverOptions</a><span class="tsd-signature-symbol"> = {}</span></span>
+<div class="tsd-comment tsd-typography"><p>Optional. <code>onWarning</code> receives the configuration
+warnings instead of the console.</p>
+</div></li></ul></div>
 <h4 class="tsd-returns-title">Returns <a href="" class="tsd-signature-type tsd-kind-class">ConfigurationResolver</a></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/b9fc801ded0106415ac63b5b09adc39dc8baf796/src/configuration/configuration-resolver.ts#L68">configuration/configuration-resolver.ts:68</a></li></ul></aside></div></li></ul></section></section></details>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/configuration/configuration-resolver.ts#L100">configuration/configuration-resolver.ts:100</a></li></ul></aside></div></li></ul></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="methods-1">Methods<a href="#methods-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -104,7 +122,7 @@ type). 4.0.0 removed the video.js player options.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-symbol">[</span><span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <a href="../interfaces/IAction.html" class="tsd-signature-type tsd-kind-interface">IAction</a><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">,</span> <a href="../interfaces/IResolvedEngineConfiguration.html" class="tsd-signature-type tsd-kind-interface">IResolvedEngineConfiguration</a><span class="tsd-signature-symbol">]</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/IConfigurationResolver.html">IConfigurationResolver</a>.<a href="../interfaces/IConfigurationResolver.html#process">process</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/b9fc801ded0106415ac63b5b09adc39dc8baf796/src/configuration/configuration-resolver.ts#L73">configuration/configuration-resolver.ts:73</a></li></ul></aside></div></li></ul></section></section></details></div>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/configuration/configuration-resolver.ts#L109">configuration/configuration-resolver.ts:109</a></li></ul></aside></div></li></ul></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">

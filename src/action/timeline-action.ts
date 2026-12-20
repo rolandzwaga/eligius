@@ -2,7 +2,7 @@ import {EndableAction} from '@action/endable-action.ts';
 import type {ITimelineAction} from '@action/types.ts';
 import type {IResolvedOperation} from '@configuration/types.ts';
 import type {IEventbus} from '@eventbus/types.ts';
-import type {TOperationData} from '@operation/types.ts';
+import type {IOperationScope, TOperationData} from '@operation/types.ts';
 import type {IEngineServices} from '@/engine-services.ts';
 import type {IStrictDuration} from '../types.ts';
 
@@ -10,6 +10,7 @@ type TRun = () => Promise<TOperationData>;
 
 export class TimelineAction extends EndableAction implements ITimelineAction {
   private _active: boolean = false;
+  private _runId = 0;
   /** True while start or end operations of this action are running */
   private _running = false;
   /** Starts and ends called while operations were running, in call order */
@@ -19,6 +20,17 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
    * run (see `_runOperations`) so it is called the moment they settle.
    */
   private _finishPending: (() => void) | undefined;
+  /**
+   * The run that `_execute` is running operations for; read by
+   * `_createScopeStack` so the scopes carry the run they belong to.
+   */
+  private _executingRunId: number | undefined;
+
+  /**
+   * The URI of the timeline this action belongs to. Set by the configuration
+   * resolver; undefined for an action constructed elsewhere.
+   */
+  public timelineUri: string | undefined;
 
   /**
    * True from the moment `start()` is called until `end()` is called, whether
@@ -28,6 +40,17 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
    */
   public get active() {
     return this._active;
+  }
+
+  /**
+   * The number of times this action has been started: 0 before the first
+   * `start()`, incremented synchronously when `active` becomes true. A
+   * `start()` on an active action does not change it. An end and a restart
+   * within one tick (a loop wrap, two seeks) give a new value before any
+   * display frame runs, even when the start operations are still queued.
+   */
+  public get runId(): number {
+    return this._runId;
   }
 
   constructor(
@@ -44,7 +67,7 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
   /**
    * Starts the action, unless it is already active.
    *
-   * `active` becomes true at once. When the operations of an earlier start
+   * `active` becomes true and {@link runId} is incremented at once. When the operations of an earlier start
    * or end are still running (an asynchronous end at a loop wrap, a start
    * awaiting a fetch when its range is skipped), these start operations run
    * once those have finished, so the start and end operations of one action
@@ -59,7 +82,8 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
     }
 
     this._active = true;
-    return this._sequence(() => super.start(initOperationData));
+    const runId = ++this._runId;
+    return this._sequence(runId, () => super.start(initOperationData));
   }
 
   /**
@@ -77,16 +101,21 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
     }
 
     this._active = false;
-    return this._sequence(() => super.end(initOperationData));
+    return this._sequence(this._runId, () => super.end(initOperationData));
   }
 
-  private _sequence(run: TRun): Promise<TOperationData> {
+  /**
+   * @param runId - The run the operations belong to, captured when `start()`
+   * or `end()` was called; the operation scopes report it as `runId`
+   * @param run - Runs the operations
+   */
+  private _sequence(runId: number, run: TRun): Promise<TOperationData> {
     if (!this._running) {
-      return this._execute(run);
+      return this._execute(runId, run);
     }
     return new Promise<TOperationData>((resolve, reject) => {
       this._waiting.push(() => {
-        this._execute(run).then(resolve, reject);
+        this._execute(runId, run).then(resolve, reject);
       });
     });
   }
@@ -96,7 +125,7 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
    * Operations that complete synchronously finish the run synchronously, so
    * a start and end called back to back both run within the same call stack.
    */
-  private _execute(run: TRun): Promise<TOperationData> {
+  private _execute(runId: number, run: TRun): Promise<TOperationData> {
     let finished = false;
     const finish = () => {
       if (finished) {
@@ -109,11 +138,14 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
 
     this._running = true;
     this._finishPending = finish;
+    this._executingRunId = runId;
     let result: Promise<TOperationData>;
     try {
       result = run();
     } catch (error) {
       result = Promise.reject(error);
+    } finally {
+      this._executingRunId = undefined;
     }
     if (this._finishPending === finish) {
       // No operations ran (an end without end operations)
@@ -121,6 +153,14 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
       finish();
     }
     return result;
+  }
+
+  protected override _createScopeStack(
+    operations: IResolvedOperation[]
+  ): IOperationScope[] {
+    const scopeStack = super._createScopeStack(operations);
+    scopeStack[0].runId = this._executingRunId ?? this._runId;
+    return scopeStack;
   }
 
   protected override _runOperations(

@@ -15,6 +15,8 @@ Comprehensive documentation for writing and maintaining tests in the Eligius pro
    - [Module Mocking with vi.mock()](#module-mocking-with-vimock)
    - [Advanced: vi.hoisted() Pattern](#advanced-vihoisted-pattern)
    - [Native media elements (HTMLMediaElement) in jsdom](#native-media-elements-htmlmediaelement-in-jsdom)
+   - [Display frames (frame scheduler)](#display-frames-frame-scheduler)
+   - [Canvas, renderers and observers](#canvas-renderers-and-observers)
 5. [Timer Mocking](#timer-mocking)
    - [Using Fake Timers](#using-fake-timers)
    - [Timer API Reference](#timer-api-reference)
@@ -58,8 +60,10 @@ src/test/
 ├── setup.ts                          # Global test setup (mock lottie-web, etc.)
 ├── fixtures/                         # Reusable test factories and mocks
 │   ├── action-factory.ts             # Mock action factory
+│   ├── canvas-factory.ts             # Fake canvas contexts, context events, element sizes, recording renderers
 │   ├── eventbus-factory.ts           # Mock eventbus factory
-│   └── jquery-factory.ts             # Mock jQuery element factory
+│   ├── jquery-factory.ts             # Mock jQuery element factory
+│   └── observer-factory.ts           # ResizeObserver, IntersectionObserver and matchMedia fakes
 ├── unit/                             # Unit tests (isolated component testing)
 │   ├── action/
 │   ├── configuration/
@@ -453,6 +457,135 @@ test('given a pending init, when the last source fails, then init() rejects', as
 - Install the stubs in every describe that creates an element, including tests that only call `destroy()`, so no "Not implemented" line reaches the output. Do not stub the prototype globally in `src/test/setup.ts`: it would hide jsdom gaps from other specs.
 
 See `src/test/unit/timelineproviders/position-sources/video-position-source.spec.ts` for the full set.
+
+### Display frames (frame scheduler)
+
+Code that draws at display rate (the `FrameClock` in `src/util/frame-clock.ts`, and the engine frame API built on it) takes its animation frames from an `IFrameScheduler` (`requestFrame`/`cancelFrame`) instead of calling `requestAnimationFrame` itself. Pass a manual scheduler from `src/test/fixtures/frame-scheduler-factory.ts`, so no global is stubbed and every frame runs exactly when the test says:
+
+```typescript
+import {
+  createFrameRecorder,
+  createManualFrameScheduler,
+} from '@test/fixtures/frame-scheduler-factory.ts';
+
+const manual = createManualFrameScheduler();
+const clock = new FrameClock(host, manual.scheduler, {maxFrameDelta: 0.1});
+const recorder = createFrameRecorder();
+clock.subscribe(recorder.handler);
+
+// nothing plays, so the subscriber gets one frame showing the resting position
+manual.flush(1000); // runs the callbacks queued before this call, at time 1000
+
+expect(recorder.frames).toHaveLength(1);
+expect(recorder.frames[0]).toMatchObject({cause: 'subscribe', deltaTime: 0});
+expect(manual.pending()).toBe(0);
+```
+
+- `flush(time)` runs every callback queued before the call with `time` as the frame timestamp and returns how many ran; callbacks queued during the flush wait for the next one. `pending()` counts the queued callbacks, `cancelled` lists the handles passed to `cancelFrame`.
+- The engine reuses one `IFrameInfo` object for every frame, so never keep the frame a handler received. `createFrameRecorder()` returns a `handler` that copies each frame into `frames` (without `progress`, which reads the live position).
+- Do not stub `requestAnimationFrame` with `vi.stubGlobal` for frame specs; the manual scheduler replaces it.
+
+See `src/test/unit/util/frame-clock.spec.ts` for the full set.
+
+**Frame-driven controllers and operations** subscribe through `services.onFrame` (directly or with `BaseController.addFrameListener`). They need no clock and no scheduler: `createMockServices()` from `src/test/fixtures/engine-services-factory.ts` stores every `onFrame` handler per phase, and its `emitFrame(partial)` helper delivers one frame to them:
+
+```typescript
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
+
+const services = createMockServices();
+controller.attach(eventbus, services); // calls addFrameListener(services, ...)
+
+const frame = services.emitFrame({
+  position: 4,
+  positionDelta: 0.016,
+  progress: name => (name === 'Intro' ? 0.5 : undefined),
+});
+
+expect(frame.position).toBe(4); // emitFrame returns the delivered frame
+expect(services.requestFrame).not.toHaveBeenCalled();
+```
+
+- Defaults for the fields you leave out: `time`, `position`, `deltaTime`, `positionDelta` and `duration` 0, `playing` true, `cause` `'frame'`, `jump` false, `timelineUri` the `currentTimelineUri` option (`'timeline'`), and a `progress` that returns `undefined`.
+- Phases run like the engine's: every `update` handler, then `render`, then `overlay`, each in subscription order. A handler removed during a frame is skipped.
+- `onlyOnChange` is emulated: such a handler that already received a frame skips a `'frame'` frame whose `positionDelta` is 0. Labelled causes (`'pause'`, `'seek'`, ...) always reach it.
+- `requestFrame` only records calls (it is a `vi.fn`); no frame follows. Call `emitFrame` yourself to play the `'invalidate'` frame the engine would deliver.
+- `getParameterRegistry()` returns one real `ParameterRegistry` per mock, subscribed through the `onFrame` mock, so `emitFrame` drives its bindings (`register` a target, `bind` with `createMockTimelineAction` from `action-factory.ts`, then emit a frame with a `positionDelta` and a `duration`). The `currentTimelineUri` option (default `'timeline'`) is what the registry records for each binding and the default `timelineUri` of `emitFrame`.
+
+Do not hand-roll an `onFrame` mock or wire a real engine to test a controller's frame handler; `emitFrame` already follows the engine's ordering and change filter.
+
+### Canvas, renderers and observers
+
+jsdom has no canvas implementation (`getContext` logs "Not implemented" and returns `null`), no WebGL, no layout (`clientWidth` and `clientHeight` are 0), never fires context loss events, and has no `ResizeObserver`, `IntersectionObserver` or `matchMedia`. Two fixtures fill those gaps for code that owns a canvas and drives a host renderer.
+
+`src/test/fixtures/canvas-factory.ts`:
+
+```typescript
+import {
+  createRecordingRendererClass,
+  fireContextLost,
+  installFakeContexts,
+  setElementSize,
+} from '@test/fixtures/canvas-factory.ts';
+
+const contexts = installFakeContexts(); // restoreMocks restores getContext
+const canvas = document.createElement('canvas');
+setElementSize(canvas, 400, 300); // clientWidth 400, clientHeight 300
+
+const gl = canvas.getContext('webgl2'); // the same fake on every call
+contexts.failNext('webgl2'); // the next getContext('webgl2') returns null
+
+canvas.addEventListener('webglcontextlost', e => e.preventDefault());
+expect(fireContextLost(canvas, 'webgl2').defaultPrevented).toBe(true);
+
+const Renderer = createRecordingRendererClass({anchors: {ISS: [5, 6]}});
+const importer = new EligiusResourceImporter({renderers: {Globe: Renderer}});
+// ... attach, emit frames ...
+const renderer = Renderer.instances[0];
+expect(Renderer.calls.map(call => call.method)).toEqual(['setup', 'render']);
+renderer.spies.render.mockImplementation(() => {
+  throw new Error('boom');
+});
+```
+
+- `installFakeContexts()` spies on `HTMLCanvasElement.prototype.getContext` and returns `{getContextSpy, contextFor(canvas, type?), failNext(type)}`. There is one recording fake per (canvas, type); unknown types return `null`.
+  - The `'2d'` fake has `vi.fn` `clearRect`, `fillRect`, `drawImage` and `setTransform`.
+  - The `'webgl'` and `'webgl2'` fakes have `vi.fn` `viewport`, `clear`, `drawArrays` and `isContextLost`. `getExtension('WEBGL_lose_context')` returns the context's one `{loseContext, restoreContext}` spy object (also `loseContextExtension`); `loseContext()` makes `isContextLost()` return `true` until `restoreContext()`. It dispatches no event: call `fireContextLost` yourself.
+  - Every fake records `canvas` and the `attributes` passed to `getContext`.
+- `fireContextLost(canvas, type)` and `fireContextRestored(canvas, type)` dispatch a cancelable `'webglcontextlost'`/`'webglcontextrestored'` event (`'contextlost'`/`'contextrestored'` for `'2d'`) and return it, so you can assert `defaultPrevented`.
+- `setElementSize(element, width, height)` defines own, configurable `clientWidth`/`clientHeight` getters. Call it again to resize; `vi.spyOn(element, 'clientWidth', 'get')` counts layout reads.
+- `createRecordingRendererClass(options?)` returns a new class per call. Its `setup`, `render`, `dispose`, `resize`, `setParameter`, `project`, `contextLost` and `contextRestored` are prototype methods, because registration checks the prototype (`vi.fn` instance fields would be rejected). Each appends `{method, renderer, args}` to the class's shared, ordered `calls` log and delegates to the instance's `spies`; change behaviour through those spies. `instances` lists every instance, and each keeps the `eventbus` it was constructed with. Options:
+  - `contextType`, `contextAttributes`, `continuous`, `parameterNames`: set on each instance, absent when left out;
+  - `deferredSetup: true`: every `setup` returns a new pending promise, exposed as `instance.setupDeferred` (`{promise, resolve(), reject(reason)}`);
+  - `omit: [...]`: deletes those optional hooks from the prototype;
+  - `projector(anchor, out)`: answers `project`. Default: writes `{x: 0, y: 0, visible: true}` and returns `true`. With `anchors: {ISS: [5, 6]}` a known name writes its point and any other name returns `false`.
+
+`src/test/fixtures/observer-factory.ts` installs every fake with `vi.stubGlobal`, so `unstubGlobals` removes it after each test. Under the `vmThreads` pool `document.defaultView` is the global object, so code that reads constructors from `element.ownerDocument.defaultView` sees the fakes (the fixture spec locks that):
+
+```typescript
+import {
+  stubIntersectionObserver,
+  stubMatchMedia,
+  stubResizeObserver,
+} from '@test/fixtures/observer-factory.ts';
+
+const resize = stubResizeObserver();
+const intersection = stubIntersectionObserver();
+const media = stubMatchMedia(); // devicePixelRatio 1
+
+setElementSize(canvas, 500, 250);
+resize.trigger(canvas, {width: 500, height: 250});
+intersection.setIntersecting(canvas, false);
+media.setPixelRatio(2); // fires 'change' on '(resolution: 1dppx)'
+
+expect(resize.instances[0].disconnect).toHaveBeenCalled();
+expect(media.queries().every(query => query.listeners().length === 0)).toBe(true);
+```
+
+- `stubResizeObserver()` returns `{instances, trigger(target, {width, height})}`. `observe`, `unobserve` and `disconnect` are spies that also track `targets`. Nothing is reported on `observe`; `trigger` calls the callback of every observer that still observes `target` with one entry carrying `contentRect` (and box sizes), and returns how many it called. It does not change `clientWidth`: pair it with `setElementSize`.
+- `stubIntersectionObserver()` returns `{instances, setIntersecting(target, boolean)}`, which reports `isIntersecting` and an `intersectionRatio` of 1 or 0 the same way.
+- `stubMatchMedia({pixelRatio?})` stubs `devicePixelRatio` (default 1) and `matchMedia`, which returns one `MediaQueryList` fake per query string. Only `(resolution: Ndppx)` queries match, when N is the current ratio. `addEventListener` and `removeEventListener` are spies; `listeners()` lists the change listeners registered now. `queries()` lists every query list created. `setPixelRatio(n)` stubs `devicePixelRatio` and fires `'change'` on each existing resolution query whose `matches` flips (the old ratio's, and the new ratio's when it already existed); listeners added during that change are not fired.
+
+See `src/test/unit/fixtures/canvas-observer-fixtures.spec.ts` for the full set.
 
 ---
 

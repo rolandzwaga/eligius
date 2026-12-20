@@ -13,8 +13,8 @@
 <div class="tsd-signature"><span class="tsd-kind-variable">customFunction</span><span class="tsd-signature-symbol">:</span> <a href="../types/TOperation.html" class="tsd-signature-type tsd-kind-type-alias">TOperation</a><span class="tsd-signature-symbol">&lt;</span><br/>    <a href="../interfaces/ICustomFunctionOperationData.html" class="tsd-signature-type tsd-kind-interface">ICustomFunctionOperationData</a><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-signature-type">Omit</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/ICustomFunctionOperationData.html" class="tsd-signature-type tsd-kind-interface">ICustomFunctionOperationData</a><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">&quot;systemName&quot;</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol"> = ...</span></div>
 <div class="tsd-comment tsd-typography"><p>This operation retrieves a custom function defined by the given system name
 and invokes it with the current operation data and eventbus.</p>
-<p>The function is looked up with the <code>request-function</code> event, which the
-<code>EngineFactory</code> answers from its resource importer. Register the function
+<p>The function is looked up with <code>this.services.getImport</code>, which answers from
+the engine's resource importer. Register the function
 with the <code>EligiusResourceImporter</code> constructor:
 <code>new EligiusResourceImporter({functions: {myFunction}})</code>.</p>
 <p>The function is called with the current operation data as its argument, and with <code>this</code>
@@ -33,7 +33,7 @@ registered under that name (with the closest registered names when the
 importer can suggest them), or when the registered value is not a function.</p>
 </div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/b9fc801ded0106415ac63b5b09adc39dc8baf796/src/operation/custom-function.ts#L40">operation/custom-function.ts:40</a></li></ul></aside></div>
+<li>Defined in <a href="https://github.com/rolandzwaga/eligius/blob/2743d889c01bf886460d56f212066157e8f07731/src/operation/custom-function.ts#L40">operation/custom-function.ts:40</a></li></ul></aside></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">

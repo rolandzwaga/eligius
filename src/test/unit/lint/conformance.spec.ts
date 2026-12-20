@@ -1,14 +1,20 @@
 import {readdirSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
+import * as controllers from '@controllers/index.ts';
+import * as controllerMetadata from '@controllers/metadata/index.ts';
 import {EligiusResourceImporter} from '@importer/eligius-resource-importer.ts';
 import {
   builtInControllerNames,
   builtInOperationNames,
   builtInProviderNames,
 } from '@lint/built-in-names.ts';
+import {createLintImporter} from '@lint/lint-importer.ts';
 import {RESOLVING_FIELDS} from '@lint/resolving-fields.ts';
+import {CANVAS_CONTROLLER_NAME} from '@lint/rules.ts';
 import dashToCamelCase from '@util/dash-to-camel-case.ts';
 import {describe, expect, test} from 'vitest';
+
+const noPlaceholders = {templates: new Set<string>(), json: new Set<string>()};
 
 const operationDir = join(__dirname, '..', '..', '..', 'operation');
 
@@ -60,5 +66,43 @@ describe('lint conformance with the runtime', () => {
       importer.getControllerNames().sort()
     );
     expect(builtInProviderNames).toEqual(importer.getProviderNames());
+  });
+
+  test('given the generated CanvasController metadata, then it has a required renderer property, and the controllers barrel exports a class named CANVAS_CONTROLLER_NAME', () => {
+    const metadata = controllerMetadata.CanvasController();
+    expect(metadata.properties?.renderer).toMatchObject({required: true});
+
+    const exported = (controllers as Record<string, unknown>)[
+      CANVAS_CONTROLLER_NAME
+    ];
+    expect(typeof exported).toBe('function');
+    expect((exported as {name: string}).name).toBe(CANVAS_CONTROLLER_NAME);
+    expect(
+      (controllerMetadata as Record<string, unknown>)[CANVAS_CONTROLLER_NAME]
+    ).toBe(controllerMetadata.CanvasController);
+  });
+
+  test('given customRenderers [Globe] for the lint importer and renderers {Globe} for the runtime importer, then both list Globe as their renderer names', () => {
+    class Globe {
+      setup(): void {}
+      render(): void {}
+      dispose(): void {}
+    }
+    const lintImporter = createLintImporter(
+      {customRenderers: ['Globe']},
+      noPlaceholders
+    );
+    const runtimeImporter = new EligiusResourceImporter({
+      renderers: {Globe},
+    });
+    expect(lintImporter.getRendererNames?.()).toEqual(['Globe']);
+    expect(runtimeImporter.getRendererNames()).toEqual(['Globe']);
+  });
+
+  test('given no renderers for either importer, then both renderer name lists are empty', () => {
+    expect(createLintImporter({}, noPlaceholders).getRendererNames?.()).toEqual(
+      []
+    );
+    expect(new EligiusResourceImporter().getRendererNames()).toEqual([]);
   });
 });

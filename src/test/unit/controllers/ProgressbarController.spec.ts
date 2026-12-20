@@ -460,7 +460,7 @@ describe('ProgressbarController', () => {
 
       controller.init(operationData);
 
-      expect(controller.operationData).toBe(operationData);
+      expect(controller.operationData).toEqual(operationData);
     });
   });
 });
