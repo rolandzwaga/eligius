@@ -7,6 +7,8 @@ dist
 jsonschema/operations
 jsonschema/operation-templates
 docs.json
+# TypeDoc site: built and deployed to GitHub Pages by .github/workflows/docs.yml
+/docs/
 src/operation/metadata/*.ts
 !src/operation/metadata/types.ts
 !src/operation/metadata/parameter-types.ts

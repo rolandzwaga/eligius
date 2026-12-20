@@ -1,0 +1,99 @@
+name: Docs
+
+# Builds the TypeDoc site (with the JSON schema under jsonschema/) and deploys
+# it to GitHub Pages at https://rolandzwaga.github.io/eligius/.
+# Needs Settings > Pages > Build and deployment > Source: "GitHub Actions".
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      # Specs, fixtures and benchmarks are not part of the documented API.
+      - '!src/test/**'
+      - 'README.md'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.json'
+      - 'typedoc.json'
+      - 'typedoc-metadata.json'
+      - 'copy-schema.js'
+      - '.nvmrc'
+      - '.github/workflows/docs.yml'
+  workflow_dispatch:
+
+# Default to no privileges; each job opts into the minimum it needs.
+permissions: {}
+
+# One deployment at a time. A deployment in progress is not cancelled; a newer
+# push replaces the run that is still waiting.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build docs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Use Node from .nvmrc
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        env:
+          FORCE_COLOR: 0
+        with:
+          node-version-file: .nvmrc
+          # Caching is restored below, once the pinned npm is installed (see
+          # ci-build.yml for why setup-node cannot do it).
+          package-manager-cache: false
+
+      # setup-node does not install the npm version from package.json, so
+      # install the one pinned in devEngines.packageManager.version.
+      - name: Install pinned npm
+        run: npm install -g "npm@$(node -p "require('./package.json').devEngines.packageManager.version")"
+
+      - name: Restore npm cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The generated metadata is git-ignored, and src/index.ts exports it.
+      - name: Generate metadata
+        run: npm run metadata
+
+      # Schema, TypeDoc site into docs/, schema copy into docs/jsonschema/.
+      - name: Build docs
+        run: npm run docs
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: docs
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
