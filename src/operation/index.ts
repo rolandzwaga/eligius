@@ -92,6 +92,8 @@ export type {IMapArrayOperationData} from '@operation/map-array.ts';
 export {mapArray} from '@operation/map-array.ts';
 export type {IMathOperationData} from '@operation/math.ts';
 export {math} from '@operation/math.ts';
+export type {INavigateToRouteOperationData} from '@operation/navigate-to-route.ts';
+export {navigateToRoute} from '@operation/navigate-to-route.ts';
 export {otherwise} from '@operation/otherwise.ts';
 export type {IRemoveClassOperationData} from '@operation/remove-class.ts';
 export {removeClass} from '@operation/remove-class.ts';

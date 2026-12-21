@@ -3,10 +3,13 @@ import type {IResolvedOperation} from '@configuration/types.ts';
 import {Eventbus} from '@eventbus/index.ts';
 import type {ILocaleManager} from '@locale/types.ts';
 import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
+import {
+  createManualPositionSource,
+  type ManualSource,
+} from '@test/fixtures/position-source-factory.ts';
 import type {
   IPlaylist,
   IPositionSource,
-  ISeekable,
   TSourceState,
 } from '@timelineproviders/types.ts';
 import $ from 'jquery';
@@ -19,74 +22,6 @@ import type {IEligiusEngineOptions, ITimelineProviderInfo} from '@/types.ts';
  * destroy), action failures during reconciliation and start/end sequencing,
  * driven through manual position sources so every interleaving is explicit.
  */
-
-type ManualSource = IPositionSource &
-  ISeekable & {report(position: number): void};
-
-/**
- * A position source that reports whatever positions the test feeds it. It
- * emits on activate and on seek while active, like BasePositionSource.
- */
-function createManualPositionSource(duration = 10): ManualSource {
-  const positionCallbacks: Array<(position: number) => void> = [];
-  const activatedCallbacks: Array<() => void> = [];
-  let state: TSourceState = 'inactive';
-  let position = 0;
-  const emit = (value: number) => {
-    positionCallbacks.forEach(callback => callback(value));
-  };
-  return {
-    get state() {
-      return state;
-    },
-    loop: false,
-    init: vi.fn().mockResolvedValue(undefined),
-    destroy: vi.fn(() => {
-      state = 'inactive';
-    }),
-    activate: vi.fn(async () => {
-      if (state === 'active') {
-        return;
-      }
-      state = 'active';
-      emit(position);
-      activatedCallbacks.forEach(callback => callback());
-    }),
-    suspend: vi.fn(() => {
-      if (state === 'active') {
-        state = 'suspended';
-      }
-    }),
-    deactivate: vi.fn(() => {
-      state = 'inactive';
-      position = 0;
-    }),
-    getPosition: () => position,
-    getDuration: () => duration,
-    onPosition: vi.fn(callback => {
-      positionCallbacks.push(callback);
-      return () => {};
-    }),
-    onBoundaryReached: vi.fn(() => () => {}),
-    onActivated: vi.fn(callback => {
-      activatedCallbacks.push(callback);
-      return () => {};
-    }),
-    seek: vi.fn(async (value: number) => {
-      position = value;
-      if (state === 'active') {
-        emit(value);
-      }
-      return value;
-    }),
-    report(value: number) {
-      position = value;
-      if (state === 'active') {
-        emit(value);
-      }
-    },
-  };
-}
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void;

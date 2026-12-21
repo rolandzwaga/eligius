@@ -1,5 +1,7 @@
 // @vitest-environment node
-import {requestVideoUrl} from '@eventbus/events/metadata/index.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import {timelineRouteChange} from '@eventbus/events/metadata/index.ts';
 import {Project} from 'ts-morph';
 import {describe, expect, test} from 'vitest';
 import {
@@ -17,18 +19,49 @@ function getInterface(source: string) {
 }
 
 describe('getEventArgMetadata', () => {
-  test('given request-video-url style args with optional labels and @param docs, when read, then the optional args are flagged and every arg has its description', () => {
+  test('given the timeline-route-change event file, when metadata is generated, then its labelled args are extracted', () => {
+    // given
+    const source = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        'src/eventbus/events/timeline-route-change.ts'
+      ),
+      'utf8'
+    );
+    const iface = project
+      .createSourceFile(`event${fileIndex++}.ts`, source)
+      .getInterfaceOrThrow('RouteChangeEvent');
+
+    // test
+    const args = getEventArgMetadata(iface);
+
+    // expect
+    expect(args.map(arg => arg.name)).toEqual([
+      'routeName',
+      'previousRouteName',
+      'cause',
+    ]);
+    expect(args.map(arg => arg.type)).toEqual([
+      'string | undefined',
+      'string | undefined',
+      "'init' | 'navigate' | 'playback' | 'seek' | 'switch' | 'stop'",
+    ]);
+    expect(args.every(arg => (arg.description ?? '').length > 0)).toBe(true);
+    expect(args.some(arg => arg.optional)).toBe(false);
+  });
+
+  test('given labelled args with optional labels and @param docs, when read, then the optional args are flagged and every arg has its description', () => {
     // given
     const iface = getInterface(`
       /**
-       * Event: request-video-url
-       * @param videoUrlIndex - The index of the video URL
-       * @param requestedVideoPosition - Optional video position to seek to
-       * @param fromRouting - Optional flag indicating if request came from routing
+       * Event: test-seek-request
+       * @param uri - The timeline URI
+       * @param position - Optional position to seek to
+       * @param fromUser - Optional flag indicating a user request
        */
       export interface ITestEvent {
-        name: 'request-video-url';
-        args: [videoUrlIndex: number, requestedVideoPosition?: number, fromRouting?: boolean];
+        name: 'test-seek-request';
+        args: [uri: string, position?: number, fromUser?: boolean];
       }`);
 
     // test
@@ -37,20 +70,20 @@ describe('getEventArgMetadata', () => {
     // expect
     expect(args).toEqual([
       {
-        name: 'videoUrlIndex',
-        type: 'number',
-        description: 'The index of the video URL',
+        name: 'uri',
+        type: 'string',
+        description: 'The timeline URI',
       },
       {
-        name: 'requestedVideoPosition',
+        name: 'position',
         type: 'number',
-        description: 'Optional video position to seek to',
+        description: 'Optional position to seek to',
         optional: true,
       },
       {
-        name: 'fromRouting',
+        name: 'fromUser',
         type: 'boolean',
-        description: 'Optional flag indicating if request came from routing',
+        description: 'Optional flag indicating a user request',
         optional: true,
       },
     ]);
@@ -122,15 +155,15 @@ describe('formatEventArgMetadata', () => {
 });
 
 describe('generated event metadata', () => {
-  test('given request-video-url declares @param docs, when its generated metadata is read, then every arg has a description', () => {
+  test('given timeline-route-change declares @param docs, when its generated metadata is read, then every arg has a description', () => {
     // test
-    const {args} = requestVideoUrl();
+    const {args} = timelineRouteChange();
 
     // expect
     expect(args.map(arg => arg.name)).toEqual([
-      'videoUrlIndex',
-      'requestedVideoPosition',
-      'fromRouting',
+      'routeName',
+      'previousRouteName',
+      'cause',
     ]);
     expect(args.every(arg => (arg.description ?? '').length > 0)).toBe(true);
   });

@@ -239,6 +239,17 @@ describe.skipIf(!schemaExists)('generated JSON schema', () => {
     );
   });
 
+  test('given the generated configuration schema, then it has a routes property and no timelineFlow property', () => {
+    // test
+    const schema = readJson(configurationSchemaPath);
+
+    // expect
+    expect(schema.properties.routes).toBeDefined();
+    expect(schema.properties.routes.type).toBe('array');
+    expect(schema.properties.timelineFlow).toBeUndefined();
+    expect(schema.additionalProperties).toBe(false);
+  });
+
   test('given the configuration schema, when reading IPositionSourceConfig and Partial<IPositionSourceConfig>, then both forbid options when systemName is VideoPositionSource', () => {
     // test
     const {definitions} = readJson(configurationSchemaPath);
@@ -425,6 +436,7 @@ describe.skipIf(!schemaExists)(
     function validateProviderConfiguration(overrides: {
       timelineProviderSettings?: Record<string, unknown>;
       timelines?: unknown[];
+      routes?: unknown[];
     }) {
       if (!compiledConfigurationSchema) {
         const ajv = new AjvClass({
@@ -540,6 +552,40 @@ describe.skipIf(!schemaExists)(
       // expect
       expect(errors).toEqual([]);
       expect(valid).toBe(true);
+    });
+
+    test('given the generated schema, when a route with both action and position or with neither is validated, then it fails, and an action route and a position route pass', () => {
+      // given
+      const validateRoutes = (routes: unknown[]) =>
+        validateProviderConfiguration({routes});
+
+      // test
+      const actionRoute = validateRoutes([
+        {name: 'intro', timelineUri: 'main', action: 'Intro'},
+      ]);
+      const positionRoute = validateRoutes([
+        {name: 'middle', timelineUri: 'main', position: 12.5},
+      ]);
+      const both = validateRoutes([
+        {name: 'intro', timelineUri: 'main', action: 'Intro', position: 0},
+      ]);
+      const neither = validateRoutes([{name: 'intro', timelineUri: 'main'}]);
+
+      // expect
+      expect(actionRoute.errors).toEqual([]);
+      expect(actionRoute.valid).toBe(true);
+      expect(positionRoute.errors).toEqual([]);
+      expect(positionRoute.valid).toBe(true);
+      expect(both.valid).toBe(false);
+      expect(
+        both.errors.every(error => error.instancePath.startsWith('/routes/0'))
+      ).toBe(true);
+      expect(neither.valid).toBe(false);
+      expect(
+        neither.errors.every(error =>
+          error.instancePath.startsWith('/routes/0')
+        )
+      ).toBe(true);
     });
 
     test('given a timeline positionSource override naming VideoPositionSource with options, when validated, then it fails', () => {

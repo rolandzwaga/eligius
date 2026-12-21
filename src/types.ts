@@ -2,6 +2,7 @@ import type {IAction, ITimelineAction} from '@action/types.ts';
 import type {
   IEngineConfiguration,
   IResolvedEngineConfiguration,
+  IResolvedRoute,
 } from '@configuration/types.ts';
 import type {IController, IRenderer} from '@controllers/types.ts';
 import type {IEventbus, IEventbusListener} from '@eventbus/types.ts';
@@ -78,7 +79,69 @@ export type EngineEvents = {
    * `"switchTimeline('<uri>')"` and `phase` `'start'`.
    */
   error: [error: IEngineActionError];
+
+  /**
+   * The current route changed: the route of the current timeline with the
+   * greatest position at or before the committed position is another one
+   * (see {@link IEligiusEngine.currentRoute}). Never emitted when the route
+   * stays the same, so playback inside one route emits nothing, and a
+   * natural end keeps the route.
+   *
+   * `cause` says why the route changed; `history` says what a URL
+   * integration should do with it: `'none'` for `init`, `'replace'` for
+   * `playback`, `seek`, `switch` and `stop`, and the navigation's own mode
+   * for `navigate`.
+   *
+   * Playback changes are emitted after the `time` event of the position that
+   * crossed the route, and before `pause` when `pause()` moved the position.
+   * The `stop` change (to the route at 0) is emitted after `stop`. The `init`
+   * change is emitted before `initialized`.
+   */
+  routeChange: [
+    route: IResolvedRoute | undefined,
+    previous: IResolvedRoute | undefined,
+    cause: TRouteChangeCause,
+    history: TRouteHistoryMode,
+  ];
 };
+
+/**
+ * Why the current route changed (see the `routeChange` engine event):
+ * - `'init'`: `init()` completed at the first timeline's start position;
+ * - `'navigate'`: a navigation to a route;
+ * - `'playback'`: the position moved while playing (including a loop wrap
+ *   and the exact paused position of `pause()`);
+ * - `'seek'`: a seek;
+ * - `'switch'`: a timeline switch;
+ * - `'stop'`: `stop()` reset the position to 0.
+ */
+export type TRouteChangeCause =
+  | 'init'
+  | 'navigate'
+  | 'playback'
+  | 'seek'
+  | 'switch'
+  | 'stop';
+
+/**
+ * What a URL integration should do with a route change (see the
+ * `routeChange` engine event): add a history entry (`'push'`), replace the
+ * current one (`'replace'`) or leave the history alone (`'none'`).
+ */
+export type TRouteHistoryMode = 'push' | 'replace' | 'none';
+
+/**
+ * Options of {@link IEligiusEngine.navigate}.
+ */
+export interface INavigateOptions {
+  /**
+   * The history mode the `routeChange` of this navigation reports. Defaults
+   * to `'push'`, for navigation the user starts. Use `'none'` for
+   * navigations that follow the URL (a deep link, Back, Forward), so a URL
+   * integration does not write the address it just read.
+   */
+  history?: TRouteHistoryMode;
+}
 
 /**
  * Options for a subscription made with {@link IEligiusEngine.on}.
@@ -584,6 +647,33 @@ export interface IEngineFactoryOptions {
    * @deprecated Use {@link IEngineInputOptions.playToggle | input.playToggle}.
    */
   playToggleHotkey?: string | false;
+  /**
+   * Keeps the URL hash of the factory window in step with the current route
+   * of every engine the factory creates (a `RouteHistoryAdapter` per
+   * engine). Off by default. `true` uses the default options; an
+   * {@link IRouteHistoryOptions} object sets them.
+   *
+   * With it, a URL such as `#/chapter-2` is a deep link: `engine.init()`
+   * lands on that route after the init actions, without starting playback.
+   * `engine.navigate()` adds a history entry, playback and seeks only
+   * replace the current one, and Back and Forward navigate the engine.
+   *
+   * Only one engine per window syncs the URL: a second engine with this
+   * option on the same window warns once and leaves the URL alone. An
+   * engine without routes never touches the URL. Destroying the engine
+   * removes every listener and leaves the URL as it is.
+   *
+   * @example
+   * ```ts
+   * const factory = new EngineFactory(new EligiusResourceImporter(), window, {
+   *   routeHistory: true, // or {prefix: '#!/'} next to a #/ router
+   * });
+   * const {engine} = factory.createEngine(config);
+   * await engine.init(); // #/chapter-2 is applied here, paused
+   * await engine.start();
+   * ```
+   */
+  routeHistory?: boolean | IRouteHistoryOptions;
 }
 
 /**
@@ -632,6 +722,20 @@ export interface IEngineInputOptions {
 }
 
 /**
+ * Options of a `RouteHistoryAdapter`, which keeps the URL hash of a window
+ * in step with the current route of an engine.
+ */
+export interface IRouteHistoryOptions {
+  /**
+   * The hash prefix of route URLs: a route named `chapter-2` is written as
+   * `<prefix>chapter-2`. Defaults to `'#/'`. Must start with `'#'`; use
+   * another prefix (for example `'#!/'`) when the page has its own `#/` hash
+   * router.
+   */
+  prefix?: string;
+}
+
+/**
  * The Eligius timeline engine with explicit, testable API
  */
 export interface IEligiusEngine {
@@ -656,6 +760,40 @@ export interface IEligiusEngine {
 
   /** Root element of the engine (container selector) */
   readonly engineRoot: JQuery<HTMLElement>;
+
+  /**
+   * Every route of the configuration, in declaration order, frozen.
+   * Available from construction, before `init()`; empty without routes.
+   */
+  readonly routes: readonly IResolvedRoute[];
+
+  /**
+   * The route of the current timeline with the greatest position at or
+   * before the committed position. Undefined before `init()` completes,
+   * before the first route of the current timeline, and when the current
+   * timeline has no routes. A natural end keeps the route. Changes are
+   * announced with the `routeChange` event.
+   */
+  readonly currentRoute: IResolvedRoute | undefined;
+
+  /**
+   * Whether a {@link navigate} call has not settled yet (queued, running,
+   * or superseded but not yet resolved). `RouteHistoryAdapter` reads it on
+   * `initialized`: a navigation started during init (a click while init
+   * actions load) wins over the initial URL hash.
+   */
+  readonly navigationPending: boolean;
+
+  /**
+   * Whether a {@link navigate} call with history `'push'` (the default,
+   * used for user input) has not settled yet. `RouteHistoryAdapter` reads
+   * it on `initialized`: only such a navigation wins over the initial URL
+   * hash. An automatic navigation (history `'replace'`: a
+   * `navigateToRoute` in an init action, or in an event action on the
+   * engine's own `'init'` route change) does not, so the deep link still
+   * runs after it.
+   */
+  readonly pushNavigationPending: boolean;
 
   // ─────────────────────────────────────────────────────────────────────────
   // EVENTS
@@ -807,6 +945,50 @@ export interface IEligiusEngine {
    * @param position - Optional starting position
    */
   switchTimeline(uri: string, position?: number): Promise<void>;
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // ROUTES
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Navigate to a route: move to its position, reported as a `routeChange`
+   * with cause `'navigate'` and the history mode of `options` (default
+   * `'push'`). A route on the current timeline is a seek; a route on
+   * another timeline switches to it (`timelineChange`, then `routeChange`).
+   * A navigation never starts the engine; the play state at the moment of
+   * the call decides: a stopped engine stays stopped; a paused engine stays
+   * paused on the same timeline, but a navigation to a route on another
+   * timeline leaves it `'stopped'` (the new timeline's source is not
+   * activated); a playing engine plays on from the route. One transport
+   * task, which supersedes earlier seeks and navigations like {@link seek}
+   * does; a timeline switch that has started
+   * is completed first. Navigating to the current route rewinds to its
+   * start without a `routeChange`.
+   *
+   * Never await it from an operation or an init action: the navigation
+   * waits for the running transport command, which waits for that
+   * operation (a deadlock).
+   *
+   * @param name - The route name
+   * @param options - The history mode to report
+   * @returns Resolves once the route has been reached (and, for a playing
+   * engine on another timeline, its source activated); resolves without
+   * effect after `destroy()` or when superseded before it ran
+   * @throws Error (rejects) before `init()`, for an unknown route name
+   * (with a "did you mean" hint), when the route lies beyond the duration
+   * of its timeline's source at run time, or that source cannot seek and
+   * the route is not at 0 (in both cases nothing changes), and with the
+   * activation error when the source of another timeline fails to activate
+   * for a playing engine (the route has been reached and announced then)
+   *
+   * @example
+   * ```ts
+   * nextButton.addEventListener('click', () => {
+   *   engine.navigate('chapter-2').catch(console.error);
+   * });
+   * ```
+   */
+  navigate(name: string, options?: INavigateOptions): Promise<void>;
 }
 
 /**

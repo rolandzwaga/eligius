@@ -1,4 +1,5 @@
 import type {IAction} from '@action/types.ts';
+import type {IResolvedRoute} from '@configuration/types.ts';
 import {ParameterRegistry} from '@util/parameter-registry.ts';
 import {vi} from 'vitest';
 import type {IEngineServices} from '@/engine-services.ts';
@@ -25,6 +26,18 @@ export interface IMockServicesOptions {
    * Defaults to `'timeline'`.
    */
   currentTimelineUri?: string;
+  /** What `getRoutes` returns; defaults to an empty list */
+  routes?: readonly IResolvedRoute[];
+  /**
+   * What `getCurrentRoute` returns; defaults to `undefined`. Change it in a
+   * spec with `services.getCurrentRoute.mockReturnValue(route)`.
+   */
+  currentRoute?: IResolvedRoute;
+  /**
+   * The hash prefix `getRouteHref` puts before a route name; defaults to
+   * `'#/'`.
+   */
+  routeHashPrefix?: string;
 }
 
 export type TMockServices = {
@@ -68,10 +81,13 @@ interface IMockFrameSubscriber {
  * {@link IMockServicesHelpers.emitFrame}; `requestFrame` only records calls.
  * `getParameterRegistry` returns one real `ParameterRegistry` (created on the
  * first call), subscribed through the `onFrame` mock, so `emitFrame` drives
- * its bindings.
+ * its bindings. `getRoutes` returns the `routes` option and `getCurrentRoute`
+ * the `currentRoute` option; `getRouteHref(name)` returns the
+ * `routeHashPrefix` option (`'#/'`) plus the name; `navigateToRoute` only
+ * records calls. Neither checks the name.
  *
- * @param options - The actions, imports, engine root and timeline URI to
- * answer with
+ * @param options - The actions, imports, engine root, timeline URI, routes,
+ * current route and route hash prefix to answer with
  * @returns Mock services
  */
 export function createMockServices(
@@ -82,6 +98,9 @@ export function createMockServices(
     imports = {},
     engineRoot,
     currentTimelineUri = 'timeline',
+    routes = [],
+    currentRoute,
+    routeHashPrefix = '#/',
   } = options;
 
   const getImport = vi.fn((systemName: string): unknown => {
@@ -183,6 +202,10 @@ export function createMockServices(
     onFrame,
     requestFrame,
     getParameterRegistry,
+    getRoutes: vi.fn((): readonly IResolvedRoute[] => routes),
+    getCurrentRoute: vi.fn((): IResolvedRoute | undefined => currentRoute),
+    getRouteHref: vi.fn((name: string): string => routeHashPrefix + name),
+    navigateToRoute: vi.fn(),
     emitFrame,
   } as TMockServices & IEngineServices & IMockServicesHelpers;
 }

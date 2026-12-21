@@ -46,8 +46,13 @@ export interface ISetDataOperationData {
  * nearest scope that declares the chain's first property, the same scope a `$scope` read
  * resolves from. Inside a `when` or `forEach` block this updates the action's variables.
  *
+ * The run context of the scope (`$scope.action`, `$scope.rootAction`, `$scope.automatic`,
+ * `$scope.runId`, `$scope.services`) cannot be written: it says who started the run, and
+ * `navigateToRoute` decides between pushing and replacing history from it.
+ *
  * @throws When a target is not `$scope`, `$operationdata` or `$globaldata`, when it contains a
- * forbidden segment, or when the part before the written property does not resolve to an object.
+ * forbidden segment, when it is a run context field of the scope, or when the part before the
+ * written property does not resolve to an object.
  *
  * @category Data
  */
@@ -81,6 +86,18 @@ interface IParsedTarget {
   /** A forbidden segment anywhere in the target, including the written property */
   forbiddenSegment: string | undefined;
 }
+
+/**
+ * Scope fields set by the action that runs the operations: who started the
+ * run and with which services. Read-only for configuration.
+ */
+const RUN_CONTEXT_KEYS: ReadonlySet<string> = new Set([
+  'action',
+  'rootAction',
+  'automatic',
+  'runId',
+  'services',
+]);
 
 const MAX_CACHED_TARGETS = 2000;
 const parsedTargets = new Map<string, IParsedTarget>();
@@ -129,6 +146,15 @@ function resolveTargets(
     if (target.forbiddenSegment !== undefined) {
       throw new Error(
         `setData: property chain '${item}' contains forbidden segment '${target.forbiddenSegment}'. Property chains may not contain __proto__, prototype or constructor.`
+      );
+    }
+    if (
+      target.rootTarget === 'scope' &&
+      target.pathLength === 0 &&
+      RUN_CONTEXT_KEYS.has(target.property)
+    ) {
+      throw new Error(
+        `setData: cannot write '${item}': the run context (action, rootAction, automatic, runId, services) is read-only. Use $scope.variables.${target.property} for your own value.`
       );
     }
     const propertyValue = resolveExternalPropertyChain(

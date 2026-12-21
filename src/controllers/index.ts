@@ -22,7 +22,5 @@ export type {IPinnedLabelControllerOperationData} from '@controllers/pinned-labe
 export {PinnedLabelController} from '@controllers/pinned-label-controller.ts';
 export type {IProgressbarControllerOperationData} from '@controllers/progressbar-controller.ts';
 export {ProgressbarController} from '@controllers/progressbar-controller.ts';
-export type {IRoutingControllerOperationData} from '@controllers/routing-controller.ts';
-export {RoutingController} from '@controllers/routing-controller.ts';
 export type {ISubtitlesControllerOperationData} from '@controllers/subtitles-controller.ts';
 export {SubtitlesController} from '@controllers/subtitles-controller.ts';

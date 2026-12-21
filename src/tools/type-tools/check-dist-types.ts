@@ -78,7 +78,11 @@ export {
 
 const configurationApiConsumer = `
 import {ConfigurationFactory} from 'eligius/configuration-api';
-import type {IEngineConfiguration} from 'eligius/configuration-api';
+import type {
+  IEngineConfiguration,
+  IResolvedRoute,
+  TRouteConfiguration,
+} from 'eligius/configuration-api';
 
 const factory = new ConfigurationFactory();
 factory
@@ -94,7 +98,21 @@ factory
 
 const config: IEngineConfiguration = factory.getConfiguration();
 
-export {config};
+// Routes (4.5.0): an action route or a position route, never both
+const routes: TRouteConfiguration[] = [
+  {name: 'intro', timelineUri: 'main', action: 'ShowTitle'},
+  {name: 'chapter-2', timelineUri: 'main', position: 20},
+];
+config.routes = routes;
+// @ts-expect-error a route has an action or a position, not both
+const both: TRouteConfiguration = {name: 'x', timelineUri: 'main', action: 'A', position: 1};
+const resolved: IResolvedRoute = {name: 'intro', timelineUri: 'main', position: 0.5, menu: true};
+// Route menu fields (4.5.0): optional in configuration, menu always set once resolved
+const menuRoute: TRouteConfiguration = {name: 'hidden', timelineUri: 'main', position: 2, label: 'Hidden', translationKey: 'menu.hidden', menu: false};
+// @ts-expect-error a resolved route always has menu
+const noMenu: IResolvedRoute = {name: 'x', timelineUri: 'main', position: 0};
+
+export {config, both, resolved, menuRoute, noMenu};
 `;
 
 const mainConsumer = `
@@ -107,8 +125,14 @@ import {
 import type {
   IAddClassOperationData,
   ILottieControllerMetadata,
+  INavigateOptions,
+  INavigateToRouteOperationData,
+  IResolvedRoute,
+  TRouteChangeCause,
+  TRouteHistoryMode,
   VideoPositionSourceConfig,
 } from 'eligius';
+import {navigateToRoute, RouteHistoryAdapter} from 'eligius';
 
 ${IS_ANY}
 
@@ -136,7 +160,43 @@ const video = new VideoPositionSource(videoConfig);
 // @ts-expect-error 'options' was removed in 4.0.0
 const withOptions: VideoPositionSourceConfig = {selector: '#video', sources: [], options: {}};
 
-export {data, factory, selectedIsTyped, itemIsTyped, rendererIsTyped, renderer, video, withOptions};
+// Routes (4.5.0)
+declare const configuration: Parameters<EngineFactory['createEngine']>[0];
+const routedFactory = new EngineFactory(new EligiusResourceImporter(), window, {
+  routeHistory: {prefix: '#!/'},
+});
+const {engine} = routedFactory.createEngine(configuration);
+const navigateOptions: INavigateOptions = {history: 'none'};
+const navigated: Promise<void> = engine.navigate('intro', navigateOptions);
+const current: IResolvedRoute | undefined = engine.currentRoute;
+const all: readonly IResolvedRoute[] = engine.routes;
+const navigationPending: boolean = engine.navigationPending;
+const pushNavigationPending: boolean = engine.pushNavigationPending;
+engine.on('routeChange', (route, previous, cause: TRouteChangeCause, history: TRouteHistoryMode) => {
+  void [route?.position, previous?.name, cause, history];
+});
+const adapter = new RouteHistoryAdapter(engine, window, {prefix: '#/'});
+const routeData: INavigateToRouteOperationData = {routeName: 'intro'};
+const routeOperation: typeof navigateToRoute = navigateToRoute;
+
+export {
+  data,
+  factory,
+  selectedIsTyped,
+  itemIsTyped,
+  rendererIsTyped,
+  renderer,
+  video,
+  withOptions,
+  navigated,
+  current,
+  all,
+  navigationPending,
+  pushNavigationPending,
+  adapter,
+  routeData,
+  routeOperation,
+};
 `;
 
 const runtimeConsumer = `
@@ -150,19 +210,22 @@ import {
   selectElement,
   SimplePlaylist,
 } from 'eligius/runtime';
-import type {IImporterResources, IResourceImporter} from 'eligius/runtime';
+import type {IImporterResources, IResourceImporter, IRouteHistoryOptions} from 'eligius/runtime';
+import {navigateToRoute, RouteHistoryAdapter} from 'eligius/runtime';
 
 ${IS_ANY}
 
 const resources: IImporterResources = {
-  operations: {selectElement, addClass},
+  operations: {selectElement, addClass, navigateToRoute},
   controllers: {LabelController},
   providers: {RafPositionSource, DomContainerProvider, SimplePlaylist},
   templates: {layout: '<div></div>'},
 };
 const importer: IResourceImporter = createImporter(resources);
-const factory = new EngineFactory(importer, window);
+const factory = new EngineFactory(importer, window, {routeHistory: true});
 const names: string[] = importer.getOperationNames();
+const historyOptions: IRouteHistoryOptions = {prefix: '#!/'};
+const adapterClass: typeof RouteHistoryAdapter = RouteHistoryAdapter;
 
 // The runtime entry must not expose the fluent API or the default importer
 // @ts-expect-error ConfigurationFactory is only exported by 'eligius'
@@ -172,12 +235,27 @@ import {EligiusResourceImporter} from 'eligius/runtime';
 
 const selectedIsTyped: IsAny<Parameters<typeof addClass>[0]['selectedElement']> = false;
 
-export {factory, names, ConfigurationFactory, EligiusResourceImporter, selectedIsTyped};
+export {
+  factory,
+  names,
+  ConfigurationFactory,
+  EligiusResourceImporter,
+  selectedIsTyped,
+  historyOptions,
+  adapterClass,
+};
 `;
 
 const lintConsumer = `
 import {lintConfiguration, findFlowControlProblems} from 'eligius/lint';
-import type {IEngineConfiguration, ILintDiagnostic, ILintOptions, TLintSeverity} from 'eligius/lint';
+import type {
+  IEngineConfiguration,
+  ILintDiagnostic,
+  ILintOptions,
+  IResolvedRoute,
+  TLintSeverity,
+  TRouteConfiguration,
+} from 'eligius/lint';
 
 declare const configuration: IEngineConfiguration;
 const options: ILintOptions = {customOperations: ['trackEvent'], templates: ['layout']};
@@ -185,11 +263,15 @@ const diagnostics: ILintDiagnostic[] = lintConfiguration(configuration, options)
 const severity: TLintSeverity | undefined = diagnostics[0]?.severity;
 const problems = findFlowControlProblems(['when', 'endForEach']);
 const index: number = problems[0].index;
+// Routes (4.5.0): the route types are self-contained in the DOM-free entry
+const route: TRouteConfiguration = {name: 'intro', timelineUri: 'main', position: 0};
+const withRoutes: IEngineConfiguration = {...configuration, routes: [route]};
+const resolvedPosition: IResolvedRoute['position'] = 0;
 
 // @ts-expect-error the linter does not expose the engine
 import {EngineFactory} from 'eligius/lint';
 
-export {diagnostics, severity, index, EngineFactory};
+export {diagnostics, severity, index, EngineFactory, withRoutes, resolvedPosition};
 `;
 
 const allEntriesConsumer = `

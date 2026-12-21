@@ -1,4 +1,6 @@
 // @vitest-environment node
+import fs from 'node:fs';
+import path from 'node:path';
 import {Project} from 'ts-morph';
 import {describe, expect, test} from 'vitest';
 import {
@@ -42,6 +44,47 @@ describe('findEventFilesMissingFromIndex', () => {
 
     expect(
       findEventFilesMissingFromIndex(['a-event.ts'], index, '@eventbus/events')
+    ).toEqual([]);
+  });
+});
+
+describe('the events index on disk', () => {
+  const eventsDirectory = path.resolve(process.cwd(), 'src/eventbus/events');
+  const eventFileNames = fs
+    .readdirSync(eventsDirectory)
+    .filter(
+      name => name.endsWith('.ts') && name !== 'index.ts' && name !== 'types.ts'
+    );
+  const index = createFile(
+    fs.readFileSync(path.join(eventsDirectory, 'index.ts'), 'utf8')
+  );
+
+  test('given the event files, when the events index is checked like npm run events-metadata does, then no file is missing from it', () => {
+    // test
+    const missing = findEventFilesMissingFromIndex(
+      eventFileNames,
+      index,
+      '@eventbus/events'
+    );
+
+    // expect
+    expect(missing).toEqual([]);
+  });
+
+  test('given the events index, when its exports are resolved, then every exported event file exists', () => {
+    // given
+    const exportedFiles = index
+      .getExportDeclarations()
+      .map(declaration => declaration.getModuleSpecifierValue() ?? '')
+      .filter(specifier => specifier.startsWith('@eventbus/events/'))
+      .map(specifier => specifier.slice('@eventbus/events/'.length));
+
+    // expect
+    expect(exportedFiles.length).toBeGreaterThan(0);
+    expect(
+      exportedFiles.filter(
+        fileName => !fs.existsSync(path.join(eventsDirectory, fileName))
+      )
     ).toEqual([]);
   });
 });

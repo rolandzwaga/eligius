@@ -1,4 +1,4 @@
-import type {IAction} from '@action/types.ts';
+import type {IAction, IActionRunContext} from '@action/types.ts';
 import type {IResolvedOperation} from '@configuration/types.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import {endForEachSystemName, forEachSystemName} from '@operation/for-each.ts';
@@ -43,10 +43,30 @@ export class Action implements IAction {
    * its `onHandlerError` option, and `init()` by rejecting.
    *
    * @param initOperationData - Operation data the first start operation receives
+   * @param context - Who started this run; the operation scopes report it
+   * as `rootAction` and `automatic`. Without one, this action is the root
+   * and the run is not automatic (automatic for a `TimelineAction`).
    * @returns The operation data of the last start operation
    */
-  start(initOperationData?: TOperationData): Promise<TOperationData> {
-    return this._runOperations(this.startOperations, initOperationData);
+  start(
+    initOperationData?: TOperationData,
+    context?: IActionRunContext
+  ): Promise<TOperationData> {
+    return this._runOperations(
+      this.startOperations,
+      initOperationData,
+      undefined,
+      context
+    );
+  }
+
+  /**
+   * Whether a run started without an {@link IActionRunContext} counts as
+   * automatic (started by the engine rather than by user input). False for
+   * a plain action: a controller or host code started it.
+   */
+  protected _isAutomaticByDefault(): boolean {
+    return false;
   }
 
   /**
@@ -58,14 +78,16 @@ export class Action implements IAction {
    * @param onSettled - Called the moment the operations have completed or
    * failed, before the returned promise settles. Operations that complete
    * synchronously call it synchronously.
+   * @param context - Who started this run, see {@link start}
    * @returns The operation data of the last operation
    */
   protected _runOperations(
     operations: IResolvedOperation[],
     initOperationData?: TOperationData,
-    onSettled?: () => void
+    onSettled?: () => void,
+    context?: IActionRunContext
   ): Promise<TOperationData> {
-    const scopeStack = this._createScopeStack(operations);
+    const scopeStack = this._createScopeStack(operations, context);
 
     return new Promise<TOperationData>((resolve, reject) => {
       this.executeOperation(
@@ -90,7 +112,8 @@ export class Action implements IAction {
   }
 
   protected _createScopeStack(
-    operations: IResolvedOperation[]
+    operations: IResolvedOperation[],
+    context?: IActionRunContext
   ): IOperationScope[] {
     return [
       {
@@ -99,6 +122,8 @@ export class Action implements IAction {
         services: this.services,
         operations,
         action: this,
+        rootAction: context?.rootAction ?? this,
+        automatic: context?.automatic ?? this._isAutomaticByDefault(),
       },
     ];
   }
@@ -133,6 +158,12 @@ export class Action implements IAction {
       },
       get action() {
         return parentScope.action;
+      },
+      get rootAction() {
+        return parentScope.rootAction;
+      },
+      get automatic() {
+        return parentScope.automatic;
       },
       get runId() {
         return parentScope.runId;

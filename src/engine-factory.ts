@@ -3,6 +3,7 @@ import {
   EngineInputAdapter,
   type IAdapter,
   LocaleEventbusAdapter,
+  RouteHistoryAdapter,
 } from '@adapters/index.ts';
 import {ConfigurationResolver} from '@configuration/configuration-resolver.ts';
 import {
@@ -23,7 +24,6 @@ import {
   ActionRegistryEventbusListener,
   Eventbus,
   type IEventbus,
-  RequestVideoUriInterceptor,
   type TEventbusRemover,
 } from '@eventbus/index.ts';
 import {clearChainCache} from '@operation/helper/chain-cache.ts';
@@ -165,6 +165,11 @@ export class EngineFactory implements IEngineFactory {
    * operations look up actions, imports and the engine root there, never on
    * the eventbus, so they always resolve against their own engine.
    *
+   * With {@link IEngineFactoryOptions.routeHistory}, the engine also gets a
+   * {@link RouteHistoryAdapter} on the factory window, connected here (so it
+   * listens to Back and Forward before `init()`) and disconnected when the
+   * engine is destroyed.
+   *
    * @param configuration - The engine configuration
    * @returns Engine result with engine, locale manager, eventbus, and destroy function
    * @throws Error when the configuration cannot be resolved or a provider
@@ -232,6 +237,7 @@ export class EngineFactory implements IEngineFactory {
       }
     };
     let engineInputAdapter: EngineInputAdapter;
+    let routeHistoryAdapter: RouteHistoryAdapter | undefined;
     try {
       // Resolve first: it throws on unknown names and duplicate actions, and
       // nothing is registered on the eventbus yet.
@@ -262,12 +268,6 @@ export class EngineFactory implements IEngineFactory {
           eventbus.registerEventlistener(actionRegistryListener)
         );
       }
-      addEngineRemover(
-        eventbus.registerInterceptor(
-          'request-timeline-uri',
-          new RequestVideoUriInterceptor(eventbus)
-        )
-      );
 
       // Initialize locale manager with locales from configuration
       const {language, locales} = configuration;
@@ -310,18 +310,31 @@ export class EngineFactory implements IEngineFactory {
           ...this._options?.input,
         }
       );
+      const routeHistory = this._options?.routeHistory;
+      if (routeHistory) {
+        routeHistoryAdapter = new RouteHistoryAdapter(
+          engineInstance,
+          this._windowRef,
+          routeHistory === true ? undefined : routeHistory
+        );
+        // Menu links (services.getRouteHref) use the hash the URL follows
+        services.setRouteHashPrefix(routeHistoryAdapter.prefix);
+      }
       adapters = [
         new EngineEventbusAdapter(engineInstance, eventbus),
         new LocaleEventbusAdapter(localeManager, eventbus, engineInstance),
+        ...(routeHistoryAdapter ? [routeHistoryAdapter] : []),
         engineInputAdapter,
       ];
       adapters.forEach(adapter => adapter.connect());
       // Also when the engine is destroyed without the returned destroy().
-      // The key bindings go too, so a destroyed engine keeps no hotkey. The
-      // rest is released once the other 'destroyed' listeners have run.
+      // The key bindings and the URL listeners go too, so a destroyed engine
+      // keeps no hotkey and follows no Back press. The rest is released once
+      // the other 'destroyed' listeners have run.
       engineInstance.on('destroyed', () => {
         localeLoads.abort();
         engineInputAdapter.disconnect();
+        routeHistoryAdapter?.disconnect();
         queueMicrotask(releaseEngine);
       });
     } catch (error) {
@@ -339,8 +352,10 @@ export class EngineFactory implements IEngineFactory {
 
     let destroyPromise: Promise<void> | undefined;
     const destroyEngine = async () => {
-      // Stop external input first, so no key press restarts playback.
+      // Stop external input first, so no key press restarts playback and no
+      // Back press navigates.
       engineInputAdapter.disconnect();
+      routeHistoryAdapter?.disconnect();
       // A pending locale load must not resume after destroy.
       localeLoads.abort();
 

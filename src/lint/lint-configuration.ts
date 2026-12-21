@@ -5,6 +5,7 @@ import {Eventbus} from '@eventbus/eventbus.ts';
 import {deepCopy} from '@operation/helper/deep-copy.ts';
 import {isPlainObject} from '@util/guards/is-plain-object.ts';
 import {createUnavailableServices} from '@/engine-services.ts';
+import {findAutomaticLists} from './automatic-lists.ts';
 import {createLintImporter, type IPlaceholderNames} from './lint-importer.ts';
 import {collectOperationLists} from './operation-lists.ts';
 import {type ILintContext, lintOperationList} from './rules.ts';
@@ -31,9 +32,16 @@ import type {ILintDiagnostic, ILintOptions} from './types.ts';
  * - `E310` a `requestAction` name that no action has
  * - `E320` a `CanvasController` `renderer` that is not in the
  *   `customRenderers` option (only checked when that option is given)
+ * - `E330` a `navigateToRoute` `routeName` that no route has
  * - `W110` a dependency on an earlier operation that no earlier operation provides
  * - `W150` a property chain in a field the operation does not resolve
  * - `W151` an `$operationdata` read of a property that nothing provides
+ * - `W331` a `navigateToRoute` in a list that re-runs on every seek or
+ *   deep link: a timeline action (again on every seek or deep link into or
+ *   out of its range), an init action (against the deep link), or an action
+ *   one of those requests by a literal `requestAction` name. Event actions,
+ *   also on playback events such as `timeline-complete`, are not reported:
+ *   the engine runs those as automatic runs, which replace history
  *
  * Errors are certain: the engine throws, or the operation fails when it
  * runs. Warnings are likely mistakes. Data-flow warnings are only reported
@@ -103,16 +111,19 @@ export function lintConfiguration(
     });
   }
 
+  const lists = collectOperationLists(configuration);
   const context: ILintContext = {
     diagnostics,
     actionNames: collectActionNames(configuration),
+    routeNames: collectRouteNames(configuration),
+    automaticLists: findAutomaticLists(lists),
     customOperations: new Set(options.customOperations ?? []),
     customRenderers:
       options.customRenderers === undefined
         ? undefined
         : new Set(options.customRenderers),
   };
-  for (const list of collectOperationLists(configuration)) {
+  for (const list of lists) {
     lintOperationList(list, context);
   }
 
@@ -142,7 +153,7 @@ const TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([
   'actions',
   'eventActions',
   'timelines',
-  'timelineFlow',
+  'routes',
   'locales',
 ]);
 
@@ -174,6 +185,25 @@ function collectActionNames(
         if (isPlainObject(action) && typeof action.name === 'string') {
           names.add(action.name);
         }
+      }
+    }
+  }
+  return names;
+}
+
+/**
+ * `routes[].name`. Tolerates a `routes` value that is not an array and
+ * entries without a string name; the resolver reports those as `E001`.
+ */
+function collectRouteNames(
+  configuration: IEngineConfiguration
+): ReadonlySet<string> {
+  const names = new Set<string>();
+  const routes: unknown = configuration.routes;
+  if (Array.isArray(routes)) {
+    for (const route of routes) {
+      if (isPlainObject(route) && typeof route.name === 'string') {
+        names.add(route.name);
       }
     }
   }

@@ -610,3 +610,53 @@ describe<TimelineActionSuiteContext>('TimelineAction', () => {
     });
   });
 });
+
+describe('TimelineAction run context', () => {
+  function recorder(seen: unknown[]): IResolvedOperation {
+    return op('record', function (this: IOperationScope, data: any) {
+      seen.push(this.automatic);
+      return data;
+    });
+  }
+
+  test('given a timeline action started and ended without a run context, when its operations run, then the scopes are automatic (the engine dispatches it)', async () => {
+    // given
+    const seen: unknown[] = [];
+    const action = new TimelineAction(
+      'chapter',
+      [recorder(seen)],
+      [recorder(seen)],
+      {start: 0, end: 1},
+      new Eventbus(),
+      createMockServices()
+    );
+
+    // test
+    await action.start();
+    await action.end();
+
+    // expect
+    expect(seen).toEqual([true, true]);
+  });
+
+  test('given a timeline action started by a user-input action (run context not automatic), when its operations run, then the scopes are not automatic', async () => {
+    // given
+    const seen: unknown[] = [];
+    const action = new TimelineAction(
+      'chapter',
+      [recorder(seen)],
+      [recorder(seen)],
+      {start: 0, end: 1},
+      new Eventbus(),
+      createMockServices()
+    );
+    const button = {} as TimelineAction;
+
+    // test
+    await action.start({}, {rootAction: button, automatic: false});
+    await action.end({}, {rootAction: button, automatic: false});
+
+    // expect
+    expect(seen).toEqual([false, false]);
+  });
+});

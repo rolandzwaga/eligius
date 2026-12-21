@@ -61,7 +61,6 @@ function createTestConfig(): IEngineConfiguration {
     actions: [],
     eventActions: undefined,
     timelines: [],
-    timelineFlow: undefined,
   };
 }
 
@@ -317,6 +316,140 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
     expect(resolvedAction.id).toBe(actionConfig.id);
     expect(resolvedAction.name).toBe(actionConfig.name);
     expect(resolvedAction.timelineUri).toBe(timeline.uri);
+  });
+  test<ConfigurationResolverSuiteContext>('given a configuration with routes, when processed, then resolvedConfiguration.routes holds absolute positions', context => {
+    // given
+    const {importer, eventbus} = context;
+    const config = createTestConfig();
+    config.timelineProviderSettings = {
+      animation: {positionSource: {systemName: 'RafPositionSource'}},
+    };
+    config.timelines = [
+      {
+        id: 'main-id',
+        uri: 'main',
+        type: 'animation',
+        duration: 100,
+        loop: false,
+        selector: '#selector',
+        timelineActions: [
+          {
+            id: 'chapter-2-id',
+            name: 'Chapter2',
+            duration: {start: 42.5, end: 60},
+            startOperations: [],
+            endOperations: [],
+          },
+        ],
+      },
+    ];
+    config.routes = [
+      {name: 'chapter-2', timelineUri: 'main', action: 'Chapter2'},
+      {name: 'epilogue', timelineUri: 'main', position: 90},
+    ];
+    const resolver = new ConfigurationResolver(
+      importer as unknown as ISimpleResourceImporter,
+      eventbus,
+      createMockServices()
+    );
+
+    // test
+    const [, processedConfig] = resolver.process(config);
+
+    // expect
+    expect(processedConfig.routes).toEqual([
+      {name: 'chapter-2', timelineUri: 'main', position: 42.5, menu: true},
+      {name: 'epilogue', timelineUri: 'main', position: 90, menu: true},
+    ]);
+  });
+  test<ConfigurationResolverSuiteContext>('given a configuration without routes, when processed, then resolvedConfiguration.routes is empty', context => {
+    // given
+    const {importer, eventbus} = context;
+    const resolver = new ConfigurationResolver(
+      importer as unknown as ISimpleResourceImporter,
+      eventbus,
+      createMockServices()
+    );
+
+    // test
+    const [, processedConfig] = resolver.process(createTestConfig());
+
+    // expect
+    expect(processedConfig.routes).toEqual([]);
+  });
+  test<ConfigurationResolverSuiteContext>("given routes 'json:routes', when processed, then it throws at routes before placeholders are resolved", context => {
+    // given
+    const {importer, eventbus} = context;
+    importer.addEntry('routes', [
+      {name: 'intro', timelineUri: 'main', position: 0},
+    ]);
+    const config = createTestConfig();
+    (config as any).routes = 'json:routes';
+    const resolver = new ConfigurationResolver(
+      importer as unknown as ISimpleResourceImporter,
+      eventbus,
+      createMockServices()
+    );
+
+    // test + expect
+    expect(() => resolver.process(config)).toThrowError(
+      /^Invalid configuration at routes: expected an array of routes, got a string\. The list itself cannot be a json: or config: placeholder/
+    );
+    expect(importer.import).not.toHaveBeenCalledWith('routes');
+    expect(config.routes).toBe('json:routes');
+  });
+  test<ConfigurationResolverSuiteContext>('given an invalid route and event actions, when processed, then it throws and no event action was registered', context => {
+    // given
+    const {importer, eventbus} = context;
+    const config = createTestConfig();
+    config.timelineProviderSettings = {
+      animation: {positionSource: {systemName: 'RafPositionSource'}},
+    };
+    config.timelines = [
+      {
+        id: 'main-id',
+        uri: 'main',
+        type: 'animation',
+        duration: 100,
+        loop: false,
+        selector: '#selector',
+        timelineActions: [],
+      },
+    ];
+    config.routes = [{name: 'intro', timelineUri: 'mian', position: 0}];
+    config.eventActions = [
+      {id: 'evt', name: 'Evt', eventName: 'evt', startOperations: []},
+    ];
+    const registry = createMockActionRegistryListener();
+    const resolver = new ConfigurationResolver(
+      importer as unknown as ISimpleResourceImporter,
+      eventbus,
+      createMockServices()
+    );
+
+    // test
+    expect(() => resolver.process(config, registry as any)).toThrowError(
+      "Invalid configuration at routes[0].timelineUri: no timeline has uri 'mian'. Did you mean 'main'?"
+    );
+
+    // expect
+    expect(registry.registerAction).not.toHaveBeenCalled();
+  });
+  test<ConfigurationResolverSuiteContext>('given a route name with a placeholder, when processed, then it throws at routes[0].name and the placeholder is not resolved', context => {
+    // given
+    const {importer, eventbus} = context;
+    const config = createTestConfig();
+    config.routes = [{name: 'config:id', timelineUri: 'main', position: 0}];
+    const resolver = new ConfigurationResolver(
+      importer as unknown as ISimpleResourceImporter,
+      eventbus,
+      createMockServices()
+    );
+
+    // test + expect
+    expect(() => resolver.process(config)).toThrowError(
+      /^Invalid configuration at routes\[0\]\.name: 'config:id' is not a valid route name\./
+    );
   });
   test<ConfigurationResolverSuiteContext>('should resolve config: properties', context => {
     // given
@@ -1207,14 +1340,16 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
       expect(resolved.cssFiles).not.toBe(config.cssFiles);
     });
 
-    test<ConfigurationResolverSuiteContext>('given a json: import whose value contains placeholder strings, when the same configuration is processed twice, then the importer-owned value is never rewritten', context => {
+    test<ConfigurationResolverSuiteContext>('given a json: placeholder on an untyped extra key, when processed, then it is resolved (moved test)', context => {
       // given
+      // The value contains placeholder strings, and the configuration is
+      // processed twice: the importer-owned value is never rewritten
       const {importer, eventbus} = context;
       const owned = {html: 'template:other', id: 'config:engine.systemName'};
       importer.addEntry('data', owned);
       importer.addEntry('other', '<p>other</p>');
       const config = createTestConfig();
-      (config as any).timelineFlow = 'json:data';
+      (config as any).extraData = 'json:data';
       const resolver = new ConfigurationResolver(
         importer as unknown as ISimpleResourceImporter,
         eventbus,
@@ -1223,14 +1358,19 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
 
       // test
       resolver.process(config);
+      // The first pass replaces the placeholder with a copy of the import,
+      // which the second pass may change
+      const resolvedOnce = structuredClone((config as any).extraData);
+      const isCopy = (config as any).extraData !== owned;
       resolver.process(config);
 
       // expect
+      expect(resolvedOnce).toEqual(owned);
+      expect(isCopy).toBe(true);
       expect(owned).toEqual({
         html: 'template:other',
         id: 'config:engine.systemName',
       });
-      expect((config as any).timelineFlow).not.toBe(owned);
     });
   });
 });

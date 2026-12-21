@@ -22,6 +22,8 @@ interface ISeededCase {
   seed: (configuration: IEngineConfiguration) => void;
   code: string;
   path: string;
+  /** When true, the expected diagnostic must be the only one reported */
+  exact?: boolean;
 }
 
 const seedTimelineAction =
@@ -362,6 +364,18 @@ const corpus: ISeededCase[] = [
     code: 'E320',
     path: `${OPS}[2].operationData.renderer`,
   },
+  {
+    name: 'navigateToRoute with an unknown route name',
+    seed: c => {
+      c.routes = [{name: 'appendix', timelineUri: 'main', position: 5}];
+      c.actions.push(
+        endableAction([op('navigateToRoute', {routeName: 'apendix'})])
+      );
+    },
+    code: 'E330',
+    path: 'actions[0].startOperations[0].operationData.routeName',
+    exact: true,
+  },
   // Warnings
   {
     name: 'addClass without a selected element',
@@ -394,6 +408,18 @@ const corpus: ISeededCase[] = [
     code: 'W160',
     path: `${OPS}[0].operationData.properties['$scope.operations']`,
   },
+  {
+    name: 'navigateToRoute in a timeline action',
+    seed: c => {
+      c.routes = [{name: 'appendix', timelineUri: 'main', position: 5}];
+      c.timelines[0].timelineActions.push(
+        timelineAction([op('navigateToRoute', {routeName: 'appendix'})])
+      );
+    },
+    code: 'W331',
+    path: `${OPS}[0]`,
+    exact: true,
+  },
 ];
 
 describe('seeded error corpus', () => {
@@ -423,4 +449,29 @@ describe('seeded error corpus', () => {
       });
     }
   );
+
+  test.each(
+    corpus
+      .filter(entry => entry.exact)
+      .map(entry => [entry.name, entry] as const)
+  )(
+    'given the seeded %s, when linted, then exactly that code is reported',
+    (_name, entry) => {
+      const configuration = createValidConfiguration();
+      entry.seed(configuration);
+
+      const diagnostics = lintConfiguration(configuration);
+
+      expect(diagnostics.map(d => ({code: d.code, path: d.path}))).toEqual([
+        {code: entry.code, path: entry.path},
+      ]);
+    }
+  );
+
+  test('given the seeded E330 and W331 configurations, when linted, then exactly those codes are reported', () => {
+    const exactCodes = corpus
+      .filter(entry => entry.exact)
+      .map(entry => entry.code);
+    expect(exactCodes).toEqual(['E330', 'W331']);
+  });
 });

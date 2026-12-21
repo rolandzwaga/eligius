@@ -63,7 +63,8 @@ src/test/
 │   ├── canvas-factory.ts             # Fake canvas contexts, context events, element sizes, recording renderers
 │   ├── eventbus-factory.ts           # Mock eventbus factory
 │   ├── jquery-factory.ts             # Mock jQuery element factory
-│   └── observer-factory.ts           # ResizeObserver, IntersectionObserver and matchMedia fakes
+│   ├── observer-factory.ts           # ResizeObserver, IntersectionObserver and matchMedia fakes
+│   └── position-source-factory.ts    # Manual, seekable position source for engines constructed directly
 ├── unit/                             # Unit tests (isolated component testing)
 │   ├── action/
 │   ├── configuration/
@@ -180,6 +181,31 @@ const result = $('#selector');
 - `getAttributes()` - Get all attributes
 - `getCssProperties()` - Get all CSS properties
 
+### position-source-factory.ts
+
+A seekable position source driven by the test, for specs that construct `EligiusEngine` directly (one source per timeline through `timelineProvidersByUri`), so every transport interleaving is explicit.
+
+```typescript
+import {
+  createManualPositionSource,
+  type ManualSource,
+} from '@test/fixtures/position-source-factory.ts';
+
+const source: ManualSource = createManualPositionSource(60); // duration 60 s
+const engine = new EligiusEngine(configuration, new Eventbus(), {animation: {positionSource: source}} as any, localeManager, {main: {positionSource: source}});
+await engine.init();
+await engine.start(); // activate() emits the current position
+
+source.report(20); // moves the source and emits 20 while it is active
+```
+
+- `activate()` emits the current position, then calls the `onActivated` callbacks; `seek(position)` moves the source and emits while active; `suspend()` keeps the position; `deactivate()` resets it to 0 without emitting.
+- `report(position)` while suspended or inactive only moves the position, which emulates a clocked source that latches the exact paused time in `suspend()` (wrap the `suspend` mock implementation and call `report` after it).
+- `onBoundaryReached` stores nothing; take the engine's callback from `vi.mocked(source.onBoundaryReached).mock.calls[0][0]` to emit `'end'` or `'start'` by hand.
+- Every method is a `vi.fn`, so tests can replace `seek` or `activate` with deferred promises.
+
+See `src/test/unit/eligius-engine-transport.spec.ts` and `src/test/unit/eligius-engine-routes.spec.ts`.
+
 ---
 
 ## Mock Patterns
@@ -292,7 +318,7 @@ beforeEach(() => {
 });
 ```
 
-Reference specs: `unit/operation/get-scroll-position.spec.ts`, `unit/operation/get-query-params.spec.ts`, `unit/controllers/RoutingController.spec.ts`, `unit/operation/http-post.spec.ts`.
+Reference specs: `unit/operation/get-scroll-position.spec.ts`, `unit/operation/get-query-params.spec.ts`, `integration/route-history.spec.ts`, `unit/operation/http-post.spec.ts`.
 
 ### Module Mocking with vi.mock()
 
@@ -510,6 +536,7 @@ expect(services.requestFrame).not.toHaveBeenCalled();
 - `onlyOnChange` is emulated: such a handler that already received a frame skips a `'frame'` frame whose `positionDelta` is 0. Labelled causes (`'pause'`, `'seek'`, ...) always reach it.
 - `requestFrame` only records calls (it is a `vi.fn`); no frame follows. Call `emitFrame` yourself to play the `'invalidate'` frame the engine would deliver.
 - `getParameterRegistry()` returns one real `ParameterRegistry` per mock, subscribed through the `onFrame` mock, so `emitFrame` drives its bindings (`register` a target, `bind` with `createMockTimelineAction` from `action-factory.ts`, then emit a frame with a `positionDelta` and a `duration`). The `currentTimelineUri` option (default `'timeline'`) is what the registry records for each binding and the default `timelineUri` of `emitFrame`.
+- `getRoutes()` returns the `routes` option (default an empty list; pass frozen `IResolvedRoute` objects). `getCurrentRoute()` returns the `currentRoute` option (default `undefined`); change it mid-spec with `services.getCurrentRoute.mockReturnValue(route)` (a controller that follows `timeline-route-change` reads it again, so set it before broadcasting). `getRouteHref(name)` returns the `routeHashPrefix` option (default `'#/'`) plus the name, without checking it. `navigateToRoute` only records calls (it is a `vi.fn` returning `undefined`); it neither checks the name nor navigates, so assert on its calls, for example `expect(services.navigateToRoute).toHaveBeenCalledWith('appendix', {history: 'push'})`.
 
 Do not hand-roll an `onFrame` mock or wire a real engine to test a controller's frame handler; `emitFrame` already follows the engine's ordering and change filter.
 

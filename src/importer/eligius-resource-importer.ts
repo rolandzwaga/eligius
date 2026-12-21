@@ -195,8 +195,8 @@ export class EligiusResourceImporter implements IResourceImporter {
 
         const builtIn = describeBuiltIn(name, this.engines);
         // A renderer may never replace a built-in: it would, for example,
-        // turn NavigationController's createInstance('LabelController') into
-        // a renderer.
+        // turn a controller's createInstance('LabelController') into a
+        // renderer.
         if (builtIn && kind === 'renderer') {
           throw new Error(
             `EligiusResourceImporter: registrations.${mapName}.${name} uses the built-in name '${name}'; override does not apply to renderers, rename it.`

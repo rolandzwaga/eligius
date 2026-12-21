@@ -116,3 +116,86 @@ describe('ActionRegistryEventbusListener', () => {
     expect(listener.handleEvent('nothing', undefined, [])).toBeUndefined();
   });
 });
+
+describe('ActionRegistryEventbusListener run context', () => {
+  test('given an action registered for timeline-complete, when the event is broadcast, then the action runs with automatic true', () => {
+    // given
+    const listener = new ActionRegistryEventbusListener();
+    const action = createMockAction('next-chapter');
+    listener.registerAction(action as unknown as IAction, 'timeline-complete');
+
+    // test
+    void listener.handleEvent('timeline-complete', undefined, []);
+
+    // expect
+    expect(action.start).toHaveBeenCalledWith(
+      {eventArgs: []},
+      {rootAction: action, automatic: true}
+    );
+  });
+
+  test('given an action registered for timeline-complete with a topic, when broadcast with that topic, then automatic is still true', () => {
+    // given
+    const listener = new ActionRegistryEventbusListener();
+    const action = createMockAction('next-chapter');
+    listener.registerAction(
+      action as unknown as IAction,
+      'timeline-complete',
+      'chapter-1'
+    );
+
+    // test
+    void listener.handleEvent('timeline-complete', 'chapter-1', []);
+
+    // expect
+    expect(action.start).toHaveBeenCalledWith(
+      {eventArgs: []},
+      {rootAction: action, automatic: true}
+    );
+  });
+
+  test('given an action registered for a non-playback event, when broadcast, then automatic is false', () => {
+    // given
+    const listener = new ActionRegistryEventbusListener();
+    const action = createMockAction('on-click');
+    listener.registerAction(action as unknown as IAction, 'some-user-event');
+
+    // test
+    void listener.handleEvent('some-user-event', undefined, ['x']);
+
+    // expect
+    expect(action.start).toHaveBeenCalledWith(
+      {eventArgs: ['x']},
+      {rootAction: action, automatic: false}
+    );
+  });
+
+  test.each([
+    'timeline-time',
+    'timeline-complete',
+    'timeline-firstframe',
+    'timeline-restart',
+    'timeline-route-change',
+    'timeline-current-timeline-change',
+  ])(
+    "given an action registered for the playback event '%s', when broadcast through an Eventbus, then it runs with automatic true",
+    eventName => {
+      // given
+      const eventbus = new Eventbus();
+      const listener = new ActionRegistryEventbusListener();
+      eventbus.registerEventlistener(listener);
+      const action = createMockAction('playback');
+      listener.registerAction(action as unknown as IAction, eventName);
+
+      // test
+      eventbus.broadcast(eventName as any, [] as any);
+
+      // expect
+      expect(action.start).toHaveBeenCalledTimes(1);
+      expect(action.start).toHaveBeenCalledWith(
+        {eventArgs: []},
+        {rootAction: action, automatic: true}
+      );
+    }
+  );
+});

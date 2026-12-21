@@ -293,6 +293,23 @@ Or name another class to give one timeline a different clock, for example a scro
 
 An override that names a different `systemName` replaces the type settings instead of merging with them, so options meant for one class never reach another. A timeline that names its own `systemName` needs no `timelineProviderSettings` entry for its type. Video timelines share one video element unless an override changes the video settings, for example `{"positionSource": {"sources": [{"src": "/chapter-2.mp4", "type": "video/mp4"}]}}`, which gives that timeline its own video element. With the fluent API use `factory.setTimelinePositionSource('chapter-2', {...})` and `setTimelineContainerProvider`.
 
+### routes
+
+Named places in a presentation, which a URL such as `page.html#/chapter-2` can point to. A route lies at the start of a named timeline action (recommended: it follows the action when the content is edited) or at a fixed position:
+
+```json
+{
+    ...
+    "routes": [
+        {"name": "intro", "timelineUri": "main", "position": 0},
+        {"name": "chapter-2", "timelineUri": "main", "action": "ChapterTwo"}
+    ]
+    ...
+}
+```
+
+See [Routes and deep links](#routes-and-deep-links) for the rules, the engine API and the URL integration.
+
 ### event actions
 
 This a list of actions that are triggered by an eventbus broadcast of `eventName` (optionally limited to `eventTopic`). Since an event doesn't have a tear down phase, these actions can only have a list of start operations.
@@ -402,6 +419,8 @@ engine.playState          // 'stopped' | 'playing' | 'paused'
 engine.currentTimelineUri // Current timeline URI (string)
 engine.container          // Timeline container element (JQuery)
 engine.engineRoot         // Engine root element (JQuery)
+engine.routes             // All resolved routes, in declaration order
+engine.currentRoute       // The route at or before the position on the current timeline (or undefined)
 ```
 
 ### Engine Playback Control
@@ -412,7 +431,205 @@ engine.pause();              // Pause playback
 engine.stop();               // Stop and reset to beginning
 await engine.seek(10.5);     // Seek to position (seconds, supports fractional values)
 await engine.switchTimeline('timeline-uri', 5.3);  // Switch timeline, optionally at position
+await engine.navigate('chapter-2');  // Go to a route, keeping the play state
 ```
+
+## Routes and deep links
+
+A linear presentation, where what is on screen follows from the timeline position, can name its places. Each route is a named position on a timeline. The engine reports the route the presentation is in, `engine.navigate(name)` goes to one, and with the `routeHistory` factory option the URL hash follows the route (`page.html#/chapter-2`): a link to that URL opens the presentation at the route (a deep link), and the browser's Back and Forward buttons move between the routes the user went to.
+
+Branching presentations, where user choices or variables decide what is on screen, are out of scope: a deep link restores a position, not choices.
+
+### Declaring routes
+
+```json
+{
+    "timelines": [
+        {"uri": "main", "type": "animation", "duration": 60, "timelineActions": [
+            {"name": "Intro", "duration": {"start": 0, "end": 20}, ...},
+            {"name": "ChapterTwo", "duration": {"start": 20, "end": 60}, ...}
+        ], ...},
+        {"uri": "extra", "type": "animation", "duration": 30, ...}
+    ],
+    "routes": [
+        {"name": "intro", "timelineUri": "main", "position": 0},
+        {"name": "chapter-2", "timelineUri": "main", "action": "ChapterTwo"},
+        {"name": "appendix", "timelineUri": "extra", "position": 0}
+    ]
+}
+```
+
+Every route has a `name`, the `timelineUri` of the timeline it lies on, and exactly one of:
+
+- `action`: the name of a timeline action on that timeline. The route lies at the action's `duration.start`. This is the recommended form, because the route moves with the action when the timing changes.
+- `position`: a position in seconds.
+
+Three optional fields describe the route for a menu: `label` (menu text), `translationKey` (a dot-notation key into the `locales` for the menu text) and `menu` (`false` keeps the route out of a menu built from the routes, while its URL and `navigate()` still work; default `true`). A resolved route always has `menu`, and `label` and `translationKey` only when they are configured.
+
+The resolver checks the routes when the engine is created, and `eligius/lint` reports the same errors as `E001`. Every error names the JSON path, for example `Invalid configuration at routes[1].action: ...`. The rules:
+
+| Rule | Why |
+|---|---|
+| A name starts with a letter or digit, followed by letters, digits, `.`, `_`, `~` or `-` (`/^[A-Za-z0-9][A-Za-z0-9._~-]*$/`) | It stands in the URL unencoded. `/` is kept free for a later position offset (`#/chapter-2/12.5`). |
+| Names are unique | A URL names one place. |
+| `timelineUri` names a timeline | With a "did you mean" hint. |
+| Exactly one of `action` and `position` | |
+| `action` names exactly one timeline action on that timeline, and that action is not zero-length | An ambiguous name has no single start. A seek never starts a zero-length action, so its route would show nothing. An open end (`-1`) is fine. |
+| `position` is a finite number >= 0 and at most the timeline duration | `mediaplayer` timelines are not checked here: their duration is only known once the media loads, so `navigate` checks it at run time. |
+| Two routes never share one position on one timeline | `currentRoute` would be ambiguous. |
+| `label` and `translationKey` are strings and `menu` is `true` or `false`, when present | |
+| `routes` and the route names are written out, not `json:` or `config:` placeholders | They are checked before placeholders are resolved. |
+
+The first route is the **home route**: an unknown name or an empty hash in the URL leads there.
+
+### Engine API
+
+```ts
+engine.routes;        // readonly IResolvedRoute[]: {name, timelineUri, position}, in declaration order, available before init()
+engine.currentRoute;  // the route of the current timeline with the greatest position <= engine.position, or undefined
+
+engine.on('routeChange', (route, previous, cause, history) => {
+  // route and previous: IResolvedRoute | undefined
+});
+
+await engine.navigate('chapter-2');                    // history 'push' (default)
+await engine.navigate('chapter-2', {history: 'none'}); // a navigation that follows the URL
+```
+
+`currentRoute` is `undefined` before the first route of the current timeline and on a timeline without routes. A natural end of the timeline keeps it. `routeChange` fires only when `currentRoute` changes, with the reason and what a URL integration should do with it:
+
+| `cause` | When | `history` |
+|---|---|---|
+| `'init'` | `init()` completed, before `initialized` | `'none'` |
+| `'navigate'` | `engine.navigate()` (also the `navigateToRoute` operation and the URL integration) | the `history` option, default `'push'` |
+| `'playback'` | the position moved while playing, after the `time` event (also a loop wrap and the exact paused position of `pause()`) | `'replace'` |
+| `'seek'` | `seek()`, `timeline-seek-request`, a progress bar scrub; once the source reached the target, before `seekComplete` | `'replace'` |
+| `'switch'` | `switchTimeline()`, `request-timeline-uri`, a keyboard timeline switch; after `timelineChange` | `'replace'` |
+| `'stop'` | `stop()`, after `stop` | `'replace'` |
+
+| `history` | Meaning |
+|---|---|
+| `'push'` | The user went somewhere: add a history entry. |
+| `'replace'` | The presentation moved on its own (or by a scrub): replace the current entry, so Back does not step through every chapter that played. |
+| `'none'` | Leave the history alone: the change follows the URL (deep link, Back, Forward) or is the initial route. |
+
+The engine's eventbus carries the same change as `timeline-route-change`, with the route names and the cause only (no route objects, no history mode), for controllers and event actions:
+
+```ts
+eventbus.on('timeline-route-change', (routeName, previousRouteName, cause) => {
+  // routeName and previousRouteName: string | undefined
+});
+```
+
+`navigate(name, options?)` is one transport command, queued like `seek()` and `switchTimeline()`:
+
+- A route on the current timeline is a seek to its position. The events are `seekStart`, `routeChange`, `seekComplete`, `time`. The route is committed before the actions are reconciled, so ticks during a slow end operation never announce it first.
+- A route on another timeline switches to it: the target source is checked first (a failed check leaves the current timeline running), then the current timeline is deactivated and its actions end, the target is seeked to the route, `timelineChange` and `routeChange` follow, and the covering actions start.
+- A navigation never starts the engine (a deep link never autoplays); the play state at the moment of the call decides. A stopped engine stays stopped. A paused engine stays paused on the same timeline, but a navigate to a route on another timeline leaves it `'stopped'`, because the new timeline's source is not activated. A playing engine plays on from the route. A blocked activation (`NotAllowedError` of a video) rejects after the route was reached and announced; start again from a user gesture.
+- Navigating to the current route rewinds to its start, without a `routeChange` and without restarting an action that is active there.
+- A later `navigate()` or `seek()` supersedes an earlier one that has not run yet (it then resolves without effect). A timeline switch that has started completes first.
+- It rejects before `init()`, for an unknown name (with a "did you mean" hint and the known names), for a route beyond the duration of its source, and for a route at a position other than 0 on a source that cannot seek. These checks change nothing.
+- It resolves without effect after `destroy()`.
+- **Never await it from an operation or init action**: the navigation waits for the running transport command, which waits for that operation. Use the `navigateToRoute` operation instead.
+
+### URL hash and browser history (`routeHistory`)
+
+```ts
+const factory = new EngineFactory(new EligiusResourceImporter(), window, {
+  routeHistory: true, // or {prefix: '#!/'} on a page that has its own #/ router
+});
+const {engine, destroy} = factory.createEngine(config);
+
+await engine.init();  // a #/chapter-2 in the URL is applied here: after the init actions, paused
+await engine.start(); // plays from the route
+```
+
+`routeHistory` (default off) gives each engine a `RouteHistoryAdapter` (exported, for engines built without the factory) on the factory's window, so an engine in an iframe uses the iframe's URL. The hash is the prefix (default `'#/'`, must start with `#`) plus the route name. The adapter connects when the engine is created and disconnects when it is destroyed, through the returned `destroy()` or `engine.destroy()`; it then leaves the URL as it is.
+
+| Situation | What happens |
+|---|---|
+| `init()` with `#/chapter-2` | After the init actions the engine navigates there with history `'none'`, as the next transport command. Another timeline is switched to without starting it. |
+| `init()` with `#/chapter-2` while a navigation with history `'push'` started during init is pending (`engine.pushNavigationPending`, a click while init actions load) | The hash is not followed: that navigation goes ahead and adds its own entry. The URL is replaced by the current route's hash first (an unknown name is still warned). |
+| `init()` with `#/chapter-2` while only automatic navigations are pending (history `'replace'`: a `navigateToRoute` in an init action, or in an event action on the engine's own `'init'` route change) | The deep link is followed as usual; it runs after them and wins. |
+| `init()` with `#/chapter-9` (unknown) | One warning with a "did you mean" hint; the URL is replaced by the home route, and the engine navigates there. |
+| `init()` with no hash, `#` or `#/` | The URL is replaced by the current route's hash, so the first history entry names a route. |
+| `init()` with `#notes` (no prefix) | Left alone: it is a page anchor. The first route change overwrites it (a replace). |
+| `routeChange` with `push` | `history.pushState` with the route hash, unless the hash already shows it. A pending trailing replace is written to the entry being left first, so Back returns to where the user was. |
+| `routeChange` with `replace` | `history.replaceState`, keeping `history.state`. At most one write per 250 ms: further replaces within that time collapse into one trailing write of the latest hash. Held while a navigation that follows the URL has not settled (the old timeline plays on while a video timeline loads, and must not overwrite the entry the browser moved to); once it settles, a held replace puts the URL on the current route. |
+| `routeChange` with `none`, or to no route | Nothing is written. |
+| Back or Forward to `#/intro`, an edited hash, a clicked `<a href="#/intro">` | The engine navigates to `intro` with history `'none'`, also when it is the current route (Back to a route entry rewinds to its start). Browsers fire `popstate`, `hashchange` or both for one traversal; it navigates once. |
+| Back to an empty entry | The engine navigates to the home route. |
+| Back to `#/unknown` | One warning; the URL is replaced by the current route's hash. |
+| Back to `#notes` (no prefix) | Ignored. |
+| A navigation the adapter started rejects | Logged; once no navigation the adapter started is pending, the URL is replaced by the current route's hash (never pushed). |
+| A history call the browser refuses (`SecurityError` when called too often) | Logged once, then ignored. |
+| A second engine with `routeHistory` on the same window | One warning; it never reads or writes the URL. Only the first engine owns it. |
+| An engine without routes | The adapter does nothing and does not claim the window. |
+
+`popstate` and `hashchange` events before `initialized` are ignored; the hash is read when the engine emits `initialized`, so a hash set between `createEngine()` and `init()` counts.
+
+### The `navigateToRoute` operation
+
+Configuration buttons navigate with the `navigateToRoute` operation (`routeName`, required). It starts the navigation and returns at once, so an init action running it cannot deadlock the transport queue. Its history mode follows who started the run (the operation scope's `automatic`):
+
+| The run was started by | `automatic` | History |
+|---|---|---|
+| the engine dispatching a timeline action (playback, a seek, a deep link, Back) | `true` | `'replace'` |
+| the engine starting or ending an init action | `true` | `'replace'` |
+| an event action on an event the engine broadcasts during playback: `timeline-complete`, `timeline-route-change`, `timeline-time`, `timeline-firstframe`, `timeline-restart`, `timeline-current-timeline-change` (with or without a topic) | `true` | `'replace'` |
+| an event action on any other event | `false` | `'push'` |
+| a `DOMEventListenerController`, `KeyboardController` or `NavigationController`, or host code calling `action.start()` | `false` | `'push'` |
+
+An action run through `requestAction` and `startAction` or `endAction` inherits its caller's row. The check is by event name: host code that broadcasts one of the playback event names itself counts as playback too, and only those names count: an event action on a custom event pushes, also when a timeline action broadcasts that event with `broadcastEvent` during playback (`eligius/lint` reports it as `W331`). **Two event actions on `timeline-route-change` that navigate to each other's routes loop forever, and so does a single `navigateToRoute` in an event action on `timeline-time`:** the navigation's own seek broadcasts `timeline-time` again, so playback stays pinned to the route and every later navigation is overridden.
+
+Chain chapters with an event action on `timeline-complete` that navigates to the next chapter: each chapter replaces the history entry, so Back does not step through every chapter that played. **Put `navigateToRoute` before any asynchronous operation in that action** (`animateWithClass`, `wait`, `loadJson`): a RAF or video source stops itself right after it reports its end, and `navigateToRoute` takes the play state when it runs, so a navigation that runs after a fade-out reaches the next chapter but leaves it `'stopped'`. Fade the next chapter in from its own timeline actions instead. An unknown route name throws `navigateToRoute: cannot navigate to route '<name>'. ...` with a "did you mean" hint. A navigation that rejects later is logged and broadcast as `engine-command-error` with `['navigate', error]`.
+
+```json
+{
+    "initActions": [
+        {"name": "WireSkipButton", "startOperations": [
+            {"systemName": "selectElement", "operationData": {"selector": "#skip"}},
+            {"systemName": "getControllerInstance", "operationData": {"systemName": "DOMEventListenerController"}},
+            {"systemName": "addControllerToElement", "operationData": {"eventName": "click", "actions": ["GoToAppendix"]}}
+        ], "endOperations": []}
+    ],
+    "actions": [
+        {"name": "GoToAppendix", "startOperations": [
+            {"systemName": "navigateToRoute", "operationData": {"routeName": "appendix"}}
+        ], "endOperations": []}
+    ]
+}
+```
+
+Plain layout anchors work too: `<a href="#/appendix">Appendix</a>` makes the browser push the entry, and the adapter navigates.
+
+Controllers and operations reach the routes of their own engine through `services.getRoutes()`, `services.getCurrentRoute()` (the current route at the moment of the call; on `timeline-route-change`, call it again rather than trusting the route name in the event, which is stale when a listener that ran first stopped or moved the engine, and can come from another engine on a shared eventbus), `services.getRouteHref(name)` (the route's URL hash for a link: the `routeHistory` prefix plus the name, `#/<name>` without `routeHistory`) and `services.navigateToRoute(name, options?)`, which throws synchronously for an unknown name and never returns the promise.
+
+### Authoring rules
+
+- **A jump rebuilds the covering actions only.** A deep link, `navigate`, Back and Forward are seeks: the engine ends the actions that are active and not at the target, and starts every action that covers the target (an open-ended action counts). It does not replay what happened before the target: state set by actions that already ended there, globals, variables, earlier broadcasts to event actions, the end values of `animateParameter` ramps and language switches. Keep what a route needs on screen in actions that cover the route position, or in open-ended actions.
+- **`await engine.init()` before `engine.start()`.** The deep link is the first transport command after the init task. A `start()` called without awaiting `init()` is queued before it, so the actions at 0 show briefly before the jump. `engine.init().then(() => engine.start())` is fine.
+- **`navigateToRoute` in a timeline action runs again on every seek into its range**, including deep links and Back, so it navigates again. In its end operations it runs whenever a seek or deep link leaves the range, overriding where the user went. In an init action it competes with the deep link. Use it in actions run by user input (a `DOMEventListenerController` or `KeyboardController`), or in an event action on `timeline-complete` to chain chapters (it replaces history there). `eligius/lint` reports a navigation in a timeline or init action as `W331`, also in an event action on `timeline-time`, `timeline-route-change`, `timeline-current-timeline-change` or `timeline-firstframe` (they run on every seek or deep link), in an action that one of these lists requests by a literal `requestAction` name, and in an event action on an event they broadcast with a literal `broadcastEvent` name; a literal `routeName` that no route has is `E330`. Event actions on `timeline-complete` and `timeline-restart` are not reported.
+- **`routeChange('init')` comes before the deep link's `routeChange('navigate')`.** A menu that highlights the current route shows the home route for a moment.
+- **Iframes share the top-level session history.** An engine in an iframe writes the iframe's URL, but its entries join the browser's history, so the outer page's Back button steps through the iframe's routes.
+- **A foreign hash is overwritten at the first route change.** Use `prefix` (for example `'#!/'`) when the page has its own `#/` router.
+- **An anchor to the hash the URL already shows fires nothing** in browsers, so it does not rewind. A "restart chapter" button uses `navigateToRoute`.
+- **Scroll restoration.** On a reload the browser may restore the scroll offset of the page. With a scroll-driven timeline, set `history.scrollRestoration = 'manual'` if it fights the deep link.
+
+### Route menu
+
+`NavigationController` renders a menu of the routes in the element it is attached to (`selectElement`, `getControllerInstance` with `systemName: 'NavigationController'`, `addControllerToElement`; it takes no other configuration). The menu is a `ul > li > a` list in route order, with one anchor per route whose `menu` is not `false`. Each anchor has the href `services.getRouteHref(name)`: the `routeHistory` prefix plus the route name (`#/<route name>` by default, `#!/<route name>` with `prefix: '#!/'`), so opening it in a new tab or copying the link gives a deep link. Its text is the route's `label` (or else its name); a route with a `translationKey` gets its text from an internal `LabelController` instead, so it is translated, rendered again after a language change and sanitised. The anchor of the current route has `aria-current="page"` and the class `current-menu-item` (style it with `a[aria-current="page"]` or `.current-menu-item`); no other anchor has either. The highlight shows the engine's current route when the controller attaches and again after every `timeline-route-change` (the event is only a trigger, so a stale event or one from another engine on a shared eventbus does not move it); it is removed while the current route is undefined or not in the menu. A primary-button click without Ctrl, Cmd, Shift or Alt, Enter or Space prevents the default and calls `services.navigateToRoute(name)`, so it navigates with history `push`, and with `routeHistory` adds a history entry. A click with a modifier key or another button is left to the browser (open in a new tab or window). A navigation that throws is reported through the eventbus (`reportError`, source `NavigationController`). The menu is read once, when the controller attaches, and removed on detach. With a `translationKey` route the resource importer must provide `LabelController` (`EligiusResourceImporter` does; with `createImporter`, register it under `controllers`).
+
+### Position sources
+
+| Source | Behaviour |
+|---|---|
+| `RafPositionSource` | Ticks every 100 ms; a route crossed by playback is announced on the tick that starts its action. `navigate` is exact. |
+| `VideoPositionSource` | The duration is only checked at run time: a route past the media duration makes `navigate` reject without changing anything. A `navigate` while the video is inactive sets `currentTime` and resolves after `seeked`. A playing engine that navigates to a video timeline reaches and announces the route before `play()`; when the browser blocks autoplay, `navigate` rejects with `NotAllowedError` and the engine stays stopped at the route. Deep links never autoplay. While playing, `timeupdate` fires about 4 times a second, so a route crossed by playback is announced up to about 250 ms late. |
+| `ScrollPositionSource` | `navigate` scrolls the element at once (top = position * (scrollHeight - clientHeight) / duration), also while stopped. Without layout nothing scrolls, but the position stays on the route, also after `start()`, until the user scrolls. Every user scroll across a route is `'playback'`, so it replaces the history entry. |
+| `KeyboardStepSource` | `navigate` only stores the position. After `start()`, the first key press is reconciled like a seek, so actions that start and end inside that one step are skipped. Key steps across a route are `'playback'` (replace). |
+
+`specs/009-routing/browser-checklist.md` lists the checks to run by hand in Chrome, Firefox and Safari, against the page `specs/009-routing/browser-check/index.html`.
 
 ## Frame clock and action progress
 
@@ -1280,12 +1497,14 @@ It runs the real `ConfigurationResolver` with stand-ins for the operations, cont
 | `E120` | a value outside its allowed literals (for example a `calc` operator) |
 | `E130` / `E131` | a `when` expression that does not parse, an unknown operand |
 | `E140` / `E141` | a property chain with `__proto__`, `prototype` or `constructor`, a `__proto__` key in operation data |
-| `E160` / `W160` | an unrecognized `setData` target, a write to a scope field the engine uses |
+| `E160` / `W160` | an unrecognized `setData` target, a write to a scope field the engine uses (including the run context `action`, `rootAction`, `automatic`, `runId` and `services`, which `setData` refuses at run time) |
 | `E310` | a `requestAction` name that no action has |
 | `E320` | a `CanvasController` `renderer` that is not in the `customRenderers` option (only checked when that option is given) |
+| `E330` | a `navigateToRoute` `routeName` that no route has |
 | `W110` | a dependency (such as `selectedElement`) that no earlier operation provides |
 | `W150` | a property chain in a field the operation does not resolve, so it is passed on as text |
 | `W151` | an `$operationdata` read of a property that nothing provides |
+| `W331` | a `navigateToRoute` in a list that re-runs on every seek or deep link: the start operations of a timeline action (again on every seek or deep link into its range), its end operations (whenever one leaves the range), an init action (against the deep link), an event action on `timeline-time`, `timeline-route-change`, `timeline-current-timeline-change` or `timeline-firstframe`, an action one of those requests by a literal `requestAction` name, or an event action on an event one of those broadcasts with a literal `broadcastEvent` name. Event actions on `timeline-complete` and `timeline-restart` (the way to chain chapters) are not reported |
 
 Errors are certain. Warnings are likely mistakes; the data-flow warnings are only reported for timeline actions and init actions, which start with empty operation data, and never after an operation whose effect on the data is not described (a custom operation, `customFunction`, `startAction`). The options name the custom operations, controllers, providers and functions the host registers, and optionally the templates and JSON values `template:` and `json:` placeholders may use. `customRenderers` names the renderer classes the host registers under `renderers`: when it is given, a `CanvasController` `renderer` outside it is `E320`, with the closest name as a suggestion, and a declared renderer named as an operation `systemName` gets the runtime's "is a renderer, not an operation" message as `E001`; when it is left out, renderer names are not checked. A renderer named by a property chain is never checked.
 

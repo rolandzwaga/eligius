@@ -1,7 +1,13 @@
 import {getActionProgress} from '@action/action-progress.ts';
-import type {IAction, IEndableAction, ITimelineAction} from '@action/types.ts';
+import type {
+  IAction,
+  IActionRunContext,
+  IEndableAction,
+  ITimelineAction,
+} from '@action/types.ts';
 import type {
   IResolvedEngineConfiguration,
+  IResolvedRoute,
   IResolvedTimelineConfiguration,
 } from '@configuration/types.ts';
 import type {
@@ -32,12 +38,15 @@ import type {
   IEngineEventSubscriptionOptions,
   IFrameScheduler,
   IFrameSubscriptionOptions,
+  INavigateOptions,
   IOperationPathEntry,
   ITimelineProviderInfo,
   TActionPhase,
   TFrameHandler,
   TimelineTypes,
   TResultCallback,
+  TRouteChangeCause,
+  TRouteHistoryMode,
 } from './types.ts';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -228,6 +237,15 @@ interface IPendingStart {
 const noop = () => {};
 const resolved: Promise<void> = Promise.resolve();
 
+/**
+ * The run context of an action the engine itself starts or ends without
+ * being a timeline action (init actions): its own root, automatic, so a
+ * `navigateToRoute` in it replaces history.
+ */
+function automaticRun(action: IAction): IActionRunContext {
+  return {rootAction: action, automatic: true};
+}
+
 /** Default of {@link IEligiusEngineOptions.maxFrameDelta}, in seconds */
 const DEFAULT_MAX_FRAME_DELTA = 0.1;
 
@@ -287,6 +305,44 @@ function createSignal(): ISignal {
   return {promise, resolve};
 }
 
+/**
+ * How a transport step reports the route it moves to: the cause and history
+ * mode of the `routeChange` it emits.
+ */
+interface IRouteUpdate {
+  readonly cause: TRouteChangeCause;
+  readonly history: TRouteHistoryMode;
+}
+
+/** The route update of a public `seek()` */
+const SEEK_ROUTE_UPDATE: IRouteUpdate = Object.freeze({
+  cause: 'seek',
+  history: 'replace',
+});
+
+/**
+ * How `_switchTimeline` runs. Mode `'switch'` (public `switchTimeline()`,
+ * `request-timeline-uri`, keyboard timeline switches) activates the new
+ * timeline unless a start, pause, stop or destroy came after the call. Mode
+ * `'navigate'` (a cross-timeline `navigate()`) checks that `route` can be
+ * reached before it leaves the current timeline, seeks the new source to
+ * the route also at 0, and activates it only when `resume` is true.
+ */
+interface ISwitchOptions extends IRouteUpdate {
+  readonly mode: 'switch' | 'navigate';
+  /** Mode `'navigate'`: whether the engine played when navigate() was called */
+  readonly resume?: boolean;
+  /** Mode `'navigate'`: the route navigated to, for the reachability check */
+  readonly route?: IResolvedRoute;
+}
+
+/** The options of a public `switchTimeline()` */
+const SWITCH_OPTIONS: ISwitchOptions = Object.freeze({
+  cause: 'switch',
+  history: 'replace',
+  mode: 'switch',
+});
+
 /** The part of a seek that other commands wait for, see `seek()` */
 interface ISeekStep {
   source: IPositionSource;
@@ -328,6 +384,50 @@ function upperBound(events: IScheduledActionEvent[], position: number) {
     }
   }
   return low;
+}
+
+/**
+ * The routes of one timeline, sorted by position, with their positions in a
+ * parallel array for the binary search.
+ */
+interface IRouteTable {
+  positions: number[];
+  routes: IResolvedRoute[];
+}
+
+/**
+ * Index of the last position that is less than or equal to `position`, or
+ * -1 when every position is greater (or `position` is NaN).
+ */
+function lastIndexAtOrBefore(positions: number[], position: number): number {
+  let low = 0;
+  let high = positions.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (positions[middle] <= position) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low - 1;
+}
+
+/**
+ * Whether `index` (as returned by {@link lastIndexAtOrBefore}) is still the
+ * answer for `position`: `positions[index] <= position < positions[index +
+ * 1]`, or `position < positions[0]` for -1.
+ */
+function bracketsPosition(
+  positions: number[],
+  index: number,
+  position: number
+): boolean {
+  if (index >= 0 && !(positions[index] <= position)) {
+    return false;
+  }
+  const next = index + 1;
+  return next >= positions.length || position < positions[next];
 }
 
 function invoke<T>(task: () => Promise<T>): Promise<T> {
@@ -450,6 +550,18 @@ export class EligiusEngine implements IEligiusEngine {
    * or switchTimeline() only starts playback while it is unchanged.
    */
   private _playToken = 0;
+  /**
+   * The play token of a `start()` that is scheduled and has not run yet.
+   * A `navigate()` called meanwhile counts as called while playing.
+   */
+  private _scheduledStartToken: number | undefined = undefined;
+  /** `navigate()` calls that have not settled; see {@link navigationPending} */
+  private _pendingNavigations = 0;
+  /**
+   * The unsettled `navigate()` calls with history `'push'`; see
+   * {@link pushNavigationPending}
+   */
+  private _pendingPushNavigations = 0;
   private _initCalled = false;
   private _destroyed = false;
   private _destroyPromise: Promise<void> | undefined = undefined;
@@ -486,6 +598,24 @@ export class EligiusEngine implements IEligiusEngine {
   private _allTimelineActionNames: Set<string> | undefined = undefined;
   /** Names `frame.progress()` already warned about */
   private _warnedProgressNames: Set<string> = new Set();
+  /** Every configured route in declaration order, frozen in the constructor */
+  private readonly _routes: readonly IResolvedRoute[];
+  /** The routes by name, built in `_createTimelineLookup` */
+  private _routesByName: Map<string, IResolvedRoute> = new Map();
+  /**
+   * Per timeline URI, its routes sorted by position, built in
+   * `_createTimelineLookup`. Timelines without routes have no entry.
+   */
+  private _routeTables: Map<string, IRouteTable> = new Map();
+  /** See {@link currentRoute} */
+  private _currentRoute: IResolvedRoute | undefined = undefined;
+  /** The table `_routeIndex` belongs to */
+  private _routeIndexTable: IRouteTable | undefined = undefined;
+  /**
+   * Index of the current route in `_routeIndexTable`, -1 before its first
+   * route. Lets a position update inside the same route skip the search.
+   */
+  private _routeIndex = -1;
 
   // ─────────────────────────────────────────────────────────────────────────
   // STATE (synchronous reads) - IEligiusEngine interface
@@ -528,6 +658,47 @@ export class EligiusEngine implements IEligiusEngine {
    */
   get engineRoot(): JQuery<HTMLElement> {
     return this._engineRoot ?? $(this.configuration.containerSelector);
+  }
+
+  /**
+   * Every configured route, in declaration order (frozen). Available from
+   * construction, so adapters that connect before init() can read it.
+   */
+  get routes(): readonly IResolvedRoute[] {
+    return this._routes;
+  }
+
+  /**
+   * The route of the current timeline with the greatest position at or
+   * before the committed position; undefined before init() completes,
+   * before the timeline's first route and on timelines without routes. A
+   * natural end keeps the route. Changes are emitted as `routeChange`.
+   */
+  get currentRoute(): IResolvedRoute | undefined {
+    return this._currentRoute;
+  }
+
+  /**
+   * Whether a `navigate()` call has not settled yet (queued, running, or
+   * superseded but not yet resolved). The route history adapter reads it on
+   * `initialized`, so a navigation started during init wins over the
+   * initial URL hash.
+   */
+  get navigationPending(): boolean {
+    return this._pendingNavigations > 0;
+  }
+
+  /**
+   * Whether a `navigate()` call with history `'push'` (the default, used
+   * for user input) has not settled yet. The route history adapter reads it
+   * on `initialized`: such a navigation (a click while init actions load)
+   * wins over the initial URL hash. Navigations with history `'replace'`
+   * or `'none'` (a `navigateToRoute` in an init action or in an event
+   * action on the engine's own `'init'` route change) do not: the deep
+   * link still runs after them.
+   */
+  get pushNavigationPending(): boolean {
+    return this._pendingPushNavigations > 0;
   }
 
   /**
@@ -575,6 +746,7 @@ export class EligiusEngine implements IEligiusEngine {
     }
     this._maxFrameDelta = maxFrameDelta;
     this._frameScheduler = options?.frameScheduler;
+    this._routes = Object.freeze([...(configuration.routes ?? [])]);
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -819,10 +991,14 @@ export class EligiusEngine implements IEligiusEngine {
       return resolved;
     }
     const token = ++this._playToken;
+    this._scheduledStartToken = token;
     return this._schedule(() => this._start(token));
   }
 
   private async _start(token: number): Promise<void> {
+    if (this._scheduledStartToken === token) {
+      this._scheduledStartToken = undefined;
+    }
     const source = this._activePositionSource;
     if (
       !source ||
@@ -898,6 +1074,7 @@ export class EligiusEngine implements IEligiusEngine {
     this._lastPosition = -1;
     this._cancelPendingStarts();
     this._emitter.emit('stop');
+    this._updateRoute(0, 'stop', 'replace');
     this._frameClock?.request('stop');
 
     return this._schedule(() =>
@@ -924,6 +1101,11 @@ export class EligiusEngine implements IEligiusEngine {
    * settles. A seek that emits `seekComplete` then delivers one frame with
    * cause `seek` at the target, also while paused.
    *
+   * Once the source has reached the target, {@link currentRoute} follows it:
+   * a different route emits `routeChange` (cause `seek`, history `replace`)
+   * before the actions are reconciled, so before `seekComplete`. A superseded
+   * seek that did not reach its target changes no route.
+   *
    * @param position - Target position in seconds
    * @returns Actual position after seek
    */
@@ -944,24 +1126,7 @@ export class EligiusEngine implements IEligiusEngine {
     this._pendingSeeks++;
     this._endedAt = undefined;
     return this._schedule(() => this._seekSourceAndReconcile(position, token))
-      .then(async step => {
-        if (!step) {
-          return this.position;
-        }
-        await this._waitUnlessSuperseded(step.reconciled, token);
-        if (!this._destroyed && step.source !== this._activePositionSource) {
-          // A switchTimeline() took over: the seeked timeline is gone.
-          return this.position;
-        }
-        const finalPosition = step.source.getPosition();
-        if (!this._isSuperseded(token)) {
-          this._emitter.emit('seekComplete', finalPosition, step.duration);
-          // delivered once this seek's hold is released below
-          this._frameClock?.request('seek');
-          this._emitter.emit('time', finalPosition);
-        }
-        return finalPosition;
-      })
+      .then(step => (step ? this._finishSeek(step, token) : this.position))
       .finally(() => {
         this._pendingSeeks--;
         this._releaseFrameHold();
@@ -969,13 +1134,253 @@ export class EligiusEngine implements IEligiusEngine {
   }
 
   /**
+   * The part of a seek after `_seekSourceAndReconcile`: waits for the starts
+   * to begin (unless superseded), then emits `seekComplete`, requests the
+   * `'seek'` frame and emits `time`. The caller releases the frame hold.
+   *
+   * @returns The position after the seek
+   */
+  private async _finishSeek(step: ISeekStep, token: number): Promise<number> {
+    await this._waitUnlessSuperseded(step.reconciled, token);
+    if (!this._destroyed && step.source !== this._activePositionSource) {
+      // A switchTimeline() took over: the seeked timeline is gone.
+      return this.position;
+    }
+    const finalPosition = step.source.getPosition();
+    if (!this._isSuperseded(token)) {
+      this._emitter.emit('seekComplete', finalPosition, step.duration);
+      // delivered once this seek's hold is released by the caller
+      this._frameClock?.request('seek');
+      this._emitter.emit('time', finalPosition);
+    }
+    return finalPosition;
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // ROUTES - IEligiusEngine interface
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Navigate to a route: move to its position, reported as a `routeChange`
+   * with cause `'navigate'` and the history mode of `options` (default
+   * `'push'`).
+   *
+   * One transport task, scheduled like {@link seek}: it supersedes earlier
+   * seeks and navigations that have not started yet, and a later seek,
+   * navigation or `stop()` supersedes it (it then resolves without effect).
+   * A navigation never starts the engine: a stopped engine stays stopped; a
+   * paused engine stays paused on the same timeline, but a navigation to a
+   * route on another timeline leaves it `'stopped'` (the new timeline's
+   * source is not activated); a playing engine (or one whose `start()` is
+   * still queued) plays on from the route. The play state is taken when
+   * `navigate()` is called; a `start()`, `pause()` or `stop()` called later
+   * decides instead. So a navigation
+   * called while playing from the end callbacks of a source that then ends
+   * on its own (`timelineComplete`, an action at the end) plays on from the
+   * route. The task never runs inside the call, not even on an idle engine,
+   * so such a source has deactivated itself before the task seeks it.
+   *
+   * When the task runs, a route on the current timeline is a seek. The
+   * route is committed before the actions are reconciled, so the event
+   * order is `seekStart`, `routeChange`, `seekComplete`, `time`, and source
+   * ticks that arrive while slow end operations settle do not announce the
+   * route again. Navigating to the current route rewinds to its start
+   * without a `routeChange`, and an active action covering the start is not
+   * restarted.
+   *
+   * A route on another timeline is a timeline switch: once the new
+   * timeline's source has initialised and the route is known to be
+   * reachable, the current timeline is deactivated and its actions ended,
+   * the new source is seeked to the route (also to 0, when it was left
+   * elsewhere), `timelineChange` and then `routeChange` are emitted, the
+   * actions covering the route are started, and the new source is
+   * activated only when the engine was playing. A switch that has started is
+   * not superseded by a later navigation: it completes, reports its own
+   * route, and the later navigation runs after it.
+   *
+   * Never await it from an operation or an init action: the navigation
+   * waits for the running transport command, which waits for that
+   * operation (a deadlock).
+   *
+   * @param name - The route name
+   * @param options - The history mode to report
+   * @returns Resolves once the seek has settled; resolves without effect
+   * after `destroy()` or when superseded before it ran
+   * @throws Error (rejects) before `init()`, for an unknown route name
+   * (with a "did you mean" hint), when the route lies beyond the duration of
+   * its timeline's source at run time, or that source cannot seek and the
+   * route is not at 0 (in both cases nothing changes), and with the
+   * activation error when a playing engine navigated to another timeline
+   * whose source fails to activate (autoplay blocked: the route has been
+   * reached and announced by then)
+   *
+   * @example
+   * ```ts
+   * nextButton.addEventListener('click', () => {
+   *   engine.navigate('chapter-2').catch(console.error);
+   * });
+   * ```
+   */
+  navigate(name: string, options?: INavigateOptions): Promise<void> {
+    if (this._destroyed) {
+      return resolved;
+    }
+    if (!this._initCalled) {
+      return Promise.reject(
+        new Error(
+          `EligiusEngine.navigate('${name}'): the engine is not initialised, call init() first`
+        )
+      );
+    }
+    const route = this._routesByName.get(name);
+    if (!route) {
+      return Promise.reject(this._unknownRouteError(name));
+    }
+
+    // The play state is decided now, not when the task runs: a source that
+    // ends naturally deactivates itself in the callback that may have called
+    // this. A start() still waiting in the queue counts as playing.
+    const switchOptions: ISwitchOptions = {
+      cause: 'navigate',
+      history: options?.history ?? 'push',
+      mode: 'navigate',
+      resume:
+        this.playState === 'playing' ||
+        this._scheduledStartToken === this._playToken,
+      route,
+    };
+    const playToken = this._playToken;
+    const token = this._bumpPositionToken();
+    // Starts still waiting (including those of a seek this one supersedes)
+    // are replaced by this navigation's reconciliation.
+    this._cancelPendingStarts();
+    // Frames are held until this navigation settles, however it ends.
+    this._pendingSeeks++;
+    this._pendingNavigations++;
+    const push = switchOptions.history === 'push';
+    if (push) {
+      this._pendingPushNavigations++;
+    }
+    this._endedAt = undefined;
+    return this._schedule(() =>
+      this._navigate(route, token, playToken, switchOptions)
+    ).finally(() => {
+      this._pendingSeeks--;
+      this._pendingNavigations--;
+      if (push) {
+        this._pendingPushNavigations--;
+      }
+      this._releaseFrameHold();
+    });
+  }
+
+  /**
+   * The navigate task. Decides at run time between a seek on the current
+   * timeline and a switch to the route's timeline. A switch that has
+   * started is not superseded: it completes and reports its own route.
+   */
+  private async _navigate(
+    route: IResolvedRoute,
+    token: number,
+    playToken: number,
+    options: ISwitchOptions
+  ): Promise<void> {
+    // Never run inside the caller, which _schedule would do on an idle
+    // queue: a source that ends naturally (RAF, video) calls back
+    // (timelineComplete, the actions at its end) before it deactivates
+    // itself, and that deactivation would reset a seek made here.
+    await resolved;
+    const source = this._activePositionSource;
+    if (!source || this._isSuperseded(token)) {
+      return;
+    }
+    if (route.timelineUri !== this._currentTimelineUri) {
+      const timelineConfig = this._timelineLookupCache.get(route.timelineUri);
+      if (!timelineConfig) {
+        throw new Error(
+          `EligiusEngine.navigate('${route.name}'): route '${route.name}' is on timeline '${route.timelineUri}', which is not configured`
+        );
+      }
+      await this._switchTimeline(
+        timelineConfig,
+        route.position,
+        playToken,
+        options
+      );
+      return;
+    }
+
+    this._assertRouteReachable(route, source);
+    const step = await this._seekSourceAndReconcile(
+      route.position,
+      token,
+      options
+    );
+    if (!step) {
+      return;
+    }
+    await this._finishSeek(step, token);
+    // A source that ended naturally after navigate() was called while
+    // playing (the call came from its end callback) plays on from the route.
+    if (
+      options.resume &&
+      playToken === this._playToken &&
+      !this._isSuperseded(token) &&
+      step.source === this._activePositionSource &&
+      step.source.state !== 'active'
+    ) {
+      this._reconcileNextPosition = true;
+      this._activationPosition = step.source.getPosition();
+      await step.source.activate();
+    }
+  }
+
+  /**
+   * Throws when `source` cannot reach the route: the route lies beyond its
+   * duration, or the source cannot seek and the route is not at 0.
+   */
+  private _assertRouteReachable(
+    route: IResolvedRoute,
+    source: IPositionSource
+  ): void {
+    const duration = source.getDuration();
+    if (route.position > duration) {
+      throw new Error(
+        `EligiusEngine.navigate('${route.name}'): route '${route.name}' at ${route.position}s is beyond the timeline duration of ${duration}s of timeline '${route.timelineUri}'`
+      );
+    }
+    if (route.position > 0 && !isSeekable(source)) {
+      throw new Error(
+        `EligiusEngine.navigate('${route.name}'): route '${route.name}' at ${route.position}s cannot be reached: the position source of timeline '${route.timelineUri}' cannot seek`
+      );
+    }
+  }
+
+  private _unknownRouteError(name: string) {
+    const known = [...this._routesByName.keys()];
+    const suggestion = formatDidYouMean(findClosestNames(name, known));
+    return new Error(
+      `EligiusEngine.navigate('${name}'): unknown route. ${
+        suggestion ? `${suggestion} ` : ''
+      }Known routes: ${
+        known.length
+          ? known.map(routeName => `'${routeName}'`).join(', ')
+          : '(none)'
+      }`
+    );
+  }
+
+  /**
    * The part of a seek that other transport commands wait for: seeking the
    * source and deciding which actions to end and start. Resolves with the
    * reconciliation still running, or undefined when the seek did not happen.
+   * The route at the target is updated before the reconciliation starts, so
+   * no position update dispatched while it settles reports the route first.
    */
   private async _seekSourceAndReconcile(
     position: number,
-    token: number
+    token: number,
+    route: IRouteUpdate = SEEK_ROUTE_UPDATE
   ): Promise<ISeekStep | undefined> {
     const source = this._activePositionSource;
     if (!source || this._isSuperseded(token)) {
@@ -997,6 +1402,7 @@ export class EligiusEngine implements IEligiusEngine {
     // The seek target is reconciled below; the position update the source
     // emits for it (now, or when it resumes) must not dispatch actions again.
     this._lastPosition = position;
+    this._updateRoute(position, route.cause, route.history);
     const reconciled = this._reconcileActions(
       this._currentTimelineUri,
       position
@@ -1061,6 +1467,11 @@ export class EligiusEngine implements IEligiusEngine {
    * with cause `switch` for the new timeline (or `start`, when it activates
    * before that frame runs).
    *
+   * After `timelineChange`, {@link currentRoute} becomes the new timeline's
+   * route at the start position (undefined when it has none there); a
+   * different route emits `routeChange` (cause `switch`, history `replace`)
+   * before the actions covering that position are started.
+   *
    * @param uri - Timeline URI to switch to
    * @param position - Optional starting position
    * @throws Error (rejects) when the engine is not initialised or no timeline
@@ -1101,7 +1512,8 @@ export class EligiusEngine implements IEligiusEngine {
   private async _switchTimeline(
     timelineConfig: IResolvedTimelineConfiguration,
     position: number,
-    playToken: number
+    playToken: number,
+    options: ISwitchOptions = SWITCH_OPTIONS
   ): Promise<void> {
     const previousSource = this._activePositionSource;
     if (
@@ -1132,6 +1544,12 @@ export class EligiusEngine implements IEligiusEngine {
     if (this._destroyed) {
       return;
     }
+    const navigating = options.mode === 'navigate';
+    if (navigating && options.route) {
+      // Checked before anything changes: a navigation that cannot reach its
+      // route leaves the current timeline running.
+      this._assertRouteReachable(options.route, source);
+    }
 
     const previousUri = this._currentTimelineUri;
     // Frames are held until timelineChange: none may show the old timeline
@@ -1161,7 +1579,21 @@ export class EligiusEngine implements IEligiusEngine {
       this._activePlaylist?.selectItem(timelineConfig.uri);
 
       target = source.getPosition();
-      if (position > 0 && Number.isFinite(position) && isSeekable(source)) {
+      if (navigating) {
+        // The route position was checked above. A source left mid-way
+        // earlier is rewound, also to 0.
+        target = position;
+        if (isSeekable(source) && source.getPosition() !== target) {
+          await this._seekSource(source, target);
+          if (this._destroyed) {
+            return;
+          }
+        }
+      } else if (
+        position > 0 &&
+        Number.isFinite(position) &&
+        isSeekable(source)
+      ) {
         const duration = source.getDuration();
         target =
           Number.isFinite(duration) && duration > 0
@@ -1189,9 +1621,14 @@ export class EligiusEngine implements IEligiusEngine {
     // Start the actions covering the start position here, so the position
     // update that activation emits does not dispatch them a second time.
     this._lastPosition = target;
+    this._updateRoute(target, options.cause, options.history);
     await this._reconcileActions(timelineConfig.uri, target);
 
-    if (this._destroyed || playToken !== this._playToken) {
+    if (
+      this._destroyed ||
+      playToken !== this._playToken ||
+      (navigating && !options.resume)
+    ) {
       return;
     }
     this._reconcileNextPosition = true;
@@ -1307,14 +1744,19 @@ export class EligiusEngine implements IEligiusEngine {
     this._releaseFrameHold();
 
     for (const action of this.configuration.initActions ?? []) {
-      await action.start();
+      await action.start(undefined, automaticRun(action));
       if (this._destroyed) {
         // destroy() only ended the init actions that had started before
-        await this._runActionMethod(action, 'end');
+        await this._runActionMethod(action, 'end', automaticRun(action));
         this._throwIfDestroyed('init()');
       }
       this._startedInitActions.add(action);
     }
+    this._updateRoute(
+      providerSettings.positionSource.getPosition(),
+      'init',
+      'none'
+    );
     this._emitter.emit('initialized');
     return providerSettings.positionSource;
   }
@@ -1588,7 +2030,7 @@ export class EligiusEngine implements IEligiusEngine {
     );
     const initActions = [...this._startedInitActions].reverse();
     this._startedInitActions.clear();
-    await this._endActionsSettled(initActions, errors);
+    await this._endActionsSettled(initActions, errors, true);
 
     // After the end operations, so a removeControllerFromElement in them
     // still finds its controller.
@@ -1660,13 +2102,20 @@ export class EligiusEngine implements IEligiusEngine {
     ].filter(Boolean) as ITimelineProviderInfo[];
   }
 
+  /**
+   * @param automatic - Pass an automatic run context (init actions); timeline
+   * actions are automatic without one
+   */
   private async _endActionsSettled(
     actions: IEndableAction[],
-    errors: unknown[]
+    errors: unknown[],
+    automatic = false
   ) {
     for (const action of actions) {
       try {
-        await action.end();
+        await (automatic
+          ? action.end(undefined, automaticRun(action))
+          : action.end());
       } catch (error) {
         errors.push(error);
       }
@@ -1756,6 +2205,7 @@ export class EligiusEngine implements IEligiusEngine {
     this._timelineLookupCache = new Map();
     this._progressIndex = new Map();
     this._allTimelineActionNames = undefined;
+    this._createRouteTables();
 
     if (!this.configuration.timelines) {
       return;
@@ -1769,6 +2219,38 @@ export class EligiusEngine implements IEligiusEngine {
         EligiusEngine._createSchedule(timelineInfo.timelineActions)
       );
     });
+  }
+
+  /**
+   * Builds the route lookups: by name, and per timeline sorted by position.
+   * Resets the current route and the cached index; init() emits the route
+   * at the start position afterwards.
+   */
+  private _createRouteTables() {
+    this._routesByName = new Map();
+    this._routeTables = new Map();
+    this._currentRoute = undefined;
+    this._routeIndexTable = undefined;
+    this._routeIndex = -1;
+
+    const byTimeline = new Map<string, IResolvedRoute[]>();
+    for (const route of this._routes) {
+      this._routesByName.set(route.name, route);
+      const routes = byTimeline.get(route.timelineUri);
+      if (routes) {
+        routes.push(route);
+      } else {
+        byTimeline.set(route.timelineUri, [route]);
+      }
+    }
+    for (const [uri, routes] of byTimeline) {
+      // Array.prototype.sort is stable: equal positions keep declaration order
+      routes.sort((a, b) => a.position - b.position);
+      this._routeTables.set(uri, {
+        positions: routes.map(route => route.position),
+        routes,
+      });
+    }
   }
 
   /**
@@ -1885,13 +2367,18 @@ export class EligiusEngine implements IEligiusEngine {
    * Calls the start or end of an action that the engine dispatches on its
    * own, routing a failure to the `error` event. The returned promise never
    * rejects.
+   *
+   * @param context - The run context; timeline actions need none (they are
+   * automatic by default), init actions get {@link automaticRun}
    */
   private _runActionMethod(
     action: IEndableAction,
-    phase: TActionPhase
+    phase: TActionPhase,
+    context?: IActionRunContext
   ): Promise<void> {
     try {
-      return Promise.resolve(action[phase]()).then(noop, error =>
+      const run = context ? action[phase](undefined, context) : action[phase]();
+      return Promise.resolve(run).then(noop, error =>
         this._reportActionError(action, phase, error)
       );
     } catch (error) {
@@ -1957,6 +2444,7 @@ export class EligiusEngine implements IEligiusEngine {
         this._lastPosition = position;
         void this._reconcileActions(this._currentTimelineUri, position);
         this._emitter.emit('time', position);
+        this._updatePlaybackRoute(position);
       }
       return;
     }
@@ -1968,6 +2456,51 @@ export class EligiusEngine implements IEligiusEngine {
     this._lastPosition = position;
     this._dispatchActionsBetween(previousPosition, position);
     this._emitter.emit('time', position);
+    this._updatePlaybackRoute(position);
+  }
+
+  /**
+   * Updates the route after the `time` event of a position update, unless a
+   * `time` listener moved the engine on meanwhile (stop, seek, destroy): the
+   * route then follows that command, not this stale position.
+   */
+  private _updatePlaybackRoute(position: number) {
+    if (!this._destroyed && this._lastPosition === position) {
+      this._updateRoute(position, 'playback', 'replace');
+    }
+  }
+
+  /**
+   * Makes the route of the current timeline at `position` the current route
+   * and emits `routeChange` when that is another route object. Runs on every
+   * position update: while the cached index still brackets the position it
+   * does not search, and unless the route changes it allocates nothing.
+   */
+  private _updateRoute(
+    position: number,
+    cause: TRouteChangeCause,
+    history: TRouteHistoryMode
+  ) {
+    const table = this._routeTables.get(this._currentTimelineUri);
+    let index = -1;
+    if (table) {
+      const {positions} = table;
+      index =
+        table === this._routeIndexTable &&
+        bracketsPosition(positions, this._routeIndex, position)
+          ? this._routeIndex
+          : lastIndexAtOrBefore(positions, position);
+    }
+    this._routeIndexTable = table;
+    this._routeIndex = index;
+
+    const route = table && index >= 0 ? table.routes[index] : undefined;
+    const previous = this._currentRoute;
+    if (route === previous) {
+      return;
+    }
+    this._currentRoute = route;
+    this._emitter.emit('routeChange', route, previous, cause, history);
   }
 
   /**

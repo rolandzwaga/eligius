@@ -1,4 +1,5 @@
 import {Action} from '@action/action.ts';
+import type {IActionRunContext} from '@action/types.ts';
 import type {IResolvedOperation} from '@configuration/types.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import type {TOperationData} from '@operation/types.ts';
@@ -23,13 +24,24 @@ export class EndableAction extends Action {
    * The engine reports it through its `error` event.
    *
    * @param initOperationData - Operation data the first end operation receives
+   * @param context - Who started this run; the operation scopes report it
+   * as `rootAction` and `automatic`. Without one, this action is the root
+   * and the run is not automatic (automatic for a `TimelineAction`).
    * @returns The operation data of the last end operation
    */
-  end(initOperationData?: TOperationData): Promise<TOperationData> {
+  end(
+    initOperationData?: TOperationData,
+    context?: IActionRunContext
+  ): Promise<TOperationData> {
     if (!this.endOperations.length) {
       return Promise.resolve(initOperationData ?? {});
     }
 
-    return this._runOperations(this.endOperations, initOperationData);
+    return this._runOperations(
+      this.endOperations,
+      initOperationData,
+      undefined,
+      context
+    );
   }
 }

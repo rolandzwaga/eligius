@@ -1,808 +1,675 @@
-import {NavigationController} from '@controllers/navigation-controller.js';
-import {RoutingController} from '@controllers/routing-controller.js';
-import type {IEventbus} from '@eventbus/types.js';
-import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
-import {createMockEventbus} from '@test/fixtures/eventbus-factory.js';
-import {createMockJQueryElement} from '@test/fixtures/jquery-factory.js';
-import {beforeEach, describe, expect, it, vi} from 'vitest';
+import type {IResolvedRoute} from '@configuration/types.ts';
+import {LabelController} from '@controllers/label-controller.ts';
+import {NavigationController} from '@controllers/navigation-controller.ts';
+import type {IEventbus} from '@eventbus/types.ts';
+import {
+  createMockServices,
+  type IMockServicesOptions,
+} from '@test/fixtures/engine-services-factory.ts';
+import {createMockEventbus} from '@test/fixtures/eventbus-factory.ts';
+import $ from 'jquery';
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 
-// `window.location` cannot be replaced, so the URL is set through the History API
-const realHistory = window.history;
-const setUrl = (url: string) => realHistory.replaceState(null, '', url);
+function route(
+  name: string,
+  position: number,
+  extra: Partial<IResolvedRoute> = {}
+): IResolvedRoute {
+  return {name, timelineUri: 'main', position, menu: true, ...extra};
+}
 
-// Mock jQuery globally
-const mockJQueryElements = new Map<string, any>();
-// Every element created through $('<tag/>'), in creation order
-const createdElements: any[] = [];
-// Every string passed to $()
-const jQuerySelectors: string[] = [];
+const ROUTES: readonly IResolvedRoute[] = [
+  route('intro', 0, {label: 'Introduction'}),
+  route('hidden', 5, {menu: false}),
+  route('chapter-2', 10),
+];
 
-vi.mock('jquery', () => {
-  return {
-    default: (selector?: string) => {
-      if (!selector) {
-        // $() creates a new element
-        return createMockJQueryElement();
-      }
+/** The jQuery event handlers bound to an element, if any */
+function boundEvents(element: Element): Record<string, unknown> | undefined {
+  return ($ as unknown as {_data(el: Element, key: string): any})._data(
+    element,
+    'events'
+  );
+}
 
-      jQuerySelectors.push(selector);
+function listenerCount(controller: NavigationController): number {
+  return (controller as unknown as {eventListeners: unknown[]}).eventListeners
+    .length;
+}
 
-      if (selector.startsWith('<')) {
-        // $('<tag/>') creates a new element
-        const mockElement = createMockJQueryElement();
-        mockElement._tagName = selector.match(/<(\w+)/)?.[1] || 'div';
-        mockElement.remove = vi.fn(() => mockElement);
-        createdElements.push(mockElement);
-        return mockElement;
-      }
+function click(anchor: Element, init: MouseEventInit = {}): MouseEvent {
+  const event = new MouseEvent('click', {
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
+  anchor.dispatchEvent(event);
+  return event;
+}
 
-      // $('#id') or $('.class') returns existing or new mock
-      if (!mockJQueryElements.has(selector)) {
-        mockJQueryElements.set(selector, createMockJQueryElement());
-      }
-      return mockJQueryElements.get(selector);
-    },
-  };
-});
+function keydown(anchor: Element, key: string): KeyboardEvent {
+  const event = new KeyboardEvent('keydown', {
+    key,
+    bubbles: true,
+    cancelable: true,
+  });
+  anchor.dispatchEvent(event);
+  return event;
+}
 
 describe('NavigationController', () => {
   let controller: NavigationController;
-  let mockEventbus: IEventbus;
-  let mockServices: ReturnType<typeof createMockServices>;
-  let mockContainer: any;
-
-  const createNavigationData = () => ({
-    navigationData: [
-      {
-        id: 'nav1',
-        labelId: 'label1',
-        videoUrlIndex: 0,
-        visible: true,
-        autoNext: false,
-      },
-      {
-        id: 'nav2',
-        labelId: 'label2',
-        videoUrlIndex: 1,
-        visible: true,
-        autoNext: true,
-        nextId: 'nav3',
-      },
-      {
-        id: 'nav3',
-        labelId: 'label3',
-        videoUrlIndex: 2,
-        visible: false,
-        autoNext: false,
-      },
-    ],
-    roots: ['nav1', 'nav2'],
-  });
-
-  const findAnchor = (id: string) =>
-    createdElements.find(
-      element => element._tagName === 'a' && element.attr('id') === id
-    );
+  let eventbus: IEventbus;
+  let container: JQuery;
 
   beforeEach(() => {
-    vi.clearAllMocks();
-    mockJQueryElements.clear();
-    createdElements.length = 0;
-    jQuerySelectors.length = 0;
-    setUrl('/');
+    document.body.innerHTML = '<div id="menu"></div>';
+    container = $('#menu');
     controller = new NavigationController();
-    mockEventbus = createMockEventbus();
-    mockServices = createMockServices();
-    // Every menu entry gets a label controller
-    mockServices.createInstance.mockImplementation(() => ({
-      init: vi.fn(),
-      attach: vi.fn(),
-      detach: vi.fn(),
-    }));
-    mockContainer = createMockJQueryElement();
+    eventbus = createMockEventbus();
   });
+
+  afterEach(() => {
+    controller.detach(eventbus);
+    document.body.innerHTML = '';
+  });
+
+  function attach(
+    routes: readonly IResolvedRoute[] = ROUTES,
+    options: Omit<IMockServicesOptions, 'routes'> = {}
+  ) {
+    const services = createMockServices({routes, ...options});
+    controller.init({selectedElement: container});
+    controller.attach(eventbus, services);
+    return services;
+  }
+
+  function anchors(): HTMLAnchorElement[] {
+    return container.find('a').toArray() as HTMLAnchorElement[];
+  }
 
   describe('init', () => {
-    it('should initialize navigation data and build lookup tables', () => {
-      const operationData = {
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      };
-
-      controller.init(operationData);
-
-      expect(controller.container).toBe(mockContainer);
-      expect(controller.navigation).toHaveLength(2); // Only roots
-      expect(controller.navLookup['nav1']).toBeDefined();
-      expect(controller.navVidIdLookup[0]).toBeDefined();
-    });
-
-    it('should link navigation items with previous/next references', () => {
-      const operationData = {
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      };
-
-      controller.init(operationData);
-
-      const nav1 = controller.navLookup['nav1'];
-      const nav2 = controller.navLookup['nav2'];
-      const nav3 = controller.navLookup['nav3'];
-
-      expect(nav1.previous).toBeUndefined();
-      expect(nav2.previous).toBe(nav1);
-      expect(nav3.previous).toBe(nav2);
-      expect(nav2.next).toBe(nav3); // nextId reference resolved
-    });
-
-    it('given init with operation data, when json is later deleted from that object, then controller.operationData still has json', () => {
+    test('given operation data, when init is called, then the controller keeps a copy', () => {
       // given
-      const json = createNavigationData();
-      const operationData: {selectedElement: any; json?: any} = {
-        selectedElement: mockContainer,
-        json,
-      };
-      controller.init(operationData as {selectedElement: any; json: any});
+      const operationData = {selectedElement: container};
 
       // test
-      delete operationData.json;
+      controller.init(operationData);
 
       // expect
-      expect(controller.operationData?.json).toBe(json);
-      expect(controller.operationData?.selectedElement).toBe(mockContainer);
+      expect(controller.operationData).toEqual(operationData);
+      expect(controller.operationData).not.toBe(operationData);
+    });
+
+    test('given NavigationController, then it has no configuration keys', () => {
+      expect(NavigationController.configurationKeys).toEqual([]);
     });
   });
 
-  describe('attach', () => {
-    it('should register event listeners for navigation events', () => {
-      const operationData = {
-        selectedElement: mockContainer,
-        json: createNavigationData(),
+  describe('rendering', () => {
+    test('given three routes with one menu:false, when attached, then two anchors with href #/name are rendered in route order', () => {
+      // test
+      attach();
+
+      // expect
+      expect(anchors().map(a => a.getAttribute('href'))).toEqual([
+        '#/intro',
+        '#/chapter-2',
+      ]);
+      expect(container.find('ul > li > a')).toHaveLength(2);
+    });
+
+    test("given services whose route hrefs use the prefix '#!/', when attached, then every anchor has the href services.getRouteHref returns", () => {
+      // test
+      const services = attach(ROUTES, {routeHashPrefix: '#!/'});
+
+      // expect
+      expect(anchors().map(a => a.getAttribute('href'))).toEqual([
+        '#!/intro',
+        '#!/chapter-2',
+      ]);
+      expect(services.getRouteHref).toHaveBeenCalledWith('intro');
+      expect(services.getRouteHref).toHaveBeenCalledWith('chapter-2');
+    });
+
+    test('given a route with a label and one without, when attached, then the label or else the name is the anchor text', () => {
+      // test
+      attach();
+
+      // expect
+      expect(anchors().map(a => a.textContent)).toEqual([
+        'Introduction',
+        'chapter-2',
+      ]);
+    });
+
+    test('given a label with markup, when attached, then it is rendered as text', () => {
+      // test
+      attach([route('intro', 0, {label: '<b>Intro</b>'})]);
+
+      // expect
+      expect(anchors()[0].textContent).toBe('<b>Intro</b>');
+      expect(container.find('b')).toHaveLength(0);
+    });
+
+    test('given no routes, when attached, then an empty list is rendered', () => {
+      // test
+      attach([]);
+
+      // expect
+      expect(container.find('ul')).toHaveLength(1);
+      expect(anchors()).toEqual([]);
+    });
+
+    test('given no selected element, when attached, then nothing is rendered and the routes are not read', () => {
+      // given
+      const services = createMockServices({routes: ROUTES});
+      controller.init({selectedElement: undefined as unknown as JQuery});
+
+      // test
+      controller.attach(eventbus, services);
+
+      // expect
+      expect(services.getRoutes).not.toHaveBeenCalled();
+      expect(document.querySelector('ul')).toBeNull();
+    });
+
+    test('given an attached controller, when attached again, then one menu is rendered', () => {
+      // given
+      attach();
+
+      // test
+      attach();
+
+      // expect
+      expect(container.find('ul')).toHaveLength(1);
+      expect(anchors()).toHaveLength(2);
+    });
+  });
+
+  describe('navigation', () => {
+    test('given a click on an anchor, when handled, then the default is prevented and navigateToRoute(name) is called', () => {
+      // given
+      const services = attach();
+
+      // test
+      const event = click(anchors()[1]);
+
+      // expect
+      expect(event.defaultPrevented).toBe(true);
+      expect(services.navigateToRoute).toHaveBeenCalledTimes(1);
+      expect(services.navigateToRoute).toHaveBeenCalledWith('chapter-2');
+    });
+
+    test.each<[string, MouseEventInit]>([
+      ['Ctrl', {ctrlKey: true}],
+      ['Meta (Cmd)', {metaKey: true}],
+      ['Shift', {shiftKey: true}],
+      ['Alt', {altKey: true}],
+      ['middle button', {button: 1}],
+    ])(
+      'given a %s click on an anchor, when handled, then the default is kept for the browser and nothing navigates',
+      (_name, init) => {
+        // given
+        const services = attach();
+
+        // test
+        const event = click(anchors()[1], init);
+
+        // expect
+        expect(event.defaultPrevented).toBe(false);
+        expect(services.navigateToRoute).not.toHaveBeenCalled();
+      }
+    );
+
+    test('given a jQuery-triggered click without a button, when handled, then it navigates like a primary click', () => {
+      // given
+      const services = attach();
+
+      // test
+      $(anchors()[1]).trigger('click');
+
+      // expect
+      expect(services.navigateToRoute).toHaveBeenCalledWith('chapter-2');
+    });
+
+    test('given Space on a focused anchor, when handled, then navigateToRoute(name) is called', () => {
+      // given
+      const services = attach();
+      const anchor = anchors()[0];
+      anchor.focus();
+
+      // test
+      const event = keydown(anchor, ' ');
+
+      // expect
+      expect(document.activeElement).toBe(anchor);
+      expect(event.defaultPrevented).toBe(true);
+      expect(services.navigateToRoute).toHaveBeenCalledWith('intro');
+    });
+
+    test('given another key on an anchor, when handled, then nothing navigates and the default is kept', () => {
+      // given
+      const services = attach();
+
+      // test
+      const event = keydown(anchors()[0], 'a');
+
+      // expect
+      expect(event.defaultPrevented).toBe(false);
+      expect(services.navigateToRoute).not.toHaveBeenCalled();
+    });
+
+    test('given navigateToRoute throws, when an anchor is clicked, then the error is reported through the eventbus and nothing throws', () => {
+      // given
+      const services = attach();
+      const failure = new Error('unknown route');
+      services.navigateToRoute.mockImplementation(() => {
+        throw failure;
+      });
+
+      // test
+      const event = click(anchors()[0]);
+
+      // expect
+      expect(event.defaultPrevented).toBe(true);
+      expect(eventbus.reportError).toHaveBeenCalledTimes(1);
+      const [error, context] = vi.mocked(eventbus.reportError!).mock.calls[0];
+      expect(context).toEqual({source: 'NavigationController'});
+      expect((error as Error).message).toContain('intro');
+      expect((error as Error).cause).toBe(failure);
+    });
+
+    test('given an eventbus without reportError and navigateToRoute throws, when an anchor is clicked, then the error is logged', () => {
+      // given
+      delete (eventbus as Partial<IEventbus>).reportError;
+      const consoleError = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+      const services = attach();
+      services.navigateToRoute.mockImplementation(() => {
+        throw new Error('unknown route');
+      });
+
+      // test
+      click(anchors()[0]);
+
+      // expect
+      expect(consoleError).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('highlight', () => {
+    const MENU: readonly IResolvedRoute[] = [
+      route('intro', 0),
+      route('chapter-2', 10),
+      route('hidden', 15, {menu: false}),
+      route('appendix', 20),
+    ];
+
+    /** The hrefs of the anchors with aria-current and with the class */
+    function highlighted() {
+      return {
+        ariaCurrent: anchors()
+          .filter(a => a.hasAttribute('aria-current'))
+          .map(a => [a.getAttribute('href'), a.getAttribute('aria-current')]),
+        currentClass: anchors()
+          .filter(a => a.classList.contains('current-menu-item'))
+          .map(a => a.getAttribute('href')),
       };
+    }
 
-      controller.init(operationData);
-      controller.attach(mockEventbus, mockServices);
+    test('given the current route chapter-2, when attached, then only the chapter-2 anchor has aria-current=page', () => {
+      // test
+      const services = attach(MENU, {currentRoute: MENU[1]});
 
-      expect(mockEventbus.on).toHaveBeenCalledWith(
-        'navigate-to-video-url',
-        expect.any(Function)
+      // expect
+      expect(services.getCurrentRoute).toHaveBeenCalledTimes(1);
+      expect(highlighted()).toEqual({
+        ariaCurrent: [['#/chapter-2', 'page']],
+        currentClass: ['#/chapter-2'],
+      });
+    });
+
+    test('given no current route, when attached, then no anchor is highlighted', () => {
+      // test
+      attach(MENU);
+
+      // expect
+      expect(highlighted()).toEqual({ariaCurrent: [], currentClass: []});
+    });
+
+    test("given timeline-route-change ['appendix', 'chapter-2', 'navigate'], when broadcast, then the highlight moves to appendix", () => {
+      // given
+      const services = attach(MENU, {currentRoute: MENU[1]});
+
+      // test
+      services.getCurrentRoute.mockReturnValue(MENU[3]);
+      eventbus.broadcast('timeline-route-change', [
+        'appendix',
+        'chapter-2',
+        'navigate',
+      ]);
+
+      // expect
+      expect(highlighted()).toEqual({
+        ariaCurrent: [['#/appendix', 'page']],
+        currentClass: ['#/appendix'],
+      });
+    });
+
+    test('given a route change to a route not in the menu, when it fires, then no anchor is highlighted', () => {
+      // given
+      const services = attach(MENU, {currentRoute: MENU[1]});
+
+      // test
+      services.getCurrentRoute.mockReturnValue(MENU[2]);
+      eventbus.broadcast('timeline-route-change', [
+        'hidden',
+        'chapter-2',
+        'playback',
+      ]);
+
+      // expect
+      expect(highlighted()).toEqual({ariaCurrent: [], currentClass: []});
+    });
+
+    test('given a route change to undefined, when it fires, then no anchor is highlighted', () => {
+      // given
+      const services = attach(MENU, {currentRoute: MENU[0]});
+
+      // test
+      services.getCurrentRoute.mockReturnValue(undefined);
+      eventbus.broadcast('timeline-route-change', [undefined, 'intro', 'stop']);
+
+      // expect
+      expect(highlighted()).toEqual({ariaCurrent: [], currentClass: []});
+    });
+
+    test('given a route change back into the menu after one out of it, when it fires, then exactly that anchor is highlighted', () => {
+      // given
+      const services = attach(MENU, {currentRoute: MENU[0]});
+      services.getCurrentRoute.mockReturnValue(MENU[2]);
+      eventbus.broadcast('timeline-route-change', [
+        'hidden',
+        'intro',
+        'playback',
+      ]);
+
+      // test
+      services.getCurrentRoute.mockReturnValue(MENU[1]);
+      eventbus.broadcast('timeline-route-change', [
+        'chapter-2',
+        'hidden',
+        'seek',
+      ]);
+
+      // expect
+      expect(highlighted()).toEqual({
+        ariaCurrent: [['#/chapter-2', 'page']],
+        currentClass: ['#/chapter-2'],
+      });
+    });
+
+    test("given a stale timeline-route-change naming 'appendix' while the engine's current route is intro, when it fires, then intro stays highlighted", () => {
+      // given: a listener that ran first moved the engine back to intro (a
+      // nested stop), and the outer, older broadcast arrives afterwards
+      const services = attach(MENU, {currentRoute: MENU[0]});
+
+      // test
+      eventbus.broadcast('timeline-route-change', [
+        'appendix',
+        'chapter-2',
+        'playback',
+      ]);
+
+      // expect
+      expect(highlighted()).toEqual({
+        ariaCurrent: [['#/intro', 'page']],
+        currentClass: ['#/intro'],
+      });
+      expect(services.getCurrentRoute).toHaveBeenCalledTimes(2);
+    });
+
+    test("given another engine's route changes on a shared eventbus, when they fire, then the highlight keeps this engine's current route", () => {
+      // given
+      attach(MENU, {currentRoute: MENU[1]});
+
+      // test: another engine reports its own routes, one with a name of ours
+      eventbus.broadcast('timeline-route-change', ['intro', undefined, 'init']);
+      eventbus.broadcast('timeline-route-change', [
+        'elsewhere',
+        'intro',
+        'playback',
+      ]);
+
+      // expect
+      expect(highlighted()).toEqual({
+        ariaCurrent: [['#/chapter-2', 'page']],
+        currentClass: ['#/chapter-2'],
+      });
+    });
+
+    test('given services that throw because the engine was destroyed, when timeline-route-change fires, then nothing throws and the highlight is kept', () => {
+      // given
+      const services = attach(MENU, {currentRoute: MENU[1]});
+      services.getCurrentRoute.mockImplementation(() => {
+        throw new Error('EngineServices: the engine was destroyed');
+      });
+
+      // test
+      eventbus.broadcast('timeline-route-change', [
+        'appendix',
+        'chapter-2',
+        'navigate',
+      ]);
+
+      // expect
+      expect(highlighted()).toEqual({
+        ariaCurrent: [['#/chapter-2', 'page']],
+        currentClass: ['#/chapter-2'],
+      });
+    });
+
+    test('given a detached controller, when timeline-route-change is broadcast, then no listener is left to handle it', () => {
+      // given
+      attach(MENU, {currentRoute: MENU[0]});
+      controller.detach(eventbus);
+
+      // test
+      eventbus.broadcast('timeline-route-change', [
+        'appendix',
+        'intro',
+        'navigate',
+      ]);
+
+      // expect
+      expect(listenerCount(controller)).toBe(0);
+      expect(container.find('a')).toHaveLength(0);
+    });
+
+    test('given getCurrentRoute throws, when attached, then the attach throws and detach removes the menu', () => {
+      // given
+      const services = createMockServices({routes: MENU});
+      services.getCurrentRoute.mockImplementation(() => {
+        throw new Error('engine destroyed');
+      });
+      controller.init({selectedElement: container});
+
+      // test
+      expect(() => controller.attach(eventbus, services)).toThrow(
+        'engine destroyed'
       );
-      expect(mockEventbus.on).toHaveBeenCalledWith(
-        'highlight-navigation',
-        expect.any(Function)
-      );
-      expect(mockEventbus.on).toHaveBeenCalledWith(
-        'request-current-navigation',
-        expect.any(Function)
-      );
-      expect(mockEventbus.on).toHaveBeenCalledWith(
-        'video-complete',
-        expect.any(Function)
+      controller.detach(eventbus);
+
+      // expect
+      expect(container.find('ul')).toHaveLength(0);
+      expect(listenerCount(controller)).toBe(0);
+    });
+  });
+
+  describe('translated labels', () => {
+    const TRANSLATED: readonly IResolvedRoute[] = [
+      route('intro', 0, {label: 'Intro', translationKey: 'menu.intro'}),
+      route('chapter-2', 10, {label: 'Chapter 2'}),
+    ];
+    const translations: Record<string, string> = {
+      'menu.intro': 'Inleiding',
+    };
+
+    beforeEach(() => {
+      eventbus.onRequest(
+        'request-translation',
+        (key: string) => translations[key]
       );
     });
 
-    it('should not attach if container is missing', () => {
-      controller.attach(mockEventbus, mockServices);
+    test('given a route with a translationKey, when attached, then a LabelController renders its text and is detached on detach', () => {
+      // given
+      const detachSpy = vi.spyOn(LabelController.prototype, 'detach');
 
-      expect(mockEventbus.on).not.toHaveBeenCalled();
+      // test
+      const services = attach(TRANSLATED, {imports: {LabelController}});
+
+      // expect
+      expect(services.createInstance).toHaveBeenCalledTimes(1);
+      expect(services.createInstance).toHaveBeenCalledWith('LabelController');
+      expect(anchors().map(a => a.textContent)).toEqual([
+        'Inleiding',
+        'Chapter 2',
+      ]);
+      expect(eventbus.request).toHaveBeenCalledWith(
+        'request-translation',
+        'menu.intro'
+      );
+
+      // test
+      controller.detach(eventbus);
+
+      // expect
+      expect(detachSpy).toHaveBeenCalledTimes(1);
+      expect(detachSpy).toHaveBeenCalledWith(eventbus);
     });
 
-    it('should build HTML navigation structure', () => {
-      const operationData = {
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      };
+    test('given a translated label, when language-change is broadcast, then the anchor text is translated again', () => {
+      // given
+      attach(TRANSLATED, {imports: {LabelController}});
+      translations['menu.intro'] = 'Introduction';
 
-      // Spy on append to verify HTML building
-      const appendSpy = vi.spyOn(mockContainer, 'append');
+      // test
+      eventbus.broadcast('language-change', ['en-US']);
 
-      controller.init(operationData);
-      controller.attach(mockEventbus, mockServices);
+      // expect
+      expect(anchors()[0].textContent).toBe('Introduction');
+      translations['menu.intro'] = 'Inleiding';
+    });
 
-      // Verify append was called (HTML structure was built)
-      expect(appendSpy).toHaveBeenCalled();
+    test('given a translated label, when the anchor is clicked, then the route is navigated', () => {
+      // given
+      const services = attach(TRANSLATED, {imports: {LabelController}});
+
+      // test
+      click(anchors()[0]);
+
+      // expect
+      expect(services.navigateToRoute).toHaveBeenCalledWith('intro');
+    });
+
+    test('given an attached controller with a translated label, when attached again, then the first LabelController is detached and one remains', () => {
+      // given
+      const detachSpy = vi.spyOn(LabelController.prototype, 'detach');
+      attach(TRANSLATED, {imports: {LabelController}});
+
+      // test
+      attach(TRANSLATED, {imports: {LabelController}});
+      eventbus.broadcast('language-change', ['en-US']);
+
+      // expect
+      expect(detachSpy).toHaveBeenCalledTimes(1);
+      expect(
+        vi
+          .mocked(eventbus.request)
+          .mock.calls.filter(([name]) => name === 'request-translation')
+      ).toHaveLength(3);
+    });
+
+    test('given a LabelController whose attach throws, when the controller is detached, then that LabelController is detached too', () => {
+      // given
+      const detachSpy = vi.spyOn(LabelController.prototype, 'detach');
+      vi.spyOn(LabelController.prototype, 'attach').mockImplementation(() => {
+        throw new Error('label attach failed');
+      });
+      const services = createMockServices({
+        routes: TRANSLATED,
+        imports: {LabelController},
+      });
+      controller.init({selectedElement: container});
+      expect(() => controller.attach(eventbus, services)).toThrow(
+        'label attach failed'
+      );
+
+      // test
+      controller.detach(eventbus);
+
+      // expect
+      expect(detachSpy).toHaveBeenCalledTimes(1);
+      expect(container.find('ul')).toHaveLength(0);
+    });
+
+    test('given routes without a translationKey, when attached, then no LabelController is created', () => {
+      // test
+      const services = attach(ROUTES);
+
+      // expect
+      expect(services.createInstance).not.toHaveBeenCalled();
     });
   });
 
   describe('detach', () => {
-    it('should remove all event listeners', () => {
-      const operationData = {
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      };
+    test('given detach called twice and after a failed attach, when run, then nothing throws and no listener remains', () => {
+      // given: an attached menu, detached twice
+      attach();
+      const renderedAnchors = anchors();
+      controller.detach(eventbus);
+      expect(() => controller.detach(eventbus)).not.toThrow();
 
-      controller.init(operationData);
-      controller.attach(mockEventbus, mockServices);
-
-      expect(mockEventbus.on).toHaveBeenCalled();
-
-      controller.detach(mockEventbus);
-
-      expect(mockEventbus.on).toHaveBeenCalled();
-    });
-
-    it('should detach all label controllers', () => {
-      const mockLabelController = {
-        init: vi.fn(),
-        attach: vi.fn(),
-        detach: vi.fn(),
-        labelData: {'en-US': 'Test'},
-        currentLanguage: 'en-US',
-      };
-
-      const operationData = {
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      };
-
-      mockServices.createInstance.mockImplementation(() => mockLabelController);
-
-      controller.init(operationData);
-      controller.attach(mockEventbus, mockServices);
-
-      expect(controller.labelControllers.length).toBeGreaterThan(0);
-
-      controller.detach(mockEventbus);
-
-      expect(mockLabelController.detach).toHaveBeenCalledWith(mockEventbus);
-      expect(controller.labelControllers.length).toBe(0);
-    });
-
-    it('given a label controller whose attach throws, when the navigation controller is detached, then that label controller is detached too', () => {
-      const failingLabelController = {
-        init: vi.fn(),
-        attach: vi.fn(() => {
-          throw new Error('label attach failed');
-        }),
-        detach: vi.fn(),
-      };
-      mockServices.createInstance.mockImplementation(
-        () => failingLabelController
-      );
-
-      controller.init({
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      });
-      expect(() => controller.attach(mockEventbus, mockServices)).toThrow(
-        'label attach failed'
-      );
-      controller.detach(mockEventbus);
-
-      expect(failingLabelController.detach).toHaveBeenCalledWith(mockEventbus);
-    });
-
-    it('should clear the eventbus reference and keep the container so the controller can be re-attached', () => {
-      const operationData = {
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      };
-
-      controller.init(operationData);
-      controller.attach(mockEventbus, mockServices);
-
-      controller.detach(mockEventbus);
-
-      expect(controller.container).toBe(mockContainer);
-      expect(controller.eventbus).toBeNull();
-    });
-
-    it('given an attached NavigationController that rendered its menu, when detach is called, then the generated ul is removed and the label controller lookup is cleared', () => {
-      controller.init({
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      });
-      controller.attach(mockEventbus, mockServices);
-
-      const menu = createdElements.find(element => element._tagName === 'ul');
-      expect(Object.keys(controller.ctrlLookup)).not.toHaveLength(0);
-
-      controller.detach(mockEventbus);
-
-      expect(menu.remove).toHaveBeenCalled();
-      expect(controller.ctrlLookup).toEqual({});
-    });
-
-    it('given a detached NavigationController, when attach is called again, then the listeners and the menu are rebuilt', () => {
-      const appendSpy = vi.spyOn(mockContainer, 'append');
-      controller.init({
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      });
-      controller.attach(mockEventbus, mockServices);
-      controller.detach(mockEventbus);
-      (mockEventbus.on as any).mockClear();
-
-      controller.attach(mockEventbus, mockServices);
-
-      expect(mockEventbus.on).toHaveBeenCalledWith(
-        'video-complete',
-        expect.any(Function)
-      );
-      expect(appendSpy).toHaveBeenCalledTimes(2);
-    });
-
-    it('given a window.onpopstate handler installed by someone else, when NavigationController.detach is called, then the handler is left in place', () => {
-      const popstateHandler = vi.fn();
-      window.onpopstate = popstateHandler;
-      try {
-        controller.init({
-          selectedElement: mockContainer,
-          json: createNavigationData(),
-        });
-        controller.attach(mockEventbus, mockServices);
-
-        controller.detach(mockEventbus);
-
-        expect(window.onpopstate).toBe(popstateHandler);
-      } finally {
-        window.onpopstate = null;
+      // then the menu and its handlers are gone
+      expect(container.find('ul')).toHaveLength(0);
+      for (const anchor of renderedAnchors) {
+        expect(boundEvents(anchor)).toBeUndefined();
       }
-    });
-  });
+      expect(listenerCount(controller)).toBe(0);
 
-  describe('initial history state', () => {
-    it('given window location hash #/nav2, when NavigationController is attached, then activeNavigationPoint is nav2 and its anchor is highlighted', () => {
-      setUrl('/#/nav2');
-      controller.init({
-        selectedElement: mockContainer,
-        json: createNavigationData(),
+      // given: an attach that fails while reading the routes
+      const services = createMockServices();
+      services.getRoutes.mockImplementation(() => {
+        throw new Error('engine destroyed');
       });
-
-      controller.attach(mockEventbus, mockServices);
-
-      expect(controller.activeNavigationPoint).toBe(controller.navLookup.nav2);
-      expect(findAnchor('nav_1').hasClass('current-menu-item')).toBe(true);
-      expect(findAnchor('nav_0').hasClass('current-menu-item')).toBe(false);
-    });
-
-    it('given navigation data with videoUrlIndex 0 and an empty location hash, when NavigationController is attached, then nav_0 is highlighted and request-current-navigation returns the first navigation item', () => {
-      mockEventbus.onRequest('request-translation', () => 'Title');
-      controller.init({
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      });
-
-      controller.attach(mockEventbus, mockServices);
-
-      expect(findAnchor('nav_0').hasClass('current-menu-item')).toBe(true);
-      const resultCallback = vi.fn();
-      mockEventbus.broadcast('request-current-navigation', [resultCallback]);
-      expect(resultCallback).toHaveBeenCalledWith({
-        navigationData: controller.navLookup.nav1,
-        title: 'Title',
-      });
-    });
-
-    it('given an unknown navigation id in the location hash, when NavigationController is attached, then it does not throw and falls back to the first item', () => {
-      setUrl('/#/does-not-exist');
-      controller.init({
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      });
-
-      expect(() => controller.attach(mockEventbus, mockServices)).not.toThrow();
-      expect(controller.activeNavigationPoint).toBe(controller.navLookup.nav1);
-      expect(findAnchor('nav_0').hasClass('current-menu-item')).toBe(true);
-    });
-
-    it('given a highlighted item, when highlight-navigation is broadcast for another item, then only the new item is highlighted', () => {
-      controller.init({
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      });
-      controller.attach(mockEventbus, mockServices);
-
-      mockEventbus.broadcast('highlight-navigation', [1]);
-
-      expect(findAnchor('nav_0').hasClass('current-menu-item')).toBe(false);
-      expect(findAnchor('nav_1').hasClass('current-menu-item')).toBe(true);
-    });
-  });
-
-  describe('menu rendering', () => {
-    it('given a videoUrlIndex containing markup, when the menu is built, then it is only ever set as an attribute value and never parsed as HTML', () => {
-      const payload = "1' onmouseover='alert(1)";
-      const json = createNavigationData();
-      json.navigationData[0].videoUrlIndex = payload as any;
-      controller.init({selectedElement: mockContainer, json});
-
-      controller.attach(mockEventbus, mockServices);
-
-      expect(
-        jQuerySelectors.some(selector => selector.includes('onmouseover'))
-      ).toBe(false);
-      const anchor = findAnchor(`nav_${payload}`);
-      expect(anchor).toBeDefined();
-      expect(anchor.getAttributes().onmouseover).toBeUndefined();
-    });
-
-    const videoUrlRequests = () =>
-      (mockEventbus.broadcast as any).mock.calls.filter(
-        ([eventName]: [string]) => eventName === 'request-video-url'
+      controller.init({selectedElement: container});
+      expect(() => controller.attach(eventbus, services)).toThrow(
+        'engine destroyed'
       );
 
-    it('given an attached NavigationController with navigation data, when a focused menu anchor is activated by keyboard (click event without mouseup), then request-video-url is broadcast exactly once with [videoUrlIndex, 0]', () => {
-      controller.init({
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      });
-      controller.attach(mockEventbus, mockServices);
-      (mockEventbus.broadcast as any).mockClear();
-      const event = {preventDefault: vi.fn()};
+      // test
+      expect(() => controller.detach(eventbus)).not.toThrow();
+      expect(() => controller.detach(eventbus)).not.toThrow();
 
-      findAnchor('nav_1').trigger('click', event);
-
-      expect(videoUrlRequests()).toEqual([['request-video-url', [1, 0]]]);
-      expect(event.preventDefault).toHaveBeenCalled();
-      expect(controller.activeNavigationPoint).toBe(controller.navLookup.nav2);
+      // expect
+      expect(container.find('ul')).toHaveLength(0);
+      expect(listenerCount(controller)).toBe(0);
     });
 
-    it('given an attached NavigationController, when a menu anchor receives only mouseup, then nothing is requested', () => {
-      controller.init({
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      });
-      controller.attach(mockEventbus, mockServices);
-      (mockEventbus.broadcast as any).mockClear();
-
-      findAnchor('nav_1').trigger('mouseup');
-
-      expect(videoUrlRequests()).toEqual([]);
-    });
-
-    it('given a focused menu anchor, when Space is pressed, then the item is activated once and the page does not scroll', () => {
-      controller.init({
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      });
-      controller.attach(mockEventbus, mockServices);
-      (mockEventbus.broadcast as any).mockClear();
-      const space = {key: ' ', preventDefault: vi.fn()};
-      const other = {key: 'a', preventDefault: vi.fn()};
-
-      findAnchor('nav_1').trigger('keydown', other);
-      findAnchor('nav_1').trigger('keydown', space);
-
-      expect(videoUrlRequests()).toEqual([['request-video-url', [1, 0]]]);
-      expect(space.preventDefault).toHaveBeenCalled();
-      expect(other.preventDefault).not.toHaveBeenCalled();
-    });
-
-    it('given a rendered menu, when the anchors are inspected, then they use a fragment href instead of a javascript: URL', () => {
-      controller.init({
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      });
-
-      controller.attach(mockEventbus, mockServices);
-
-      expect(findAnchor('nav_0').attr('href')).toBe('#/nav1');
-      expect(findAnchor('nav_1').attr('href')).toBe('#/nav2');
-    });
-
-    it('given a highlighted menu item, when another item is highlighted, then aria-current moves with the highlight', () => {
-      controller.init({
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      });
-      controller.attach(mockEventbus, mockServices);
-
-      mockEventbus.broadcast('highlight-navigation', [1]);
-
-      expect(findAnchor('nav_1').attr('aria-current')).toBe('page');
-      expect(findAnchor('nav_0').attr('aria-current')).toBeUndefined();
-    });
-  });
-
-  describe('navigation data', () => {
-    const createNestedData = () => ({
-      navigationData: [
-        {
-          id: 'a',
-          labelId: 'la',
-          videoUrlIndex: 0,
-          visible: true,
-          children: ['b'],
-        },
-        {
-          id: 'b',
-          labelId: 'lb',
-          videoUrlIndex: 1,
-          visible: true,
-          children: ['c'],
-        },
-        {id: 'c', labelId: 'lc', videoUrlIndex: 2, visible: true, nextId: 'a'},
-      ],
-      roots: ['a'],
-    });
-
-    it('given RoutingController initialised with a json whose root a has children [b], when a NavigationController is initialised with the same json object and attached, then attach does not throw and renders an anchor for b', () => {
-      const json = createNestedData();
-      new RoutingController().init({json});
-
-      controller.init({selectedElement: mockContainer, json});
-
-      expect(() => controller.attach(mockEventbus, mockServices)).not.toThrow();
-      expect(findAnchor('nav_1')).toBeDefined();
-    });
-
-    it('given children nested two levels deep, when the menu is built, then the grandchild is rendered', () => {
-      controller.init({
-        selectedElement: mockContainer,
-        json: createNestedData(),
-      });
-
-      controller.attach(mockEventbus, mockServices);
-
-      expect(findAnchor('nav_2')).toBeDefined();
-      expect(controller.navLookup.b.children).toEqual([controller.navLookup.c]);
-    });
-
-    it('given a json object, when NavigationController.init is called, then the json is not modified', () => {
-      const json = createNestedData();
-      const before = structuredClone(json);
-
-      controller.init({selectedElement: mockContainer, json});
-
-      expect(json).toEqual(before);
-      expect(controller.navLookup.c.next).toBe(controller.navLookup.a);
-    });
-
-    it('given children that name an unknown navigation id, when init is called, then it throws an error naming the controller, the id and the parent', () => {
-      const json = createNestedData();
-      json.navigationData[1].children = ['nope'];
-
-      expect(() =>
-        controller.init({selectedElement: mockContainer, json})
-      ).toThrow(
-        "NavigationController: unknown navigation id 'nope' in children of 'b'"
-      );
-    });
-
-    it('given roots that name an unknown navigation id, when init is called, then it throws an error naming the controller and the id', () => {
-      const json = createNestedData();
-      json.roots = ['missing'];
-
-      expect(() =>
-        controller.init({selectedElement: mockContainer, json})
-      ).toThrow(
-        "NavigationController: unknown navigation id 'missing' in roots"
-      );
-    });
-  });
-
-  describe('timeline navigation', () => {
-    const createTimelineNavigationData = () => ({
-      navigationData: [
-        {
-          id: 'nav1',
-          labelId: 'label1',
-          videoUrlIndex: 0,
-          timelineUri: 'intro',
-          visible: true,
-          autoNext: true,
-        },
-        {
-          id: 'nav2',
-          labelId: 'label2',
-          videoUrlIndex: 1,
-          timelineUri: 'chapter-1',
-          visible: true,
-        },
-      ],
-      roots: ['nav1', 'nav2'],
-    });
-
-    const broadcastsOf = (eventName: string) =>
-      (mockEventbus.broadcast as any).mock.calls.filter(
-        ([name]: [string]) => name === eventName
-      );
-
-    it('given navigation items with a timelineUri, when a menu item is activated, then request-timeline-uri is broadcast with [timelineUri, 0] and request-video-url is not', () => {
-      controller.init({
-        selectedElement: mockContainer,
-        json: createTimelineNavigationData(),
-      });
-      controller.attach(mockEventbus, mockServices);
-      (mockEventbus.broadcast as any).mockClear();
-
-      findAnchor('nav_1').trigger('click');
-
-      expect(broadcastsOf('request-timeline-uri')).toEqual([
-        ['request-timeline-uri', ['chapter-1', 0]],
-      ]);
-      expect(broadcastsOf('request-video-url')).toEqual([]);
-    });
-
-    it('given the active item has autoNext and a timelineUri, when timeline-complete is broadcast for its timeline, then the next timeline is requested and highlighted', () => {
-      mockEventbus.onRequest(
-        'timeline-request-current-timeline',
-        () => 'intro'
-      );
-      controller.init({
-        selectedElement: mockContainer,
-        json: createTimelineNavigationData(),
-      });
-      controller.attach(mockEventbus, mockServices);
-
-      mockEventbus.broadcast('timeline-complete', []);
-
-      expect(broadcastsOf('request-timeline-uri')).toEqual([
-        ['request-timeline-uri', ['chapter-1', 0]],
-      ]);
-      expect(controller.activeNavigationPoint).toBe(controller.navLookup.nav2);
-      expect(findAnchor('nav_1').hasClass('current-menu-item')).toBe(true);
-    });
-
-    it('given the engine reports another current timeline, when timeline-complete is broadcast, then nothing is requested', () => {
-      mockEventbus.onRequest(
-        'timeline-request-current-timeline',
-        () => 'something-else'
-      );
-      controller.init({
-        selectedElement: mockContainer,
-        json: createTimelineNavigationData(),
-      });
-      controller.attach(mockEventbus, mockServices);
-
-      mockEventbus.broadcast('timeline-complete', []);
-
-      expect(broadcastsOf('request-timeline-uri')).toEqual([]);
-    });
-
-    it('given legacy items without a timelineUri, when timeline-complete is broadcast, then nothing is requested', () => {
-      const json = createNavigationData();
-      json.navigationData[0].autoNext = true;
-      controller.init({selectedElement: mockContainer, json});
-      controller.attach(mockEventbus, mockServices);
-
-      mockEventbus.broadcast('timeline-complete', []);
-
-      expect(broadcastsOf('request-video-url')).toEqual([]);
-    });
-
-    it('given the engine switches to a timeline that a navigation item names, when timeline-current-timeline-change is broadcast, then that item becomes active and highlighted', () => {
-      controller.init({
-        selectedElement: mockContainer,
-        json: createTimelineNavigationData(),
-      });
-      controller.attach(mockEventbus, mockServices);
-
-      mockEventbus.broadcast('timeline-current-timeline-change', ['chapter-1']);
-
-      expect(controller.activeNavigationPoint).toBe(controller.navLookup.nav2);
-      expect(findAnchor('nav_1').hasClass('current-menu-item')).toBe(true);
-      expect(findAnchor('nav_0').hasClass('current-menu-item')).toBe(false);
-    });
-  });
-
-  describe('navigation event handling', () => {
-    it('should handle navigate-to-video-url event', () => {
-      const operationData = {
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      };
-
-      controller.init(operationData);
-      controller.attach(mockEventbus, mockServices);
-
-      // Trigger navigate-to-video-url event
-      mockEventbus.broadcast('navigate-to-video-url', [1, 0]);
-
-      expect(controller.activeNavigationPoint).toBe(
-        controller.navVidIdLookup[1]
-      );
-      expect(mockEventbus.broadcast).toHaveBeenCalledWith(
-        'request-video-url',
-        [1, 0]
-      );
-    });
-
-    it('should handle request-current-navigation event', () => {
-      const operationData = {
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      };
-
-      controller.init(operationData);
-      controller.activeNavigationPoint = controller.navLookup['nav1'];
-
-      // Mock request-translation to return the expected title
-      mockEventbus.onRequest('request-translation', () => 'Test Label');
-      controller.attach(mockEventbus, mockServices);
-
-      const resultCallback = vi.fn();
-      mockEventbus.broadcast('request-current-navigation', [resultCallback]);
-
-      expect(resultCallback).toHaveBeenCalledWith({
-        navigationData: controller.navLookup['nav1'],
-        title: 'Test Label',
-      });
-    });
-
-    it('should handle video-complete with autoNext enabled', () => {
-      const operationData = {
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      };
-
-      controller.init(operationData);
-      controller.attach(mockEventbus, mockServices);
-
-      // nav2 (index 1) has autoNext: true and next reference to nav3
-      mockEventbus.broadcast('video-complete', [1]);
-
-      expect(mockEventbus.broadcast).toHaveBeenCalledWith('request-video-url', [
-        2, // nav3's videoUrlIndex
-        0,
-      ]);
-    });
-
-    it('given an attached NavigationController whose item at videoUrlIndex 0 has autoNext and next = item 1, when video-complete is broadcast with [0], then activeNavigationPoint is the item at videoUrlIndex 1 and only #nav_1 has the current-menu-item class', () => {
-      const json = createNavigationData();
-      json.navigationData[0].autoNext = true;
-      controller.init({selectedElement: mockContainer, json});
-      controller.attach(mockEventbus, mockServices);
-
-      mockEventbus.broadcast('video-complete', [0]);
-
-      expect(controller.activeNavigationPoint).toBe(
-        controller.navVidIdLookup[1]
-      );
-      expect(findAnchor('nav_1').hasClass('current-menu-item')).toBe(true);
-      expect(findAnchor('nav_0').hasClass('current-menu-item')).toBe(false);
-      expect(mockEventbus.broadcast).toHaveBeenCalledWith(
-        'push-history-state',
-        [expect.objectContaining({navigationData: controller.navLookup.nav2})]
-      );
-    });
-
-    it('should handle video-complete with autoNext disabled', () => {
-      const operationData = {
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      };
-
-      controller.init(operationData);
-      controller.attach(mockEventbus, mockServices);
-
-      // nav1 (index 0) has autoNext: false
-      mockEventbus.broadcast('video-complete', [0]);
-
-      expect(mockEventbus.broadcast).toHaveBeenCalledWith(
-        'request-video-cleanup',
-        []
-      );
-    });
-
-    it('given NavigationController whose last navigation item has autoNext true and no next item, when video-complete is broadcast for that item, then it broadcasts request-video-cleanup and does not throw', () => {
-      const json = createNavigationData();
-      json.navigationData[2].autoNext = true;
-      controller.init({selectedElement: mockContainer, json});
-      controller.attach(mockEventbus, mockServices);
-
-      expect(() => mockEventbus.broadcast('video-complete', [2])).not.toThrow();
-      expect(mockEventbus.broadcast).toHaveBeenCalledWith(
-        'request-video-cleanup',
-        []
-      );
-    });
-
-    it('given a video-complete for an index without navigation data, when it is broadcast, then it broadcasts request-video-cleanup and does not throw', () => {
-      controller.init({
-        selectedElement: mockContainer,
-        json: createNavigationData(),
-      });
-      controller.attach(mockEventbus, mockServices);
-
-      expect(() =>
-        mockEventbus.broadcast('video-complete', [99])
-      ).not.toThrow();
-      expect(mockEventbus.broadcast).toHaveBeenCalledWith(
-        'request-video-cleanup',
-        []
-      );
+    test('given a detached controller, when a removed anchor is clicked, then nothing navigates', () => {
+      // given
+      const services = attach();
+      const anchor = anchors()[0];
+      controller.detach(eventbus);
+
+      // test
+      click(anchor);
+
+      // expect
+      expect(services.navigateToRoute).not.toHaveBeenCalled();
     });
   });
 });

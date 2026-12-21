@@ -703,3 +703,106 @@ describe<ActionContext>('Action', () => {
     });
   });
 });
+
+describe('run context', () => {
+  /** An operation that records `this.automatic` and `this.rootAction`. */
+  function recorder(
+    seen: {automatic: unknown; rootAction: unknown}[]
+  ): IResolvedOperation {
+    return {
+      id: 'record',
+      systemName: 'record',
+      operationData: {},
+      instance: function (this: IOperationScope, data: any) {
+        seen.push({automatic: this.automatic, rootAction: this.rootAction});
+        return data;
+      },
+    };
+  }
+
+  test('given an action started without a run context, when its operations run, then the scope is not automatic and the root action is the action', async () => {
+    // given
+    const seen: {automatic: unknown; rootAction: unknown}[] = [];
+    const action = new Action(
+      'button',
+      [recorder(seen)],
+      new Eventbus(),
+      createMockServices()
+    );
+
+    // test
+    await action.start();
+
+    // expect
+    expect(seen).toEqual([{automatic: false, rootAction: action}]);
+  });
+
+  test('given an endable action started and ended with an automatic run context, when its operations run, then the scopes report the context', async () => {
+    // given
+    const seen: {automatic: unknown; rootAction: unknown}[] = [];
+    const root = new Action('root', [], new Eventbus(), createMockServices());
+    const action = new EndableAction(
+      'init',
+      [recorder(seen)],
+      [recorder(seen)],
+      new Eventbus(),
+      createMockServices()
+    );
+
+    // test
+    await action.start({}, {rootAction: root, automatic: true});
+    await action.end({}, {rootAction: root, automatic: true});
+
+    // expect
+    expect(seen).toEqual([
+      {automatic: true, rootAction: root},
+      {automatic: true, rootAction: root},
+    ]);
+  });
+
+  test('given an automatic run context, when an operation inside a when block runs, then its scope is automatic too', async () => {
+    // given
+    const seen: {automatic: unknown; rootAction: unknown}[] = [];
+    const action = new Action(
+      'owner',
+      [
+        {
+          id: 'when',
+          systemName: 'when',
+          operationData: {expression: '1==1'},
+          instance: when as any,
+        },
+        recorder(seen),
+        {
+          id: 'end-when',
+          systemName: 'endWhen',
+          operationData: {},
+          instance: endWhen as any,
+        },
+      ],
+      new Eventbus(),
+      createMockServices()
+    );
+
+    // test
+    await action.start({}, {rootAction: action, automatic: true});
+
+    // expect
+    expect(seen).toEqual([{automatic: true, rootAction: action}]);
+  });
+
+  test('given createDefaultScope, when applyOperation runs, then this.automatic is false', () => {
+    // given
+    let seen: unknown = 'not called';
+    const operation = function (this: IOperationScope, data: any) {
+      seen = this.automatic;
+      return data;
+    };
+
+    // test
+    applyOperation(operation, {});
+
+    // expect
+    expect(seen).toBe(false);
+  });
+});

@@ -54,6 +54,30 @@ export interface IOperationScope {
    */
   action?: IAction;
   /**
+   * The outermost action of this execution: the action that the engine, an
+   * event or a controller started. When `startAction` or `endAction` runs
+   * another action, that action's scopes report the caller's `rootAction`.
+   * Otherwise it is the same as {@link action}. Scopes pushed for `when`
+   * and `forEach` blocks report the same value. Undefined when
+   * {@link action} is.
+   */
+  rootAction?: IAction;
+  /**
+   * True when the engine itself started the outermost run of this
+   * execution: a timeline action it dispatches (playback, a seek, a deep
+   * link), an init action at init or destroy, or an event action on an event
+   * the engine broadcasts during playback (`timeline-complete`,
+   * `timeline-route-change`, ...). False when user input or host code
+   * started it (a `DOMEventListenerController`, a `KeyboardController`, a
+   * direct `action.start()`). `startAction` and `endAction` pass it on
+   * to the action they run, and scopes pushed for `when` and `forEach`
+   * blocks report the same value. `navigateToRoute` replaces the current
+   * history entry when it is true and pushes one otherwise. Every scope an
+   * action creates sets it; a hand-built scope may leave it out, which reads
+   * as false.
+   */
+  readonly automatic?: boolean;
+  /**
    * The run of a timeline action these operations belong to: the action's
    * `runId` at the moment `start()` or `end()` was called. It can differ from
    * the action's current `runId` when this run's operations were queued or

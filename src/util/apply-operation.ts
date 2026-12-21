@@ -20,6 +20,7 @@ export function createDefaultScope(): IOperationScope {
     eventbus: {} as IOperationScope['eventbus'],
     services: createUnavailableServices('createDefaultScope'),
     operations: [],
+    automatic: false,
   };
 }
 
