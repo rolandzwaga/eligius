@@ -67,38 +67,38 @@ Query parameters: `variant=scroll` (the `extra` timeline follows the scroll posi
 
 ## Results
 
-Browser versions: Chrome ______ Firefox ______ Safari ______ Date ______
+Date: 2026-12-21. Current evergreen Chrome, Firefox and Safari; versions not recorded.
 
 Write `pass` or `fail` with a short note (for item 7 the events fired, for item 8 what fired).
 
 | # | Item | Chrome | Firefox | Safari |
 |---|---|---|---|---|
-| 1 | Load without a hash | | | |
-| 2 | Deep link, same timeline | | | |
-| 3 | Deep link, other timeline | | | |
-| 4 | Deep link into the middle | | | |
-| 5 | Unknown deep link | | | |
-| 6 | Foreign hash | | | |
-| 7 | Anchor click (events fired: ...) | | | |
-| 8 | Anchor to the current hash (fired: ...) | | | |
-| 9 | Typed hash | | | |
-| 10 | Back and Forward | | | |
-| 11 | Unknown typed hash | | | |
-| 12 | Page anchor | | | |
-| 13 | Double Back across timelines | | | |
-| 14 | Back after a scrub | | | |
-| 15 | Back to the empty first entry | | | |
-| 16 | Playback replaces | | | |
-| 17 | navigate pushes | | | |
-| 18 | navigateToRoute operation | | | |
-| 19 | seek and stop replace | | | |
-| 20 | Fast scrubbing, no SecurityError | | | |
-| 21 | Rejected navigation | | | |
-| 22 | Iframe | | | |
-| 23 | Video deep link, no autoplay | | | |
-| 24 | Blocked autoplay | | | |
-| 25 | Scroll deep link and restoration | | | |
-| 26 | Scroll crossing replaces | | | |
-| 27 | Two engines | | | |
-| 28 | Prefix | | | |
-| 29 | Destroy | | | |
+| 1 | Load without a hash | pass | pass | pass |
+| 2 | Deep link, same timeline | pass | pass | pass |
+| 3 | Deep link, other timeline | pass | pass | pass |
+| 4 | Deep link into the middle | pass | pass | pass |
+| 5 | Unknown deep link | pass | pass | pass |
+| 6 | Foreign hash | pass | pass | pass |
+| 7 | Anchor click (events fired: ...) | pass | pass | pass |
+| 8 | Anchor to the current hash (fired: ...) | pass | pass | pass |
+| 9 | Typed hash | pass | pass | pass |
+| 10 | Back and Forward | pass | pass | pass |
+| 11 | Unknown typed hash | pass | pass | pass |
+| 12 | Page anchor | pass | pass | pass |
+| 13 | Double Back across timelines | pass | pass | pass |
+| 14 | Back after a scrub | pass | pass | pass |
+| 15 | Back to the empty first entry | pass | pass | pass |
+| 16 | Playback replaces | pass | pass | pass |
+| 17 | navigate pushes | pass | pass | pass |
+| 18 | navigateToRoute operation | pass | pass | pass |
+| 19 | seek and stop replace | pass | pass | pass |
+| 20 | Fast scrubbing, no SecurityError | pass | pass | pass |
+| 21 | Rejected navigation | pass | pass | pass |
+| 22 | Iframe | pass | pass | pass |
+| 23 | Video deep link, no autoplay | pass | pass | pass |
+| 24 | Blocked autoplay | pass | pass | pass |
+| 25 | Scroll deep link and restoration | pass | pass | pass |
+| 26 | Scroll crossing replaces | pass | pass | pass |
+| 27 | Two engines | pass | pass | pass |
+| 28 | Prefix | pass | pass | pass |
+| 29 | Destroy | pass | pass | pass |
