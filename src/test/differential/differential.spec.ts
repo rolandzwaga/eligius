@@ -266,12 +266,16 @@ const CONTROL_FLOW = new Set([
 ]);
 
 /** About one case in ten is made malformed by dropping or swapping an operation. */
-const malformation = fc.option(
-  fc.record({
-    kind: fc.constantFrom('drop', 'swap'),
-    at: fc.nat(),
-  }),
-  {nil: undefined, freq: 10}
+const malformation = fc.oneof(
+  {withCrossShrink: true},
+  {arbitrary: fc.constant(undefined), weight: 9},
+  {
+    arbitrary: fc.record({
+      kind: fc.constantFrom('drop', 'swap'),
+      at: fc.nat(),
+    }),
+    weight: 1,
+  }
 );
 
 function malform(
