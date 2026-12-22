@@ -225,13 +225,13 @@ interface IScheduledActionEvent {
 }
 
 /**
- * A start that a position update, seek or switch decided on but has not run
- * yet, because it waits for ends to finish.
+ * A start, or the end of a skipped range, that a position update, seek or
+ * switch decided on but has not run yet: it is queued in position order and
+ * may wait for ends to finish.
  */
-interface IPendingStart {
+interface IPendingStep {
   action: ITimelineAction;
-  /** A later update passed its end before the start could run */
-  endAfterStart: boolean;
+  phase: TActionPhase;
 }
 
 const noop = () => {};
@@ -588,9 +588,16 @@ export class EligiusEngine implements IEligiusEngine {
    * Starts waiting for ends to settle. Seeking, stopping, switching, cleanup
    * and destroy clear it, which cancels them.
    */
-  private _pendingStarts: Map<ITimelineAction, IPendingStart> = new Map();
+  private _pendingStarts: Map<ITimelineAction, IPendingStep> = new Map();
   /**
-   * Settles when the last batch of starts that waited for ends has run.
+   * Ends of skipped ranges that have not run yet: the playhead passed the end
+   * of an action whose start was still pending. Cleared together with
+   * {@link _pendingStarts}; an entry is also dropped when the playhead moves
+   * back before that end.
+   */
+  private _pendingEnds: Map<ITimelineAction, IPendingStep> = new Map();
+  /**
+   * Settles when the last batch of steps that waited for ends has run.
    * Later batches wait for it, so starts run in timeline order. Undefined
    * when no batch is waiting.
    */
@@ -2573,12 +2580,12 @@ export class EligiusEngine implements IEligiusEngine {
    * that cover it again are started, like a seek. Actions track their own
    * `active` state, so revisiting a key never runs a start or end twice.
    *
-   * All ends run before any start: when the update ends actions, or starts
-   * of an earlier update are still waiting, its starts wait (as pending
-   * starts) until those have run. An action whose start and end both lie in
-   * the update (a skipped or zero-length range) is ended right after it is
-   * started; TimelineAction runs its end operations once its start
-   * operations have finished. Nothing is awaited here, and nothing is
+   * The actions that were already active are ended before any start: when
+   * the update ends actions, or starts of an earlier update are still
+   * waiting, its starts wait (as pending starts) until those have run. The
+   * starts, and the ends of actions whose start and end both lie in the
+   * update (a skipped or zero-length range), then run in position order, see
+   * {@link _runPendingSteps}. Nothing is awaited here, and nothing is
    * allocated when the update crosses no start or end. Failures are reported
    * through the `error` event.
    */
@@ -2602,28 +2609,31 @@ export class EligiusEngine implements IEligiusEngine {
 
     const pending = this._pendingStarts;
     const ends: ITimelineAction[] = [];
-    const starts: IPendingStart[] = [];
+    const steps: IPendingStep[] = [];
 
     if (forward) {
       for (let i = low; i < high; i++) {
         const {action, isStart} = events[i];
         if (isStart) {
           if (!action.active && !pending.has(action)) {
-            this._addPendingStart(action, starts);
+            this._addPendingStep(action, 'start', steps);
+            if (actionEnd(action) === action.duration.start) {
+              // Ends before the next start at the same position
+              this._addPendingStep(action, 'end', steps);
+            }
           }
         } else if (action.active) {
           ends.push(action);
-        } else {
-          const start = pending.get(action);
-          if (start) {
-            start.endAfterStart = true;
-          }
+        } else if (pending.has(action) && !this._pendingEnds.has(action)) {
+          this._addPendingStep(action, 'end', steps);
         }
       }
     } else {
       const toStart: ITimelineAction[] = [];
       for (let i = high - 1; i >= low; i--) {
         const {action, isStart} = events[i];
+        // Back before its end (or its start, which ends it below)
+        this._pendingEnds.delete(action);
         if (isStart) {
           if (action.active) {
             ends.push(action);
@@ -2631,91 +2641,140 @@ export class EligiusEngine implements IEligiusEngine {
             // Back before its start: a start that is still waiting is dropped.
             pending.delete(action);
           }
-        } else if (!action.active && action.duration.start <= to) {
-          const start = pending.get(action);
-          if (start) {
-            start.endAfterStart = false;
-          } else {
-            toStart.push(action);
-          }
+        } else if (
+          !action.active &&
+          !pending.has(action) &&
+          action.duration.start <= to
+        ) {
+          toStart.push(action);
         }
       }
       toStart
         .sort((a, b) => a.duration.start - b.duration.start)
-        .forEach(action => this._addPendingStart(action, starts));
+        .forEach(action => this._addPendingStep(action, 'start', steps));
     }
 
-    void this._runEndsThenStarts(ends, starts);
+    void this._runEndsThenSteps(ends, steps);
   }
 
-  private _addPendingStart(action: ITimelineAction, starts: IPendingStart[]) {
-    const start: IPendingStart = {action, endAfterStart: false};
-    this._pendingStarts.set(action, start);
-    starts.push(start);
+  private _addPendingStep(
+    action: ITimelineAction,
+    phase: TActionPhase,
+    steps: IPendingStep[]
+  ) {
+    const step: IPendingStep = {action, phase};
+    this._pendingSteps(phase).set(action, step);
+    steps.push(step);
+  }
+
+  private _pendingSteps(phase: TActionPhase) {
+    return phase === 'start' ? this._pendingStarts : this._pendingEnds;
   }
 
   /**
-   * Ends the given actions, and runs the given pending starts once those
-   * ends and every earlier batch of waiting starts have settled; right away
+   * Ends the given actions, and runs the given pending steps once those
+   * ends and every earlier batch of waiting steps have settled; right away
    * when there is nothing to wait for. The returned promise settles when the
-   * starts have been run (not when their operations finish) and never
+   * steps have been run (not when their operations finish) and never
    * rejects.
    */
-  private _runEndsThenStarts(
+  private _runEndsThenSteps(
     ends: ITimelineAction[],
-    starts: IPendingStart[]
+    steps: IPendingStep[]
   ): Promise<void> {
     const waitFor: Promise<void>[] = [];
     for (const action of ends) {
       waitFor.push(this._runActionMethod(action, 'end'));
     }
-    if (starts.length && this._startGate) {
+    if (steps.length && this._startGate) {
       waitFor.push(this._startGate);
     }
+
+    let done: Promise<void> | undefined;
     if (!waitFor.length) {
-      this._runPendingStarts(starts);
-      return resolved;
+      done = this._runPendingSteps(steps);
+      if (!done) {
+        return resolved;
+      }
+    } else {
+      const settled = Promise.all(waitFor).then(noop);
+      if (!steps.length) {
+        return settled;
+      }
+      done = settled.then(() => this._runPendingSteps(steps));
     }
 
-    const settled = Promise.all(waitFor).then(noop);
-    if (!starts.length) {
-      return settled;
-    }
-    const gate: Promise<void> = settled.then(() => {
+    const gate: Promise<void> = done.then(() => {
       if (this._startGate === gate) {
         this._startGate = undefined;
       }
-      this._runPendingStarts(starts);
     });
     this._startGate = gate;
     return gate;
   }
 
   /**
-   * Cancels the starts that are waiting for ends, and the ordering of later
-   * starts behind them.
+   * Cancels the starts that are waiting for ends, the ends of skipped ranges
+   * that wait with them, and the ordering of later starts behind them.
    */
   private _cancelPendingStarts() {
     this._pendingStarts.clear();
+    this._pendingEnds.clear();
     this._startGate = undefined;
   }
 
   /**
-   * Runs the given pending starts that are still pending; seeking, stopping,
-   * switching, cleanup, destroy or a later update may have cancelled them.
+   * Runs the given steps, from index `from` on, that are still pending;
+   * seeking, stopping, switching, cleanup, destroy or a later update may have
+   * cancelled them.
+   *
+   * The steps are in position order. A start waits until the ends before it
+   * have finished, so the end operations of a skipped action (which run after
+   * its own, possibly asynchronous, start operations) never undo what a later
+   * action does. It does not wait for an action without end operations, for
+   * one that finished synchronously, or for a zero-length action at its own
+   * position: without asynchronous operations every step runs in this call.
+   *
+   * @returns A promise that settles when the last step has been run, or
+   * undefined when every step ran in this call
    */
-  private _runPendingStarts(starts: IPendingStart[]) {
-    for (const start of starts) {
-      const {action} = start;
-      if (this._pendingStarts.get(action) !== start) {
+  private _runPendingSteps(
+    steps: IPendingStep[],
+    from = 0
+  ): Promise<void> | undefined {
+    const unfinishedEnds: Promise<void>[] = [];
+    /** Lowest start position of the actions in `unfinishedEnds` */
+    let unfinishedSince = Infinity;
+    for (let i = from; i < steps.length; i++) {
+      const step = steps[i];
+      const {action, phase} = step;
+      if (this._pendingSteps(phase).get(action) !== step) {
         continue;
       }
-      this._pendingStarts.delete(action);
-      void this._runActionMethod(action, 'start');
-      if (start.endAfterStart) {
-        void this._runActionMethod(action, 'end');
+      if (phase === 'start') {
+        if (action.duration.start > unfinishedSince) {
+          return Promise.all(unfinishedEnds).then(() =>
+            this._runPendingSteps(steps, i)
+          );
+        }
+        this._pendingStarts.delete(action);
+        void this._runActionMethod(action, 'start');
+        continue;
+      }
+
+      this._pendingEnds.delete(action);
+      // Still pending when a start operation moved the playhead (a pause that
+      // latches the position) while the batch of this start is running.
+      if (this._pendingStarts.delete(action)) {
+        void this._runActionMethod(action, 'start');
+      }
+      const ended = this._runActionMethod(action, 'end');
+      if (action.endOperations.length && action.running !== false) {
+        unfinishedEnds.push(ended);
+        unfinishedSince = Math.min(unfinishedSince, action.duration.start);
       }
     }
+    return undefined;
   }
 
   /**
@@ -2731,16 +2790,23 @@ export class EligiusEngine implements IEligiusEngine {
     const ends = this._getActiveActions(timelineActions).filter(
       action => !coversPosition(action, position)
     );
-    const starts: IPendingStart[] = [];
+    const skippedEnds: IPendingStep[] = [];
+    const starts: IPendingStep[] = [];
     for (const action of timelineActions) {
-      const pending = this._pendingStarts.get(action);
-      if (pending) {
-        pending.endAfterStart = !coversPosition(action, position);
-      } else if (!action.active && coversPosition(action, position)) {
-        this._addPendingStart(action, starts);
+      const covered = coversPosition(action, position);
+      if (!this._pendingStarts.has(action)) {
+        // An active action is ended above, or stays active
+        this._pendingEnds.delete(action);
+        if (!action.active && covered) {
+          this._addPendingStep(action, 'start', starts);
+        }
+      } else if (covered) {
+        this._pendingEnds.delete(action);
+      } else if (!this._pendingEnds.has(action)) {
+        this._addPendingStep(action, 'end', skippedEnds);
       }
     }
-    return this._runEndsThenStarts(ends, starts);
+    return this._runEndsThenSteps(ends, [...skippedEnds, ...starts]);
   }
 }
 

@@ -1,5 +1,20 @@
 # Change Log
 
+## 4.6.1
+
+### Fixed
+
+- A forward jump over a whole action and into a later one on the same element (add a class on start, remove it on end, at 10-30 and again at 53-62, jumped from 2 to 56) no longer leaves the later action undone. With asynchronous operations, which includes every `startAction` and `endAction`, the end of the skipped action ran after the start of the later one. The starts and ends that one update skips now run in position order, and a start waits until the end operations before it have finished.
+
+### Changed
+
+- When a forward jump skips an action that overlaps a later one, its end now runs after the start of that later action, as in normal playback; it used to run right after its own start.
+- A skipped action whose start or end operations take time holds up the later starts of that jump, if it has end operations. `IEligiusEngineOptions.maxCatchUp` still skips such actions altogether.
+
+### Added
+
+- `ITimelineAction.running` (optional; `TimelineAction` implements it): whether start or end operations of the action are still running.
+
 ## 4.6.0
 
 A navigation can start playback, and a route menu can use your own markup. README "Routes and deep links" and "Route menu" have the rules. Nothing needs to be migrated.

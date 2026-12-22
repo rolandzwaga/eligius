@@ -482,6 +482,11 @@ export interface IEligiusEngineOptions {
    * like a seek: the actions covering the new position are started and the
    * others ended, and actions whose whole range was skipped do not run.
    *
+   * Skipped actions run in position order: a start waits until the end
+   * operations of the actions skipped before it have finished. When those
+   * actions take time (an `animate`, a fetch), so does the catch-up; set this
+   * option to jump over them instead.
+   *
    * Defaults to `Infinity`: every skipped action runs.
    */
   maxCatchUp?: number;
