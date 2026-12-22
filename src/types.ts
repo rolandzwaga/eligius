@@ -141,6 +141,15 @@ export interface INavigateOptions {
    * integration does not write the address it just read.
    */
   history?: TRouteHistoryMode;
+  /**
+   * Play from the route whatever the play state is (stopped, paused or
+   * ended), on the same or another timeline. A `pause()` or `stop()` called
+   * after the navigation still wins. Defaults to `false`: the navigation
+   * keeps the play state, so it never starts the engine. The URL
+   * integration never sets it, so a deep link, Back and Forward never
+   * autoplay.
+   */
+  play?: boolean;
 }
 
 /**
@@ -955,31 +964,36 @@ export interface IEligiusEngine {
    * with cause `'navigate'` and the history mode of `options` (default
    * `'push'`). A route on the current timeline is a seek; a route on
    * another timeline switches to it (`timelineChange`, then `routeChange`).
-   * A navigation never starts the engine; the play state at the moment of
-   * the call decides: a stopped engine stays stopped; a paused engine stays
-   * paused on the same timeline, but a navigation to a route on another
-   * timeline leaves it `'stopped'` (the new timeline's source is not
-   * activated); a playing engine plays on from the route. One transport
-   * task, which supersedes earlier seeks and navigations like {@link seek}
-   * does; a timeline switch that has started
+   * Without `options.play` a navigation never starts the engine; the play
+   * state at the moment of the call decides: a stopped engine stays
+   * stopped; a paused engine stays paused on the same timeline, but a
+   * navigation to a route on another timeline leaves it `'stopped'` (the new
+   * timeline's source is not activated); a playing engine plays on from the
+   * route. One transport task, which supersedes earlier seeks and
+   * navigations like {@link seek} does; a timeline switch that has started
    * is completed first. Navigating to the current route rewinds to its
    * start without a `routeChange`.
+   *
+   * With `options.play` the engine plays from the route whatever the play
+   * state was, and emits `start` when it was not playing. A `pause()` or
+   * `stop()` called after `navigate()` still wins, and a navigation that is
+   * superseded does not play.
    *
    * Never await it from an operation or an init action: the navigation
    * waits for the running transport command, which waits for that
    * operation (a deadlock).
    *
    * @param name - The route name
-   * @param options - The history mode to report
-   * @returns Resolves once the route has been reached (and, for a playing
-   * engine on another timeline, its source activated); resolves without
+   * @param options - The history mode to report, and whether to play
+   * @returns Resolves once the route has been reached (and, when the
+   * navigation plays, the source is activated); resolves without
    * effect after `destroy()` or when superseded before it ran
    * @throws Error (rejects) before `init()`, for an unknown route name
    * (with a "did you mean" hint), when the route lies beyond the duration
    * of its timeline's source at run time, or that source cannot seek and
    * the route is not at 0 (in both cases nothing changes), and with the
-   * activation error when the source of another timeline fails to activate
-   * for a playing engine (the route has been reached and announced then)
+   * activation error when the navigation plays and the source fails to
+   * activate (the route has been reached and announced then)
    *
    * @example
    * ```ts

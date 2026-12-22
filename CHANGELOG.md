@@ -1,5 +1,22 @@
 # Change Log
 
+## 4.6.0
+
+A navigation can start playback, and a route menu can use your own markup. README "Routes and deep links" and "Route menu" have the rules. Nothing needs to be migrated.
+
+### Added
+
+- `INavigateOptions.play` (default `false`), for `engine.navigate(name, {play: true})` and `services.navigateToRoute(name, {play: true})`: the engine plays from the route whatever the play state was (stopped, paused or ended), on the same or another timeline. It emits `start` (eventbus `timeline-play`) when the engine was not playing. A `pause()` or `stop()` called after `navigate()` still wins, a blocked activation (`NotAllowedError`) rejects after the route was reached, and deep links, Back and Forward never pass it.
+- `navigateToRoute` operation: optional `play`.
+- `NavigationController`: optional `play`, `itemTemplate` and `currentClass` (default `current-menu-item`), in that order in the metadata and in `configurationKeys`.
+- `NavigationController` uses existing markup: when the selected element has descendants with `data-route="<route name>"`, it renders nothing and makes those elements the menu items, with the text in their `data-route-label` slots. Detach restores them.
+- `NavigationController` `itemTemplate`: the HTML of one menu item, copied per menu route, with `data-route-link`, `data-route-label` and `data-route-index`.
+
+### Changed
+
+- A `NavigationController` whose selected element already contained elements with a `data-route` attribute used to append its list next to them; it now uses those elements, and an unknown route name in one fails the attach. Without that attribute the menu is what it was.
+- `addControllerToElement` with a `NavigationController`, and `navigateToRoute`, now read and erase the operation data keys listed above.
+
 ## 4.5.0
 
 This minor release breaks the public API on purpose: Eligian is its only consumer. It adds routes: named places in a linear presentation, deep links (`page.html#/chapter-2`) and browser Back and Forward between them. README "Routes and deep links" has the rules, and `specs/009-routing/` the design.

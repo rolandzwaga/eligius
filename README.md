@@ -494,6 +494,7 @@ engine.on('routeChange', (route, previous, cause, history) => {
 
 await engine.navigate('chapter-2');                    // history 'push' (default)
 await engine.navigate('chapter-2', {history: 'none'}); // a navigation that follows the URL
+await engine.navigate('chapter-2', {play: true});      // play from the route, also when stopped or paused
 ```
 
 `currentRoute` is `undefined` before the first route of the current timeline and on a timeline without routes. A natural end of the timeline keeps it. `routeChange` fires only when `currentRoute` changes, with the reason and what a URL integration should do with it:
@@ -525,7 +526,8 @@ eventbus.on('timeline-route-change', (routeName, previousRouteName, cause) => {
 
 - A route on the current timeline is a seek to its position. The events are `seekStart`, `routeChange`, `seekComplete`, `time`. The route is committed before the actions are reconciled, so ticks during a slow end operation never announce it first.
 - A route on another timeline switches to it: the target source is checked first (a failed check leaves the current timeline running), then the current timeline is deactivated and its actions end, the target is seeked to the route, `timelineChange` and `routeChange` follow, and the covering actions start.
-- A navigation never starts the engine (a deep link never autoplays); the play state at the moment of the call decides. A stopped engine stays stopped. A paused engine stays paused on the same timeline, but a navigate to a route on another timeline leaves it `'stopped'`, because the new timeline's source is not activated. A playing engine plays on from the route. A blocked activation (`NotAllowedError` of a video) rejects after the route was reached and announced; start again from a user gesture.
+- Without `play: true` a navigation never starts the engine; the play state at the moment of the call decides. A stopped engine stays stopped. A paused engine stays paused on the same timeline, but a navigate to a route on another timeline leaves it `'stopped'`, because the new timeline's source is not activated. A playing engine plays on from the route. A blocked activation (`NotAllowedError` of a video) rejects after the route was reached and announced; start again from a user gesture.
+- With `play: true` the engine plays from the route whatever the play state was (stopped, paused or ended), on the same or another timeline, and emits `start` (eventbus `timeline-play`) when it was not playing. A `pause()` or `stop()` called after `navigate()` still wins, and a navigation that is superseded does not play. The URL integration never passes it, so a deep link, Back and Forward never autoplay.
 - Navigating to the current route rewinds to its start, without a `routeChange` and without restarting an action that is active there.
 - A later `navigate()` or `seek()` supersedes an earlier one that has not run yet (it then resolves without effect). A timeline switch that has started completes first.
 - It rejects before `init()`, for an unknown name (with a "did you mean" hint and the known names), for a route beyond the duration of its source, and for a route at a position other than 0 on a source that cannot seek. These checks change nothing.
@@ -570,7 +572,7 @@ await engine.start(); // plays from the route
 
 ### The `navigateToRoute` operation
 
-Configuration buttons navigate with the `navigateToRoute` operation (`routeName`, required). It starts the navigation and returns at once, so an init action running it cannot deadlock the transport queue. Its history mode follows who started the run (the operation scope's `automatic`):
+Configuration buttons navigate with the `navigateToRoute` operation (`routeName`, required; `play`, optional: play from the route whatever the play state is). It starts the navigation and returns at once, so an init action running it cannot deadlock the transport queue. Its history mode follows who started the run (the operation scope's `automatic`):
 
 | The run was started by | `automatic` | History |
 |---|---|---|
@@ -582,7 +584,7 @@ Configuration buttons navigate with the `navigateToRoute` operation (`routeName`
 
 An action run through `requestAction` and `startAction` or `endAction` inherits its caller's row. The check is by event name: host code that broadcasts one of the playback event names itself counts as playback too, and only those names count: an event action on a custom event pushes, also when a timeline action broadcasts that event with `broadcastEvent` during playback (`eligius/lint` reports it as `W331`). **Two event actions on `timeline-route-change` that navigate to each other's routes loop forever, and so does a single `navigateToRoute` in an event action on `timeline-time`:** the navigation's own seek broadcasts `timeline-time` again, so playback stays pinned to the route and every later navigation is overridden.
 
-Chain chapters with an event action on `timeline-complete` that navigates to the next chapter: each chapter replaces the history entry, so Back does not step through every chapter that played. **Put `navigateToRoute` before any asynchronous operation in that action** (`animateWithClass`, `wait`, `loadJson`): a RAF or video source stops itself right after it reports its end, and `navigateToRoute` takes the play state when it runs, so a navigation that runs after a fade-out reaches the next chapter but leaves it `'stopped'`. Fade the next chapter in from its own timeline actions instead. An unknown route name throws `navigateToRoute: cannot navigate to route '<name>'. ...` with a "did you mean" hint. A navigation that rejects later is logged and broadcast as `engine-command-error` with `['navigate', error]`.
+Chain chapters with an event action on `timeline-complete` that navigates to the next chapter: each chapter replaces the history entry, so Back does not step through every chapter that played. **Put `navigateToRoute` before any asynchronous operation in that action** (`animateWithClass`, `wait`, `loadJson`): a RAF or video source stops itself right after it reports its end, and `navigateToRoute` takes the play state when it runs, so a navigation that runs after a fade-out reaches the next chapter but leaves it `'stopped'` (unless it has `play: true`). Fade the next chapter in from its own timeline actions instead. An unknown route name throws `navigateToRoute: cannot navigate to route '<name>'. ...` with a "did you mean" hint. A navigation that rejects later is logged and broadcast as `engine-command-error` with `['navigate', error]`.
 
 ```json
 {
@@ -618,7 +620,56 @@ Controllers and operations reach the routes of their own engine through `service
 
 ### Route menu
 
-`NavigationController` renders a menu of the routes in the element it is attached to (`selectElement`, `getControllerInstance` with `systemName: 'NavigationController'`, `addControllerToElement`; it takes no other configuration). The menu is a `ul > li > a` list in route order, with one anchor per route whose `menu` is not `false`. Each anchor has the href `services.getRouteHref(name)`: the `routeHistory` prefix plus the route name (`#/<route name>` by default, `#!/<route name>` with `prefix: '#!/'`), so opening it in a new tab or copying the link gives a deep link. Its text is the route's `label` (or else its name); a route with a `translationKey` gets its text from an internal `LabelController` instead, so it is translated, rendered again after a language change and sanitised. The anchor of the current route has `aria-current="page"` and the class `current-menu-item` (style it with `a[aria-current="page"]` or `.current-menu-item`); no other anchor has either. The highlight shows the engine's current route when the controller attaches and again after every `timeline-route-change` (the event is only a trigger, so a stale event or one from another engine on a shared eventbus does not move it); it is removed while the current route is undefined or not in the menu. A primary-button click without Ctrl, Cmd, Shift or Alt, Enter or Space prevents the default and calls `services.navigateToRoute(name)`, so it navigates with history `push`, and with `routeHistory` adds a history entry. A click with a modifier key or another button is left to the browser (open in a new tab or window). A navigation that throws is reported through the eventbus (`reportError`, source `NavigationController`). The menu is read once, when the controller attaches, and removed on detach. With a `translationKey` route the resource importer must provide `LabelController` (`EligiusResourceImporter` does; with `createImporter`, register it under `controllers`).
+`NavigationController` makes a menu of the routes in the element it is attached to (`selectElement`, `getControllerInstance` with `systemName: 'NavigationController'`, `addControllerToElement`). All its settings are optional operation data of `addControllerToElement`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `play` | `false` | Activating an item plays from its route, whatever the play state is. A hub whose own timeline has ended needs this: without it the chapter is reached but stays stopped. |
+| `itemTemplate` | none | The HTML of one menu item, see below. A `template:` placeholder works. |
+| `currentClass` | `current-menu-item` | The class of the current route's item. |
+
+The menu has three forms.
+
+**1. The default list.** A `ul > li > a` list in route order, with one anchor per route whose `menu` is not `false`.
+
+**2. Your own markup.** When the selected element contains elements with a `data-route="<route name>"` attribute, the controller renders nothing and uses those:
+
+```html
+<ul id="cards">
+  <li class="card" data-route="chapter-1"><span>01</span> <b data-route-label></b></li>
+  <li class="card" data-route="chapter-2"><span>02</span> <b>My own text</b></li>
+</ul>
+```
+
+- Only an element with `data-route-label` (inside the item, or the item itself) gets the route's text, which replaces its content. Without one your content is left alone.
+- Any element works. An `<a>` gets the route's href. A `<button>` gets nothing and uses the click the browser fires for Enter and Space. Any other element gets `role="link"` and `tabindex="0"`, each only when you did not set that attribute, and Enter and Space activate it.
+- Several elements may name the same route; all of them are highlighted. A route with `menu: false` may be named too.
+- A link, button or field of your own inside an item keeps its clicks and keys.
+- An unknown route name fails the attach with a "did you mean" hint, before anything is changed.
+- The elements are read once, on attach. Detach never removes them: it restores their attributes, class and slot content.
+
+**3. `itemTemplate`.** One copy of this HTML per route whose `menu` is not `false`, in route order, appended directly to the selected element (so make that the `<ul>`). It is ignored when the element has `data-route` markup.
+
+```json
+{
+    "systemName": "addControllerToElement",
+    "operationData": {
+        "play": true,
+        "itemTemplate": "<li class='card'><span data-route-index></span><a data-route-link data-route-label></a></li>",
+        "currentClass": "active"
+    }
+}
+```
+
+| Attribute in the template | Meaning |
+|---|---|
+| `data-route-link` | The element to activate (the first one). Default: the item's root element. It is treated like an element with `data-route` above. |
+| `data-route-label` | Gets the route's text. |
+| `data-route-index` | Gets the position in the menu, from 1. |
+
+The template must have exactly one root element, otherwise the attach fails. It is trusted HTML, like the `template` of `setElementContent`: only use markup from the configuration or the resource importer. Its scripts do not run, but inline event handlers do. Labels, names and hrefs are only ever set as text and attribute values.
+
+The rest is the same for all three forms. Each anchor has the href `services.getRouteHref(name)`: the `routeHistory` prefix plus the route name (`#/<route name>` by default, `#!/<route name>` with `prefix: '#!/'`), so opening it in a new tab or copying the link gives a deep link. Its text is the route's `label` (or else its name); a route with a `translationKey` gets its text from an internal `LabelController` instead, so it is translated, rendered again after a language change and sanitised. Every item of the current route has `aria-current="page"` and the class `currentClass` on the element to activate (style it with `[aria-current="page"]` or `.current-menu-item`); in a template whose `data-route-link` is not the root, the root gets the class too. No other item has either. The highlight shows the engine's current route when the controller attaches and again after every `timeline-route-change` (the event is only a trigger, so a stale event or one from another engine on a shared eventbus does not move it); it is removed while the current route is undefined or not in the menu. A primary-button click without Ctrl, Cmd, Shift or Alt, Enter or Space prevents the default and calls `services.navigateToRoute(name)` (with `{play: true}` when `play` is set), so it navigates with history `push`, and with `routeHistory` adds a history entry. A click on an anchor with a modifier key or another button is left to the browser (open in a new tab or window). A navigation that throws is reported through the eventbus (`reportError`, source `NavigationController`). The routes are read once, when the controller attaches, and what it rendered is removed on detach. With a `translationKey` route the resource importer must provide `LabelController` (`EligiusResourceImporter` does; with `createImporter`, register it under `controllers`).
 
 ### Position sources
 

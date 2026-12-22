@@ -166,7 +166,7 @@ const routedFactory = new EngineFactory(new EligiusResourceImporter(), window, {
   routeHistory: {prefix: '#!/'},
 });
 const {engine} = routedFactory.createEngine(configuration);
-const navigateOptions: INavigateOptions = {history: 'none'};
+const navigateOptions: INavigateOptions = {history: 'none', play: true};
 const navigated: Promise<void> = engine.navigate('intro', navigateOptions);
 const current: IResolvedRoute | undefined = engine.currentRoute;
 const all: readonly IResolvedRoute[] = engine.routes;

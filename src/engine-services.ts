@@ -179,8 +179,8 @@ export interface IEngineServices {
    * `engine-command-error` (`['navigate', error]`).
    *
    * @param name - The route name, from `routes[].name` in the configuration
-   * @param options - The history mode the route change reports; defaults to
-   * `'push'`
+   * @param options - The history mode the route change reports (defaults to
+   * `'push'`), and `play` to play from the route whatever the play state is
    * @throws Error synchronously for an unknown route name, with a "did you
    * mean" hint and the known names; when the engine was destroyed or is not
    * available yet, or when there is no engine (linting)

@@ -15,7 +15,7 @@ This is a list of all the available controllers with links to their respective d
 
 - [MutationObserverController](https://rolandzwaga.github.io/eligius/classes/MutationObserverController.html "Controller that observes DOM mutations on a selected element and broadcasts events.")
 
-- [NavigationController](https://rolandzwaga.github.io/eligius/classes/NavigationController.html "Renders a menu of the engine's routes in the selected element: a `ul > li > a` list, in route order, with one anchor per route that is not configured with `menu: false`.")
+- [NavigationController](https://rolandzwaga.github.io/eligius/classes/NavigationController.html "Makes a menu of the engine's routes in the selected element, from the author's own `data-route` elements, from an `itemTemplate`, or as a `ul > li > a` list.")
 
 - [PinnedLabelController](https://rolandzwaga.github.io/eligius/classes/PinnedLabelController.html "This controller pins the selected element, a DOM label, to a point of a scene drawn by a `CanvasController`. The `target` property names the CanvasController's `target`, whose renderer projects the anchor to a position on the canvas; the label is moved there in every frame that changed the projection, and hidden while the anchor is behind the camera, off the canvas, or not known to the renderer.")
 

@@ -99,7 +99,7 @@ This is a list of all the available operations with links to their respective do
 
 - [math](https://rolandzwaga.github.io/eligius/variables/math.html "This operation performs the given math function with the specified arguments.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/math.json))
 
-- [navigateToRoute](https://rolandzwaga.github.io/eligius/variables/navigateToRoute.html "This operation navigates the engine to the route named `routeName`: it switches timeline when the route is on another one, then seeks to the route's position, keeping the play state.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/navigate-to-route.json))
+- [navigateToRoute](https://rolandzwaga.github.io/eligius/variables/navigateToRoute.html "This operation navigates the engine to the route named `routeName`: it switches timeline when the route is on another one, then seeks to the route's position, keeping the play state. With `play: true` the engine plays from the route whatever the play state was; a pause or stop that comes after the operation still wins, and a blocked autoplay rejects the navigation.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/navigate-to-route.json))
 
 - [otherwise](https://rolandzwaga.github.io/eligius/variables/otherwise.html "If the preceeding when operation evaluates to `true` subsequent operations will be skipped until an endWhen operation is encountered.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/otherwise.json))
 
