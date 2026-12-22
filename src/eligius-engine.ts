@@ -330,8 +330,21 @@ const SEEK_ROUTE_UPDATE: IRouteUpdate = Object.freeze({
  */
 interface ISwitchOptions extends IRouteUpdate {
   readonly mode: 'switch' | 'navigate';
-  /** Mode `'navigate'`: whether the engine played when navigate() was called */
+  /**
+   * Mode `'navigate'`: whether to play from the route. True when the engine
+   * played when navigate() was called, or with the `play` option.
+   */
   readonly resume?: boolean;
+  /**
+   * Mode `'navigate'`: emit `start` once the route plays, because the
+   * navigation started an engine that was not playing.
+   */
+  readonly announceStart?: boolean;
+  /**
+   * Mode `'navigate'` with the `play` option: the halt token at the call. A
+   * later pause() or stop() changes it, and the navigation does not play.
+   */
+  readonly haltToken?: number;
   /** Mode `'navigate'`: the route navigated to, for the reachability check */
   readonly route?: IResolvedRoute;
 }
@@ -550,6 +563,12 @@ export class EligiusEngine implements IEligiusEngine {
    * or switchTimeline() only starts playback while it is unchanged.
    */
   private _playToken = 0;
+  /**
+   * Incremented by every pause() and stop(), also before the first timeline
+   * has a position source, when they do nothing else. A `navigate()` with
+   * `play` only plays while it is unchanged.
+   */
+  private _haltToken = 0;
   /**
    * The play token of a `start()` that is scheduled and has not run yet.
    * A `navigate()` called meanwhile counts as called while playing.
@@ -1012,7 +1031,14 @@ export class EligiusEngine implements IEligiusEngine {
     this._reconcileNextPosition = true;
     this._activationPosition = source.getPosition();
     await source.activate();
-    // activate() also resolves when pause/stop/destroy superseded it
+    this._announceStart(source);
+  }
+
+  /**
+   * Emits `start` when the source plays: activate() also resolves when a
+   * pause(), stop() or destroy() superseded it.
+   */
+  private _announceStart(source: IPositionSource): void {
     if (
       !this._destroyed &&
       source === this._activePositionSource &&
@@ -1034,6 +1060,7 @@ export class EligiusEngine implements IEligiusEngine {
    * and resuming from the same position starts or ends nothing again.
    */
   pause(): void {
+    this._haltToken++;
     const source = this._activePositionSource;
     if (!source || this._destroyed) {
       return;
@@ -1062,6 +1089,7 @@ export class EligiusEngine implements IEligiusEngine {
    * operations are reported through the `error` event, not rethrown.
    */
   stop(): Promise<void> {
+    this._haltToken++;
     const source = this._activePositionSource;
     if (!source || this._destroyed) {
       return resolved;
@@ -1168,17 +1196,22 @@ export class EligiusEngine implements IEligiusEngine {
    * One transport task, scheduled like {@link seek}: it supersedes earlier
    * seeks and navigations that have not started yet, and a later seek,
    * navigation or `stop()` supersedes it (it then resolves without effect).
-   * A navigation never starts the engine: a stopped engine stays stopped; a
-   * paused engine stays paused on the same timeline, but a navigation to a
-   * route on another timeline leaves it `'stopped'` (the new timeline's
-   * source is not activated); a playing engine (or one whose `start()` is
-   * still queued) plays on from the route. The play state is taken when
-   * `navigate()` is called; a `start()`, `pause()` or `stop()` called later
-   * decides instead. So a navigation
+   * Without `options.play` a navigation never starts the engine: a stopped
+   * engine stays stopped; a paused engine stays paused on the same timeline,
+   * but a navigation to a route on another timeline leaves it `'stopped'`
+   * (the new timeline's source is not activated); a playing engine (or one
+   * whose `start()` is still queued) plays on from the route. The play state
+   * is taken when `navigate()` is called; a `start()`, `pause()` or `stop()`
+   * called later decides instead. So a navigation
    * called while playing from the end callbacks of a source that then ends
    * on its own (`timelineComplete`, an action at the end) plays on from the
    * route. The task never runs inside the call, not even on an idle engine,
    * so such a source has deactivated itself before the task seeks it.
+   *
+   * With `options.play` the engine plays from the route whatever the play
+   * state was, on the same or another timeline, and emits `start` when it
+   * was not playing. A `pause()` or `stop()` called after `navigate()` still
+   * wins, and a navigation that is superseded does not play.
    *
    * When the task runs, a route on the current timeline is a seek. The
    * route is committed before the actions are reconciled, so the event
@@ -1194,7 +1227,8 @@ export class EligiusEngine implements IEligiusEngine {
    * the new source is seeked to the route (also to 0, when it was left
    * elsewhere), `timelineChange` and then `routeChange` are emitted, the
    * actions covering the route are started, and the new source is
-   * activated only when the engine was playing. A switch that has started is
+   * activated only when the engine was playing or with `options.play`. A
+   * switch that has started is
    * not superseded by a later navigation: it completes, reports its own
    * route, and the later navigation runs after it.
    *
@@ -1203,16 +1237,17 @@ export class EligiusEngine implements IEligiusEngine {
    * operation (a deadlock).
    *
    * @param name - The route name
-   * @param options - The history mode to report
-   * @returns Resolves once the seek has settled; resolves without effect
+   * @param options - The history mode to report, and whether to play
+   * @returns Resolves once the seek has settled (and, when the navigation
+   * plays, the source is activated); resolves without effect
    * after `destroy()` or when superseded before it ran
    * @throws Error (rejects) before `init()`, for an unknown route name
    * (with a "did you mean" hint), when the route lies beyond the duration of
    * its timeline's source at run time, or that source cannot seek and the
    * route is not at 0 (in both cases nothing changes), and with the
-   * activation error when a playing engine navigated to another timeline
-   * whose source fails to activate (autoplay blocked: the route has been
-   * reached and announced by then)
+   * activation error when the navigation plays and the source fails to
+   * activate (autoplay blocked: the route has been reached and announced by
+   * then)
    *
    * @example
    * ```ts
@@ -1240,13 +1275,17 @@ export class EligiusEngine implements IEligiusEngine {
     // The play state is decided now, not when the task runs: a source that
     // ends naturally deactivates itself in the callback that may have called
     // this. A start() still waiting in the queue counts as playing.
+    const playing =
+      this.playState === 'playing' ||
+      this._scheduledStartToken === this._playToken;
+    const play = options?.play === true;
     const switchOptions: ISwitchOptions = {
       cause: 'navigate',
       history: options?.history ?? 'push',
       mode: 'navigate',
-      resume:
-        this.playState === 'playing' ||
-        this._scheduledStartToken === this._playToken,
+      resume: playing || play,
+      announceStart: play && !playing,
+      haltToken: play ? this._haltToken : undefined,
       route,
     };
     const playToken = this._playToken;
@@ -1294,6 +1333,10 @@ export class EligiusEngine implements IEligiusEngine {
     if (!source || this._isSuperseded(token)) {
       return;
     }
+    if (options.announceStart && this.playState === 'playing') {
+      // An earlier command started the engine while this one was queued
+      options = {...options, announceStart: false};
+    }
     if (route.timelineUri !== this._currentTimelineUri) {
       const timelineConfig = this._timelineLookupCache.get(route.timelineUri);
       if (!timelineConfig) {
@@ -1321,10 +1364,10 @@ export class EligiusEngine implements IEligiusEngine {
     }
     await this._finishSeek(step, token);
     // A source that ended naturally after navigate() was called while
-    // playing (the call came from its end callback) plays on from the route.
+    // playing (the call came from its end callback) plays on from the route,
+    // and so does a paused or stopped one with the play option.
     if (
-      options.resume &&
-      playToken === this._playToken &&
+      this._mayPlay(playToken, options) &&
       !this._isSuperseded(token) &&
       step.source === this._activePositionSource &&
       step.source.state !== 'active'
@@ -1332,7 +1375,23 @@ export class EligiusEngine implements IEligiusEngine {
       this._reconcileNextPosition = true;
       this._activationPosition = step.source.getPosition();
       await step.source.activate();
+      if (options.announceStart) {
+        this._announceStart(step.source);
+      }
     }
+  }
+
+  /**
+   * Whether a switch or navigation still has to play once it has reached its
+   * position: nothing called since then decided otherwise.
+   */
+  private _mayPlay(playToken: number, options: ISwitchOptions): boolean {
+    return (
+      !this._destroyed &&
+      playToken === this._playToken &&
+      (options.mode === 'switch' || options.resume === true) &&
+      (options.haltToken === undefined || options.haltToken === this._haltToken)
+    );
   }
 
   /**
@@ -1624,16 +1683,15 @@ export class EligiusEngine implements IEligiusEngine {
     this._updateRoute(target, options.cause, options.history);
     await this._reconcileActions(timelineConfig.uri, target);
 
-    if (
-      this._destroyed ||
-      playToken !== this._playToken ||
-      (navigating && !options.resume)
-    ) {
+    if (!this._mayPlay(playToken, options)) {
       return;
     }
     this._reconcileNextPosition = true;
     this._activationPosition = source.getPosition();
     await source.activate();
+    if (options.announceStart) {
+      this._announceStart(source);
+    }
   }
 
   /**

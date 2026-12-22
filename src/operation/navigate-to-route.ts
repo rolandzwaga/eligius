@@ -11,15 +11,23 @@ export interface INavigateToRouteOperationData {
    * @erased
    */
   routeName: string;
+  /**
+   * Play from the route whatever the play state is (stopped, paused or
+   * ended). Defaults to `false`: the navigation keeps the play state, so it
+   * never starts a stopped engine.
+   *
+   * @erased
+   */
+  play?: boolean;
 }
-
-const PUSH: INavigateOptions = Object.freeze({history: 'push'});
-const REPLACE: INavigateOptions = Object.freeze({history: 'replace'});
 
 /**
  * This operation navigates the engine to the route named `routeName`: it
  * switches timeline when the route is on another one, then seeks to the
- * route's position, keeping the play state.
+ * route's position, keeping the play state. With `play: true` the engine
+ * plays from the route whatever the play state was; a pause or stop that
+ * comes after the operation still wins, and a blocked autoplay rejects the
+ * navigation.
  *
  * The navigation is started, not awaited: the operation returns at once, so
  * an init action or a timeline action that runs it never waits for the
@@ -50,7 +58,8 @@ const REPLACE: INavigateOptions = Object.freeze({history: 'replace'});
  * any asynchronous operation (`animateWithClass`, `wait`, `loadJson`): the
  * navigation keeps the play state it finds when it runs, and a RAF or video
  * source stops itself right after it reports its end, so a navigation after
- * such an operation reaches the next chapter but leaves it stopped.
+ * such an operation reaches the next chapter but leaves it stopped, unless
+ * it has `play: true`.
  *
  * @throws Error naming navigateToRoute and the route when no route with that
  * name exists (with a "did you mean" hint), or when the engine services are
@@ -60,13 +69,18 @@ const REPLACE: INavigateOptions = Object.freeze({history: 'replace'});
  */
 export const navigateToRoute: TOperation<
   INavigateToRouteOperationData,
-  Omit<INavigateToRouteOperationData, 'routeName'>
+  Omit<INavigateToRouteOperationData, 'routeName' | 'play'>
 > = function (operationData: INavigateToRouteOperationData) {
-  const {routeName} = operationData;
+  const {routeName, play} = operationData;
 
-  const result = removeProperties(operationData, 'routeName');
+  const result = removeProperties(operationData, 'routeName', 'play');
 
-  const options = this.automatic ? REPLACE : PUSH;
+  const options: INavigateOptions = {
+    history: this.automatic ? 'replace' : 'push',
+  };
+  if (play === true) {
+    options.play = true;
+  }
 
   try {
     this.services.navigateToRoute(routeName, options);

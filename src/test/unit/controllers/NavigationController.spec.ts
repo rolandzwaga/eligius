@@ -101,8 +101,12 @@ describe('NavigationController', () => {
       expect(controller.operationData).not.toBe(operationData);
     });
 
-    test('given NavigationController, then it has no configuration keys', () => {
-      expect(NavigationController.configurationKeys).toEqual([]);
+    test('given NavigationController, then its configuration keys are play, itemTemplate and currentClass', () => {
+      expect(NavigationController.configurationKeys).toEqual([
+        'play',
+        'itemTemplate',
+        'currentClass',
+      ]);
     });
   });
 
