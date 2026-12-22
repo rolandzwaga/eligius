@@ -510,6 +510,267 @@ describe('EligiusEngine transport commands', () => {
       expect(b.active).toBe(false);
     });
 
+    /**
+     * An action that adds the class `on` to a shared set at its start and
+     * removes it at its end, each after an asynchronous operation, like a
+     * `startAction` or `endAction` call.
+     */
+    function togglingAction(
+      classes: Set<string>,
+      log: string[],
+      name: string,
+      start: number,
+      end: number
+    ) {
+      const called = op('startAction', data => Promise.resolve(data));
+      const toggle = (phase: 'start' | 'end') =>
+        op(`${name}-${phase}`, data => {
+          log.push(`${name}-${phase}`);
+          if (phase === 'start') {
+            classes.add('on');
+          } else {
+            classes.delete('on');
+          }
+          return data;
+        });
+      return new TimelineAction(
+        name,
+        [called, toggle('start')],
+        [called, toggle('end')],
+        {start, end},
+        new Eventbus(),
+        createMockServices()
+      );
+    }
+
+    test('given A [10,30) and B [53,62) that asynchronously toggle the same class, when one update jumps from 2 to 56, then A has ended before B starts and the class is on', async () => {
+      const log: string[] = [];
+      const classes = new Set<string>();
+      const source = createManualPositionSource();
+      const a = togglingAction(classes, log, 'A', 10, 30);
+      const b = togglingAction(classes, log, 'B', 53, 62);
+      const engine = createEngine([
+        {uri: 't1', source, actions: [a, b], duration: 68},
+      ]);
+      await engine.init();
+      await engine.start();
+      source.report(2);
+
+      source.report(56);
+      await flush();
+
+      expect(log).toEqual(['A-start', 'A-end', 'B-start']);
+      expect(classes.has('on')).toBe(true);
+      expect(a.active).toBe(false);
+      expect(b.active).toBe(true);
+    });
+
+    test('given overlapping A [10,30) and B [20,62), when one update jumps from 2 to 56, then they start and end in position order, within that update', async () => {
+      const log: string[] = [];
+      const source = createManualPositionSource();
+      const engine = createEngine([
+        {
+          uri: 't1',
+          source,
+          actions: [
+            recordingAction(log, 'A', 10, 30),
+            recordingAction(log, 'B', 20, 62),
+          ],
+          duration: 68,
+        },
+      ]);
+      await engine.init();
+      await engine.start();
+      source.report(2);
+
+      source.report(56);
+
+      expect(log).toEqual(['A-start', 'B-start', 'A-end']);
+    });
+
+    /**
+     * After a jump from 2 to 56: Slow [5,8) is still ending, B [10,62) waits
+     * for it, and the end of A [7,30), which has started, waits behind B.
+     */
+    async function jumpWithWaitingEnd() {
+      const log: string[] = [];
+      const source = createManualPositionSource(68);
+      const slow = slowEndingAction(log, 'Slow', 5, 8);
+      const a = recordingAction(log, 'A', 7, 30);
+      const b = recordingAction(log, 'B', 10, 62);
+      const engine = createEngine([
+        {uri: 't1', source, actions: [slow.action, a, b], duration: 68},
+      ]);
+      await engine.init();
+      await engine.start();
+      source.report(2);
+      source.report(56);
+      await flush();
+      expect(log).toEqual(['Slow-start', 'A-start', 'Slow-end-begin']);
+      expect(a.active).toBe(true);
+      log.length = 0;
+      return {log, source, slow, a, b, engine};
+    }
+
+    test('given a skipped end that waits behind a later start, when nothing else happens, then the start and then the end run', async () => {
+      const {log, slow, a, b} = await jumpWithWaitingEnd();
+
+      slow.release();
+      await flush();
+
+      expect(log).toEqual(['Slow-end-done', 'B-start', 'A-end']);
+      expect(a.active).toBe(false);
+      expect(b.active).toBe(true);
+    });
+
+    test('given a skipped end that waits behind a later start, when the playhead moves back into its range, then the action stays active', async () => {
+      const {log, source, slow, a, b} = await jumpWithWaitingEnd();
+
+      source.report(20);
+      slow.release();
+      await flush();
+
+      expect(log).toEqual(['Slow-end-done', 'B-start']);
+      expect(a.active).toBe(true);
+      expect(b.active).toBe(true);
+    });
+
+    test('given a skipped end that waits behind a later start, when a seek goes back into its range, then the action stays active until the playhead passes its end', async () => {
+      const {source, slow, a, b, engine} = await jumpWithWaitingEnd();
+
+      await engine.seek(20);
+      slow.release();
+      await flush();
+      expect(a.active).toBe(true);
+      expect(b.active).toBe(true);
+
+      source.report(31);
+      expect(a.active).toBe(false);
+    });
+
+    test('given a skipped end that waits behind a later start, when the engine is stopped, then the action ends once and the later start does not run', async () => {
+      const {log, slow, a, b, engine} = await jumpWithWaitingEnd();
+
+      const stopped = engine.stop();
+      slow.release();
+      await stopped;
+      await flush();
+
+      expect(log.filter(entry => entry === 'A-end')).toHaveLength(1);
+      expect(log).not.toContain('B-start');
+      expect(a.active).toBe(false);
+      expect(b.active).toBe(false);
+    });
+
+    test('given B waiting behind the end of skipped A, when the next update passes the end of B, then B starts and ends after A and before C starts', async () => {
+      const log: string[] = [];
+      const source = createManualPositionSource();
+      const a = slowEndingAction(log, 'A', 3, 4);
+      const b = recordingAction(log, 'B', 5, 8);
+      const c = recordingAction(log, 'C', 8, 10);
+      const engine = createEngine([
+        {uri: 't1', source, actions: [a.action, b, c]},
+      ]);
+      await engine.init();
+      await engine.start();
+      source.report(6);
+      source.report(9);
+
+      a.release();
+      await flush();
+
+      expect(log).toEqual([
+        'A-start',
+        'A-end-begin',
+        'A-end-done',
+        'B-start',
+        'B-end',
+        'C-start',
+      ]);
+      expect(b.active).toBe(false);
+      expect(c.active).toBe(true);
+    });
+
+    test('given a skipped action without end operations whose start never settles, when one update passes it and the start of B, then B starts within that update', async () => {
+      const log: string[] = [];
+      const source = createManualPositionSource();
+      const hanging = new TimelineAction(
+        'Hanging',
+        [op('never', () => new Promise(() => {}))],
+        [],
+        {start: 3, end: 3},
+        new Eventbus(),
+        createMockServices()
+      );
+      const b = recordingAction(log, 'B', 3.01, 8);
+      const engine = createEngine([{uri: 't1', source, actions: [hanging, b]}]);
+      await engine.init();
+      await engine.start();
+      source.report(2.99);
+
+      source.report(3.02);
+
+      expect(log).toEqual(['B-start']);
+    });
+
+    test('given a zero-length action with a slow end and B at the same position, when an update reaches them, then B starts within that update and a later start waits', async () => {
+      const log: string[] = [];
+      const source = createManualPositionSource();
+      const zero = slowEndingAction(log, 'Zero', 3, 3);
+      const engine = createEngine([
+        {
+          uri: 't1',
+          source,
+          actions: [
+            zero.action,
+            recordingAction(log, 'B', 3, 8),
+            recordingAction(log, 'C', 4, 8),
+          ],
+        },
+      ]);
+      await engine.init();
+      await engine.start();
+      source.report(2);
+
+      source.report(5);
+      expect(log).toEqual(['Zero-start', 'Zero-end-begin', 'B-start']);
+
+      zero.release();
+      await flush();
+      expect(log.slice(3)).toEqual(['Zero-end-done', 'C-start']);
+    });
+
+    test('given a start operation that moves the playhead past the end of an action about to start in the same update, then that action starts and ends', async () => {
+      const log: string[] = [];
+      const source = createManualPositionSource();
+      const pausing = new TimelineAction(
+        'Pausing',
+        [
+          op('pause', data => {
+            source.report(3.5);
+            return data;
+          }),
+        ],
+        [],
+        {start: 3, end: 8},
+        new Eventbus(),
+        createMockServices()
+      );
+      const short = recordingAction(log, 'Short', 3, 3.4);
+      const engine = createEngine([
+        {uri: 't1', source, actions: [pausing, short]},
+      ]);
+      await engine.init();
+      await engine.start();
+      source.report(2.9);
+
+      source.report(3.1);
+      await flush();
+
+      expect(log).toEqual(['Short-start', 'Short-end']);
+      expect(short.active).toBe(false);
+    });
+
     test('given A [2,5) with a slow end, B [5,8) and C [5.1,8), when updates reach 5 and then 5.1 before A has ended, then C starts after B', async () => {
       const log: string[] = [];
       const source = createManualPositionSource();
@@ -548,11 +809,11 @@ describe('EligiusEngine transport commands', () => {
       ]);
       await engine.init();
       await engine.start();
-      const runPendingStarts = vi.spyOn(engine as any, '_runPendingStarts');
+      const runPendingSteps = vi.spyOn(engine as any, '_runPendingSteps');
 
       [0.1, 0.2, 0.3, 0.4, 0.5].forEach(p => source.report(p));
 
-      expect(runPendingStarts).not.toHaveBeenCalled();
+      expect(runPendingSteps).not.toHaveBeenCalled();
       expect(log).toEqual([]);
     });
   });

@@ -68,6 +68,14 @@ export interface IEndableAction extends IAction {
 
 export interface ITimelineAction extends IEndableAction {
   get active(): boolean;
+  /**
+   * Whether start or end operations of this action are still running. When a
+   * forward jump skips an action that has end operations, the engine starts
+   * later actions right away if this is `false` after `end()`; otherwise
+   * (also when it is not implemented) they wait for the promise `end()`
+   * returned.
+   */
+  readonly running?: boolean;
   duration: IStrictDuration;
   /**
    * Counts the runs of this action: 0 before the first start, incremented

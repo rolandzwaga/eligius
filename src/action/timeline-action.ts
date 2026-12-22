@@ -43,6 +43,15 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
   }
 
   /**
+   * True while start or end operations of this action are running, or wait
+   * for earlier ones to finish. False right after `start()` or `end()` when
+   * all operations completed synchronously.
+   */
+  public get running(): boolean {
+    return this._running;
+  }
+
+  /**
    * The number of times this action has been started: 0 before the first
    * `start()`, incremented synchronously when `active` becomes true. A
    * `start()` on an active action does not change it. An end and a restart

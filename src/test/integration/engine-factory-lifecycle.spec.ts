@@ -1438,6 +1438,54 @@ describe('EngineFactory lifecycle (integration)', () => {
       expect(probes).toEqual(inFrame);
     });
 
+    test('given two ranges that call the same action, which adds a class and removes it again, when one frame jumps from 2 over the first range into the second, then the class is on', async () => {
+      const call = (systemName: 'startAction' | 'endAction') => [
+        op('requestAction', {systemName: 'Light'}),
+        op(systemName),
+      ];
+      const lit = (name: string, start: number, end: number) => ({
+        id: `action-${name}`,
+        name,
+        duration: {start, end},
+        startOperations: call('startAction'),
+        endOperations: call('endAction'),
+      });
+      const {engine} = await create(
+        createConfig({
+          layoutTemplate: '<div id="stage"><p class="cue"></p></div>',
+          actions: [
+            {
+              id: 'action-Light',
+              name: 'Light',
+              startOperations: [
+                op('selectElement', {selector: '.cue'}),
+                op('addClass', {className: 'on'}),
+              ],
+              endOperations: [
+                op('selectElement', {selector: '.cue'}),
+                op('removeClass', {className: 'on'}),
+              ],
+            },
+          ],
+          timelines: [
+            timeline('t1', 68, [lit('First', 10, 30), lit('Second', 53, 62)]),
+          ],
+        })
+      );
+      await engine.start();
+      tick(2000);
+
+      tick(56000);
+      await flush();
+
+      expect(engine.position).toBe(56);
+      expect($('.cue').hasClass('on')).toBe(true);
+
+      tick(63000);
+      await flush();
+      expect($('.cue').hasClass('on')).toBe(false);
+    });
+
     test('given maxCatchUp of 2 seconds, when one frame jumps from 0.1 to 45, then the frame only starts the action covering 45', async () => {
       const catchUpFactory = new EngineFactory(
         new EligiusResourceImporter(),
