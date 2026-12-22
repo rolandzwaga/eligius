@@ -9,7 +9,7 @@ import {
   runAction,
   sharedOperations,
 } from '@test/differential/interpreters.ts';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {describe, expect, test} from 'vitest';
 
 /**
@@ -266,12 +266,16 @@ const CONTROL_FLOW = new Set([
 ]);
 
 /** About one case in ten is made malformed by dropping or swapping an operation. */
-const malformation = fc.option(
-  fc.record({
-    kind: fc.constantFrom('drop', 'swap'),
-    at: fc.nat(),
-  }),
-  {nil: undefined, freq: 10}
+const malformation = fc.oneof(
+  {withCrossShrink: true},
+  {arbitrary: fc.constant(undefined), weight: 9},
+  {
+    arbitrary: fc.record({
+      kind: fc.constantFrom('drop', 'swap'),
+      at: fc.nat(),
+    }),
+    weight: 1,
+  }
 );
 
 function malform(
@@ -352,7 +356,7 @@ describe('differential: live interpreter vs pinned reference', () => {
   test(`given ${NUM_RUNS} generated operation lists (fixed seed), when both interpreters run them, then every result is identical`, {
     timeout: 120_000,
   }, async () => {
-    await fc.assert(fc.asyncProperty(differentialCase, agree), {
+    await fc.assert(fc.property(differentialCase, agree), {
       seed: FIXED_SEED,
       numRuns: NUM_RUNS,
     });
@@ -362,7 +366,7 @@ describe('differential: live interpreter vs pinned reference', () => {
     timeout: 120_000,
   }, async () => {
     console.log(`differential rotating seed: ${ROTATING_SEED}`);
-    await fc.assert(fc.asyncProperty(differentialCase, agree), {
+    await fc.assert(fc.property(differentialCase, agree), {
       seed: ROTATING_SEED,
       numRuns: NUM_RUNS,
     });
