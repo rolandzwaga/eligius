@@ -9,7 +9,7 @@ import {
   runAction,
   sharedOperations,
 } from '@test/differential/interpreters.ts';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {describe, expect, test} from 'vitest';
 
 /**
@@ -352,7 +352,7 @@ describe('differential: live interpreter vs pinned reference', () => {
   test(`given ${NUM_RUNS} generated operation lists (fixed seed), when both interpreters run them, then every result is identical`, {
     timeout: 120_000,
   }, async () => {
-    await fc.assert(fc.asyncProperty(differentialCase, agree), {
+    await fc.assert(fc.property(differentialCase, agree), {
       seed: FIXED_SEED,
       numRuns: NUM_RUNS,
     });
@@ -362,7 +362,7 @@ describe('differential: live interpreter vs pinned reference', () => {
     timeout: 120_000,
   }, async () => {
     console.log(`differential rotating seed: ${ROTATING_SEED}`);
-    await fc.assert(fc.asyncProperty(differentialCase, agree), {
+    await fc.assert(fc.property(differentialCase, agree), {
       seed: ROTATING_SEED,
       numRuns: NUM_RUNS,
     });
