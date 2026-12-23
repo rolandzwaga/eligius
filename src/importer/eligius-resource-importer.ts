@@ -34,22 +34,35 @@ const REGISTRATION_KINDS: ReadonlyArray<
   ['templates', 'template'],
   ['json', 'json'],
   ['renderers', 'renderer'],
+  ['choreographies', 'choreography'],
 ];
+
+/**
+ * Kinds that may never replace a built-in, not even with `override`: a renderer
+ * named `LabelController` would, for example, turn a controller's
+ * `createInstance('LabelController')` into a renderer.
+ */
+const KINDS_WITHOUT_OVERRIDE: ReadonlySet<TRegisteredResourceKind> = new Set([
+  'renderer',
+  'choreography',
+]);
 
 /**
  * The default resource importer. It provides every operation, controller,
  * timeline provider and eventbus export of Eligius, plus the `EligiusEngine`
  * class.
  *
- * Custom operations, functions, controllers, templates, JSON and renderers
- * can be registered by passing an {@link IEligiusResourceRegistrations} map to
- * the constructor. Registered operations and controllers are listed by
+ * Custom operations, functions, controllers, templates, JSON, renderers and
+ * choreographies can be registered by passing an
+ * {@link IEligiusResourceRegistrations} map to the constructor. Registered operations and controllers are listed by
  * {@link getOperationNames} and {@link getControllerNames}, so the
  * configuration resolver accepts them and includes them in its "did you mean"
  * hints. Registered functions serve `customFunction`, registered templates
- * and JSON serve the `template:` and `json:` placeholders, and registered
+ * and JSON serve the `template:` and `json:` placeholders, registered
  * renderers (listed by {@link getRendererNames}) serve the `renderer`
- * property of a `CanvasController`; `getImport` can retrieve any registered
+ * property of a `CanvasController`, and registered choreographies (listed by
+ * {@link getChoreographyNames}) serve the `choreography` property of the
+ * `runChoreography` operation; `getImport` can retrieve any registered
  * resource.
  *
  * For resources that cannot be registered this way (custom position sources,
@@ -76,9 +89,9 @@ export class EligiusResourceImporter implements IResourceImporter {
    * @throws Error when a registered value has the wrong shape for its kind
    * (for example a class registered as an operation), when a name is
    * registered in more than one map, when a name clashes with a built-in
-   * name and `override` is not `true`, or when a renderer uses a built-in
-   * name (`override` does not apply to renderers). The message names the map
-   * and the name.
+   * name and `override` is not `true`, or when a renderer or choreography
+   * uses a built-in name (`override` does not apply to those). The message
+   * names the map and the name.
    */
   constructor(registrations: IEligiusResourceRegistrations = {}) {
     this.engines.set('EligiusEngine', EligiusEngine);
@@ -119,6 +132,14 @@ export class EligiusResourceImporter implements IResourceImporter {
    */
   getRendererNames(): string[] {
     return this._listNames([], 'renderer');
+  }
+
+  /**
+   * @returns The names of the registered choreographies (for the
+   * `choreography` property of the `runChoreography` operation)
+   */
+  getChoreographyNames(): string[] {
+    return this._listNames([], 'choreography');
   }
 
   /**
@@ -194,12 +215,9 @@ export class EligiusResourceImporter implements IResourceImporter {
         }
 
         const builtIn = describeBuiltIn(name, this.engines);
-        // A renderer may never replace a built-in: it would, for example,
-        // turn a controller's createInstance('LabelController') into a
-        // renderer.
-        if (builtIn && kind === 'renderer') {
+        if (builtIn && KINDS_WITHOUT_OVERRIDE.has(kind)) {
           throw new Error(
-            `EligiusResourceImporter: registrations.${mapName}.${name} uses the built-in name '${name}'; override does not apply to renderers, rename it.`
+            `EligiusResourceImporter: registrations.${mapName}.${name} uses the built-in name '${name}'; override does not apply to ${mapName}, rename it.`
           );
         }
         if (builtIn && !override) {

@@ -13,6 +13,7 @@ import type {
   IPositionSource,
 } from '@timelineproviders/types.ts';
 import type {TEasingName} from '@util/easing.ts';
+import type {TChoreographyClass} from '@util/gsap/types.ts';
 import type {IEngineServices} from './engine-services.ts';
 import type {ILocaleManager, TLanguageCode} from './locale/types.ts';
 
@@ -1018,7 +1019,7 @@ export interface IEligiusEngine {
  *
  * Most hosts do not implement it. `EligiusResourceImporter` provides all of
  * Eligius' own resources, and its constructor accepts custom operations,
- * functions, controllers, templates, JSON and renderers (see
+ * functions, controllers, templates, JSON, renderers and choreographies (see
  * {@link IEligiusResourceRegistrations}). Implement this interface only for
  * resources that cannot be registered that way, such as a custom position
  * source, and delegate the other names to an `EligiusResourceImporter`.
@@ -1078,6 +1079,14 @@ export interface IResourceImporter extends ISimpleResourceImporter {
    * @returns The system names of the renderers the importer provides
    */
   getRendererNames?(): string[];
+  /**
+   * Optional. When present, the configuration resolver rejects these names as
+   * an operation `systemName` and as a timeline provider `systemName`, and
+   * points to the `choreography` property of the `runChoreography` operation.
+   *
+   * @returns The system names of the choreographies the importer provides
+   */
+  getChoreographyNames?(): string[];
 }
 
 /**
@@ -1139,7 +1148,8 @@ export type TRendererClass = new (eventbus: IEventbus) => IRenderer<any>;
  * Every name has to be unique across all the maps. A name that is already
  * provided by Eligius itself (an operation, controller, timeline provider,
  * eventbus export or `EligiusEngine`) is rejected, unless `override` is `true`.
- * A renderer under a built-in name is rejected even with `override`.
+ * A renderer or choreography under a built-in name is rejected even with
+ * `override`.
  *
  * @example
  * ```ts
@@ -1150,6 +1160,7 @@ export type TRendererClass = new (eventbus: IEventbus) => IRenderer<any>;
  *   templates: {intro: '<div class="intro"></div>'},
  *   json: {chartData: {labels: ['a', 'b'], values: [1, 2]}},
  *   renderers: {Globe: GlobeRenderer},
+ *   choreographies: {ChartIntro},
  * });
  * ```
  */
@@ -1191,10 +1202,18 @@ export interface IEligiusResourceRegistrations {
    */
   renderers?: Readonly<Record<string, TRendererClass>>;
   /**
+   * GSAP animations for the `choreography` property of the `runChoreography`
+   * operation. Each value must be a class whose prototype has a `build` method
+   * (see `IChoreography`). Names are unique across all the maps, and
+   * `override` does not apply: a choreography can never replace a built-in
+   * resource.
+   */
+  choreographies?: Readonly<Record<string, TChoreographyClass>>;
+  /**
    * When `true`, a registered name may replace a resource that Eligius itself
    * provides, for example a custom `selectElement` operation. Defaults to
    * `false`, so a clash with a built-in name throws. It does not apply to
-   * `renderers`.
+   * `renderers` and `choreographies`.
    */
   override?: boolean;
 }
@@ -1251,7 +1270,13 @@ export interface IImporterResources
  * The kind of a registered resource.
  */
 export type TRegisteredResourceKind =
-  'operation' | 'function' | 'controller' | 'template' | 'json' | 'renderer';
+  | 'operation'
+  | 'function'
+  | 'controller'
+  | 'template'
+  | 'json'
+  | 'renderer'
+  | 'choreography';
 
 /**
  * A configuration problem that does not stop the resolver, reported through

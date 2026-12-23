@@ -112,6 +112,8 @@ export type {IReplaceTextOperationData} from '@operation/replace-text.ts';
 export {replaceText} from '@operation/replace-text.ts';
 export type {IRequestActionOperationData} from '@operation/request-action.ts';
 export {requestAction} from '@operation/request-action.ts';
+export type {IRunChoreographyOperationData} from '@operation/run-choreography.ts';
+export {runChoreography} from '@operation/run-choreography.ts';
 export type {ISaveToStorageOperationData} from '@operation/save-to-storage.ts';
 export {saveToStorage} from '@operation/save-to-storage.ts';
 export type {IScrollToElementOperationData} from '@operation/scroll-to-element.ts';

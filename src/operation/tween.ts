@@ -1,11 +1,13 @@
 import type {ITimelineAction} from '@action/types.ts';
-import {isTimelineAction} from '@operation/helper/is-timeline-action.ts';
+import {
+  bindGsapLayer,
+  getTimelineActionRun,
+  isCurrentRun,
+} from '@operation/helper/bind-gsap-layer.ts';
 import {removeProperties} from '@operation/helper/remove-operation-properties.ts';
 import {resolvePropertyValues} from '@operation/helper/resolve-property-values.ts';
-import type {IOperationScope, TOperation} from '@operation/types.ts';
-import {getImportedGsap, importGsap} from '@util/gsap/gsap-loader.ts';
+import type {TOperation} from '@operation/types.ts';
 import {createTweenLayer} from '@util/gsap/tween-layer.ts';
-import {getTweenRegistry} from '@util/gsap/tween-registry.ts';
 import {
   assertTweenVars,
   findMisplacedTiming,
@@ -108,18 +110,11 @@ export const tween: TOperation<
   const {selectedElement, from, to} = operationData;
   const result = removeProperties(operationData, 'from', 'to');
 
-  const action = this.action;
-  if (!isTimelineAction(action)) {
-    throw new Error(
-      'tween: only works in the start operations of a timeline action'
-    );
-  }
-  // older than action.runId when these operations were queued behind a
-  // superseded run
-  const runId = this.runId ?? action.runId;
-  if (!isCurrentRun(action, runId)) {
+  const run = getTimelineActionRun(this, 'tween');
+  if (!isCurrentRun(run)) {
     return result;
   }
+  const {action} = run;
   if (from === undefined && to === undefined) {
     throw new Error("tween: needs 'from', 'to' or both");
   }
@@ -151,30 +146,24 @@ export const tween: TOperation<
   };
   assertDuration(action, settings);
 
-  const bind = createBinder(this, action, runId, settings);
-  const gsap = getImportedGsap();
-  if (gsap) {
-    assertEases(gsap, settings);
-    bind(gsap);
-    return result;
-  }
-
-  // Not awaited: that would hold up the end operations, a seek and destroy()
-  const onError = createErrorHandler(this);
-  void importGsap()
-    .then(loaded => {
-      if (isCurrentRun(action, runId)) {
-        assertEases(loaded, settings);
-        bind(loaded);
-      }
-    })
-    .catch(onError);
+  const scope = this.services.getEngineRoot()[0];
+  const properties = getTweenPropertyGroups(settings.from, settings.to);
+  const {start, end} = action.duration;
+  bindGsapLayer(this, run, {
+    operationName: 'tween',
+    claims: elements.map(element => ({element, subtree: false, properties})),
+    check: gsap => assertEases(gsap, settings),
+    build: gsap =>
+      createTweenLayer(gsap, {
+        targets: elements,
+        from: settings.from,
+        to: settings.to,
+        fillDuration: end < 0 ? undefined : end - start,
+        scope,
+      }),
+  });
   return result;
 };
-
-function isCurrentRun(action: ITimelineAction, runId: number): boolean {
-  return action.active && action.runId === runId;
-}
 
 /**
  * GSAP ignores the timing of the `from` vars when there are `to` vars.
@@ -216,57 +205,4 @@ function assertEases(gsap: IGsapCore, {from, to}: ITweenSettings): void {
       throw new Error(`tween: ${path}: unknown ease '${ease}'`);
     }
   }
-}
-
-/**
- * Looks up everything that needs the engine now, because it may be destroyed
- * by the time GSAP is loaded.
- *
- * @returns A function that shows the tween for as long as the run lasts
- */
-function createBinder(
-  scope: IOperationScope,
-  action: ITimelineAction,
-  runId: number,
-  {elements, from, to}: ITweenSettings
-): (gsap: IGsapCore) => void {
-  const {services} = scope;
-  const registry = getTweenRegistry(services);
-  const root = services.getEngineRoot()[0];
-  const properties = getTweenPropertyGroups(from, to);
-  const {start, end} = action.duration;
-  const fillDuration = end < 0 ? undefined : end - start;
-
-  return gsap => {
-    registry.bind({
-      action,
-      runId,
-      claims: elements.map(element => ({element, subtree: false, properties})),
-      build: () =>
-        createTweenLayer(gsap, {
-          targets: elements,
-          from,
-          to,
-          fillDuration,
-          scope: root,
-        }),
-      onError: createErrorHandler(scope),
-    });
-  };
-}
-
-/**
- * The eventbus logs what is reported to it, so the error is logged here only
- * when the eventbus cannot take it.
- */
-function createErrorHandler({
-  eventbus,
-}: IOperationScope): (error: unknown) => void {
-  return error => {
-    if (eventbus.reportError) {
-      eventbus.reportError(error, {source: 'tween'});
-    } else {
-      console.error('tween:', error);
-    }
-  };
 }

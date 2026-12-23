@@ -181,6 +181,44 @@ describe('tween layer', () => {
     expect(box.style.opacity).toBe('0.4');
   });
 
+  test('given a stagger that yoyos and an element that changes after creation, when rendered, then the tween starts from the style at creation', () => {
+    const boxes = addBoxes(2);
+    const layer = create({
+      targets: boxes,
+      to: {
+        opacity: 0,
+        duration: 1,
+        stagger: 1,
+        repeat: 1,
+        yoyo: true,
+        ease: 'none',
+      },
+    });
+    boxes[1].style.opacity = '0.2';
+
+    layer.render(1.5);
+
+    expect(boxes[1].style.opacity).toBe('0.5');
+  });
+
+  test('given a yoyoEase, when the way back is reached by playback steps and directly, then the styles are equal', () => {
+    const settings = {
+      to: {x: 100, duration: 1, repeat: 1, ease: 'none', yoyoEase: 'power2.in'},
+    };
+    const boxes = addBoxes(2);
+    const [played, direct] = boxes.map(box =>
+      create({targets: [box], ...settings})
+    );
+
+    for (let step = 0; step < 15; step++) {
+      played.render(step * 0.1);
+    }
+    played.render(1.5);
+    direct.render(1.5);
+
+    expect(boxes[1].style.cssText).toBe(boxes[0].style.cssText);
+  });
+
   test('given a to tween with a delay and an element that changes during the delay, when rendered past the delay, then the tween starts from the style at creation', () => {
     const [box] = addBoxes(1);
     box.style.opacity = '0.8';

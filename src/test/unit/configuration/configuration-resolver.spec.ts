@@ -7,6 +7,7 @@ import {ActionRegistryEventbusListener, Eventbus} from '@eventbus/index.ts';
 import {EligiusResourceImporter} from '@importer/eligius-resource-importer.ts';
 import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {createMockEventbus} from '@test/fixtures/eventbus-factory.ts';
+import type {IChoreographyContext} from '@util/gsap/types.ts';
 import {beforeEach, describe, expect, type TestContext, test, vi} from 'vitest';
 import type {
   IResourceImporter,
@@ -1529,6 +1530,30 @@ describe('ConfigurationResolver with registered resources', () => {
     );
   });
 
+  test('given an importer listing choreography ChartIntro, when an operation has systemName ChartIntro, then it throws naming the JSON path and pointing to runChoreography', () => {
+    // given
+    class ChartIntro {
+      build({gsap}: IChoreographyContext) {
+        return gsap.timeline();
+      }
+    }
+    const importer = new EligiusResourceImporter({
+      choreographies: {ChartIntro},
+    });
+    const resolver = new ConfigurationResolver(
+      importer,
+      createMockEventbus(),
+      createMockServices()
+    );
+
+    // test + expect
+    expect(() =>
+      resolver.process(createConfigWithOperation('ChartIntro'))
+    ).toThrowError(
+      "Unknown operation 'ChartIntro' at actions[0].startOperations[0].systemName. 'ChartIntro' is a choreography, not an operation: name it in the choreography property of the runChoreography operation."
+    );
+  });
+
   test('given a hand-written importer without getRendererNames, when an operation names a class it provides, then it throws that it is a class', () => {
     // given: getRendererNames is optional, this importer leaves it out
     class Globe {
@@ -1708,6 +1733,26 @@ describe('ConfigurationResolver per-timeline provider overrides', () => {
 
     expect(() => resolver.process(config)).toThrowError(
       "Unknown position source 'Globe' at timelines[0].positionSource.systemName: 'Globe' is a renderer, not a position source: name it in the renderer property of a CanvasController."
+    );
+  });
+
+  test('given a positionSource override naming a registered choreography, when process is called, then it throws pointing to runChoreography', () => {
+    class ChartIntro {
+      build({gsap}: IChoreographyContext) {
+        return gsap.timeline();
+      }
+    }
+    const config = createConfig([
+      timeline({positionSource: {systemName: 'ChartIntro'}}),
+    ]);
+    const resolver = new ConfigurationResolver(
+      new EligiusResourceImporter({choreographies: {ChartIntro}}),
+      createMockEventbus() as Eventbus,
+      createMockServices()
+    );
+
+    expect(() => resolver.process(config)).toThrowError(
+      "Unknown position source 'ChartIntro' at timelines[0].positionSource.systemName: 'ChartIntro' is a choreography, not a position source: name it in the choreography property of the runChoreography operation."
     );
   });
 

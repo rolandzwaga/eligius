@@ -4,19 +4,22 @@ import type {
   TRouteConfiguration,
 } from '@configuration/types.ts';
 import {EligiusResourceImporter} from '@importer/index.ts';
-import type {TOperation} from '@operation/types.ts';
 import {
   createManualFrameScheduler,
   type IManualFrameScheduler,
 } from '@test/fixtures/frame-scheduler-factory.ts';
 import {vi} from 'vitest';
 import {EngineFactory} from '@/engine-factory.ts';
-import type {IEngineFactoryOptions, IEngineFactoryResult} from '@/types.ts';
+import type {
+  IEngineFactoryOptions,
+  IEngineFactoryResult,
+  IResourceImporter,
+} from '@/types.ts';
 
 /** The tick interval in milliseconds to give `RafPositionSource` */
 export const TWEEN_TICK = 100;
 
-/** A timeline action that selects elements and tweens them */
+/** A timeline action that selects elements and animates them */
 export interface ITweenActionSpec {
   name: string;
   /** The timeline of the action, `'main'` by default */
@@ -24,10 +27,14 @@ export interface ITweenActionSpec {
   start: number;
   /** Left out for an action without an end */
   end?: number;
-  /** Selects the elements to tween inside the engine root */
+  /** Selects the elements to animate inside the engine root */
   selector: string;
   from?: Record<string, unknown>;
   to?: Record<string, unknown>;
+  /** The choreography to run on the elements, instead of a tween */
+  choreography?: string;
+  /** The options of `choreography` */
+  options?: Record<string, unknown>;
   /** Operations before the selection, as `[systemName, operationData]` */
   startOperations?: Array<[string, Record<string, unknown>]>;
   /** End operations as `[systemName, operationData]` */
@@ -99,12 +106,18 @@ export function createTweenConfiguration(
     for (const [systemName, operationData] of action.startOperations ?? []) {
       editor.addStartOperation(systemName as any, operationData as any);
     }
-    editor
-      .addStartOperation('selectElement', {selector: action.selector})
-      .addStartOperation('tween', {
+    editor.addStartOperation('selectElement', {selector: action.selector});
+    if (action.choreography !== undefined) {
+      editor.addStartOperation('runChoreography', {
+        choreography: action.choreography,
+        ...(action.options && {options: action.options}),
+      });
+    } else {
+      editor.addStartOperation('tween', {
         ...(action.from && {from: action.from}),
         ...(action.to && {to: action.to}),
       });
+    }
     for (const [systemName, operationData] of action.endOperations ?? []) {
       // the names of host operations are not in the operation data types
       editor.addEndOperation(systemName as any, operationData as any);
@@ -128,18 +141,17 @@ export interface ITweenEngineHarness {
   /** The fake time in milliseconds */
   now(): number;
   /**
-   * Creates an engine with `EngineFactory` and the built-in resources. It is
-   * not initialised.
+   * Creates an engine with `EngineFactory`. It is not initialised.
    *
    * @param configuration - Its position sources should be `RafPositionSource`
    * with `tickInterval` {@link TWEEN_TICK}
    * @param options - Factory options; `engineOptions.frameScheduler` is set
-   * @param operations - Host operations by name
+   * @param importer - The resources; the built-in ones by default
    */
   createEngine(
     configuration: IEngineConfiguration,
     options?: IEngineFactoryOptions,
-    operations?: Record<string, TOperation<any>>
+    importer?: IResourceImporter
   ): IEngineFactoryResult;
   /** Lets the promise chains of dispatched actions finish */
   settle(): Promise<void>;
@@ -238,8 +250,11 @@ export function createTweenEngineHarness(): ITweenEngineHarness {
   return {
     manual,
     now: () => now,
-    createEngine(configuration, options = {}, operations = {}) {
-      const importer = new EligiusResourceImporter({operations});
+    createEngine(
+      configuration,
+      options = {},
+      importer = new EligiusResourceImporter()
+    ) {
       const factory = new EngineFactory(importer, window, {
         ...options,
         engineOptions: {

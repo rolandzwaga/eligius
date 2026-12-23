@@ -58,6 +58,7 @@ function createBinding(
   });
   const onError = vi.fn<(error: Error) => void>();
   const binding: ITweenBinding = {
+    operationName: 'tween',
     action,
     runId: action.runId,
     claims,
@@ -388,6 +389,60 @@ describe('tween registry: one writer per property', () => {
       registry.bind(b.binding);
 
       expect(builtNames([a, b])).toEqual(['A', 'B']);
+    });
+
+    test.each([
+      [
+        'runChoreography',
+        'runChoreography',
+        "runChoreography: the choreographies of actions 'A' and 'B' both write every property of the same element. The choreography of 'A' goes first",
+      ],
+      [
+        'runChoreography',
+        'tween',
+        "tween: the choreography of action 'A' and the tween of action 'B' both write every property of the same element. The choreography of 'A' goes first",
+      ],
+      [
+        'tween',
+        'runChoreography',
+        "runChoreography: the tween of action 'A' and the choreography of action 'B' both write every property of the same element. The tween of 'A' goes first",
+      ],
+    ] as const)(
+      'given a %s that goes before a %s, when the conflict is reported, then the message names the operation that waits and what each action shows',
+      (winner, loser, message) => {
+        const services = createMockServices({position: 3});
+        const registry = getTweenRegistry(services);
+        const element = document.createElement('div');
+        const a = createBinding(createStartedAction(0, 5, 'A'), [
+          claim(element, 'all', true),
+        ]);
+        const b = createBinding(createStartedAction(3, 8, 'B'), [
+          claim(element, 'all', true),
+        ]);
+
+        registry.bind({...a.binding, operationName: winner});
+        registry.bind({...b.binding, operationName: loser});
+
+        const reported = b.onError.mock.calls[0][0].message;
+        expect(reported.startsWith(message)).toBe(true);
+        expect(reported).toContain('inside the choreography');
+      }
+    );
+
+    test('given a tween and a choreography of one action, when the conflict is reported, then the message names both', () => {
+      const services = createMockServices({position: 3});
+      const registry = getTweenRegistry(services);
+      const element = document.createElement('div');
+      const action = createStartedAction(2, 8, 'Twice');
+      const first = createBinding(action, [claim(element, ['opacity'])]);
+      const second = createBinding(action, [claim(element, 'all', true)]);
+
+      registry.bind(first.binding);
+      registry.bind({...second.binding, operationName: 'runChoreography'});
+
+      expect(second.onError.mock.calls[0][0].message).toMatch(
+        /^runChoreography: the tween and the choreography of action 'Twice' both write 'opacity' of the same element/
+      );
     });
 
     test("given two 'all' claims on one element, when both are bound, then they conflict over every property", () => {

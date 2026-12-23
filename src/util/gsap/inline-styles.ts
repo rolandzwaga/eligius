@@ -1,7 +1,7 @@
 import {getTweenPropertyGroups} from './tween-vars.ts';
 
 /** The inline value of a property, `''` when the element has none */
-interface IInlineValue {
+export interface IInlineValue {
   value: string;
   priority: string;
 }
@@ -10,12 +10,21 @@ interface IInlineValue {
  * What GSAP writes for a transform. It folds `translate`, `rotate` and
  * `scale` into `transform` and sets them to `none`.
  */
-const TRANSFORM_NAMES = ['transform', 'translate', 'rotate', 'scale'];
+export const TRANSFORM_NAMES: readonly string[] = [
+  'transform',
+  'translate',
+  'rotate',
+  'scale',
+];
 
-/** The inline values of one element, by the dashed name of the property */
-interface IElementSnapshot {
+/** The earlier inline style of one element */
+export interface IElementSnapshot {
   style: CSSStyleDeclaration;
-  values: Map<string, IInlineValue>;
+  /**
+   * @param name - The dashed name of a property
+   * @returns The earlier value, undefined when it is not known
+   */
+  getValue(name: string): IInlineValue | undefined;
 }
 
 /** The inline styles and attributes that some elements had at one moment */
@@ -50,7 +59,10 @@ export function recordInlineStyles(
     names.push(...TRANSFORM_NAMES);
   }
   const attributes = getAttributeNames(groups);
-  const snapshots: IElementSnapshot[] = [];
+  const snapshots: Array<{
+    style: CSSStyleDeclaration;
+    values: Map<string, IInlineValue>;
+  }> = [];
   const absent: Array<[target: Element, attribute: string]> = [];
   for (const target of targets) {
     for (const attribute of attributes) {
@@ -84,18 +96,40 @@ export function recordInlineStyles(
       }
     },
     keepWhile(build) {
-      try {
-        for (const snapshot of snapshots) {
-          guardRemoval(snapshot);
-        }
-        build();
-      } finally {
-        for (const {style} of snapshots) {
-          Reflect.deleteProperty(style, 'removeProperty');
-        }
-      }
+      guardRemovals(
+        snapshots.map(({style, values}) => ({
+          style,
+          getValue: name => values.get(name),
+        })),
+        build
+      );
     },
   };
+}
+
+/**
+ * Runs `build` while a property that is removed gets the value of its snapshot
+ * back at once.
+ *
+ * @param snapshots - The elements and their earlier values
+ * @param build - Runs at once
+ * @param isActive - Whether a removal is undone at the moment; always by default
+ */
+export function guardRemovals(
+  snapshots: readonly IElementSnapshot[],
+  build: () => void,
+  isActive: () => boolean = () => true
+): void {
+  try {
+    for (const snapshot of snapshots) {
+      guardRemoval(snapshot, isActive);
+    }
+    build();
+  } finally {
+    for (const {style} of snapshots) {
+      Reflect.deleteProperty(style, 'removeProperty');
+    }
+  }
 }
 
 /**
@@ -103,13 +137,19 @@ export function recordInlineStyles(
  * of a `from` tween before it reads the values to animate to, so a value it
  * forgot has to be back by then.
  */
-function guardRemoval({style, values}: IElementSnapshot): void {
+function guardRemoval(
+  {style, getValue}: IElementSnapshot,
+  isActive: () => boolean
+): void {
   const remove = style.removeProperty;
   style.removeProperty = name => {
     const removed = remove.call(style, name);
+    if (!isActive()) {
+      return removed;
+    }
     const groups = getTweenPropertyGroups({[name]: ''}, undefined);
     for (const restored of getPropertyNames(groups)) {
-      const saved = values.get(restored);
+      const saved = getValue(restored);
       if (saved?.value) {
         restoreValue(style, restored, saved);
       }
@@ -128,7 +168,7 @@ function getAttributeNames(groups: ReadonlySet<string>): string[] {
  * The dashed names of the properties. A transform only gives its origin here:
  * while a `from` tween is built, GSAP needs the transform it folded.
  */
-function getPropertyNames(groups: ReadonlySet<string>): string[] {
+export function getPropertyNames(groups: ReadonlySet<string>): string[] {
   const names: string[] = [];
   for (const group of groups) {
     if (group.startsWith('--')) {
@@ -142,18 +182,21 @@ function getPropertyNames(groups: ReadonlySet<string>): string[] {
   return names;
 }
 
-function isInsideSvg(element: Element): boolean {
+export function isInsideSvg(element: Element): boolean {
   return Boolean((element as Partial<SVGElement>).ownerSVGElement);
 }
 
-function readValue(style: CSSStyleDeclaration, name: string): IInlineValue {
+export function readValue(
+  style: CSSStyleDeclaration,
+  name: string
+): IInlineValue {
   return {
     value: style.getPropertyValue(name),
     priority: style.getPropertyPriority(name),
   };
 }
 
-function restoreValue(
+export function restoreValue(
   style: CSSStyleDeclaration,
   name: string,
   {value, priority}: IInlineValue

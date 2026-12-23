@@ -19,6 +19,7 @@ const RESOURCE_KINDS: ReadonlyArray<
   ['operations', 'operation'],
   ['controllers', 'controller'],
   ['renderers', 'renderer'],
+  ['choreographies', 'choreography'],
   ['providers', 'provider'],
   ['functions', 'function'],
   ['templates', 'template'],
@@ -39,10 +40,11 @@ const RESOURCE_KINDS: ReadonlyArray<
  * registrations: operations and functions must be functions, not classes;
  * controllers must be classes implementing `IController`; renderers must be
  * classes whose prototype has `setup`, `render` and `dispose` (see
- * `IRenderer`); templates must be strings; JSON must be JSON data. Engines,
- * position sources, container providers and playlists are given as classes. Every name must be unique
- * across all the maps. There are no built-in names, so nothing is shadowed and
- * `override` does not exist here.
+ * `IRenderer`); choreographies must be classes whose prototype has `build` (see
+ * `IChoreography`); templates must be strings; JSON must be JSON data. Engines,
+ * position sources, container providers and playlists are given as classes.
+ * Every name must be unique across all the maps. There are no built-in names,
+ * so nothing is shadowed and `override` does not exist here.
  *
  * `engines` defaults to `{EligiusEngine}`.
  *
@@ -131,6 +133,7 @@ export function createImporter(
     getProviderNames: () => namesOf('provider'),
     getFunctionNames: () => namesOf('function'),
     getRendererNames: () => namesOf('renderer'),
+    getChoreographyNames: () => namesOf('choreography'),
     import(name: string): Record<string, any> {
       const resource = provided.get(name);
       if (resource === undefined) {

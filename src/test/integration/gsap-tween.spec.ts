@@ -1,4 +1,5 @@
 import {Eventbus} from '@eventbus/index.ts';
+import {EligiusResourceImporter} from '@importer/index.ts';
 import type {TOperation} from '@operation/types.ts';
 import {
   createTweenConfiguration,
@@ -122,7 +123,7 @@ function create(
       }),
       ...options,
     },
-    operations
+    new EligiusResourceImporter({operations})
   );
 }
 

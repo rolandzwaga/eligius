@@ -3,12 +3,14 @@ import {join} from 'node:path';
 import * as controllers from '@controllers/index.ts';
 import * as controllerMetadata from '@controllers/metadata/index.ts';
 import {EligiusResourceImporter} from '@importer/eligius-resource-importer.ts';
+import {checkShape} from '@importer/registration-shape.ts';
 import {
   builtInControllerNames,
   builtInOperationNames,
   builtInProviderNames,
 } from '@lint/built-in-names.ts';
 import {createLintImporter} from '@lint/lint-importer.ts';
+import {getOperationMetadata} from '@lint/operation-metadata.ts';
 import {RESOLVING_FIELDS} from '@lint/resolving-fields.ts';
 import {CANVAS_CONTROLLER_NAME} from '@lint/rules.ts';
 import dashToCamelCase from '@util/dash-to-camel-case.ts';
@@ -104,5 +106,42 @@ describe('lint conformance with the runtime', () => {
       []
     );
     expect(new EligiusResourceImporter().getRendererNames()).toEqual([]);
+  });
+
+  test('given customChoreographies [ChartIntro] for the lint importer and choreographies {ChartIntro} for the runtime importer, then both list ChartIntro as their choreography names', () => {
+    class ChartIntro {
+      build(): any {}
+    }
+    const lintImporter = createLintImporter(
+      {customChoreographies: ['ChartIntro']},
+      noPlaceholders
+    );
+    const runtimeImporter = new EligiusResourceImporter({
+      choreographies: {ChartIntro},
+    });
+    expect(lintImporter.getChoreographyNames?.()).toEqual(['ChartIntro']);
+    expect(runtimeImporter.getChoreographyNames()).toEqual(['ChartIntro']);
+  });
+
+  test('given no choreographies for either importer, then both choreography name lists are empty', () => {
+    expect(
+      createLintImporter({}, noPlaceholders).getChoreographyNames?.()
+    ).toEqual([]);
+    expect(new EligiusResourceImporter().getChoreographyNames()).toEqual([]);
+  });
+
+  test('given a declared choreography, when the lint importer imports it, then its stand-in passes the shape check of the runtime importers', () => {
+    const lintImporter = createLintImporter(
+      {customChoreographies: ['ChartIntro']},
+      noPlaceholders
+    );
+    const {ChartIntro} = lintImporter.import('ChartIntro');
+    expect(checkShape('choreography', ChartIntro)).toBeUndefined();
+  });
+
+  test('given the generated runChoreography metadata, then it has the required choreography property that E321 checks', () => {
+    expect(
+      getOperationMetadata('runChoreography')?.properties?.choreography
+    ).toMatchObject({required: true});
   });
 });

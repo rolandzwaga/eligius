@@ -1,4 +1,5 @@
 import type {ITimelineAction} from '@action/types.ts';
+import type {IEventbus} from '@eventbus/types.ts';
 import type {IEngineServices} from '@/engine-services.ts';
 import type {IFrameInfo} from '@/types.ts';
 
@@ -41,10 +42,15 @@ export interface ITweenClaim {
   properties: ReadonlySet<string> | 'all';
 }
 
+/** The operations that bind layers */
+export type TGsapOperationName = 'tween' | 'runChoreography';
+
 /**
- * A tween that belongs to one run of a timeline action.
+ * A tween or choreography that belongs to one run of a timeline action.
  */
 export interface ITweenBinding {
+  /** The operation that binds the layer, for messages */
+  operationName: TGsapOperationName;
   /** The action whose position range the tween follows */
   action: ITimelineAction;
   /** The run of `action` the tween belongs to: `runId` of the operation scope */
@@ -56,8 +62,8 @@ export interface ITweenBinding {
   claims: readonly ITweenClaim[];
   /**
    * Creates the layer. Called only while the run is current, and again after
-   * the layer was reverted to let a conflicting binding go first, so it has
-   * no side effects besides the layer.
+   * the layer was reverted to let a conflicting binding go first or because
+   * the language changed, so it has no side effects besides the layer.
    *
    * @returns The layer, in its state at time 0
    * @throws When the layer cannot be built; the error goes to {@link onError}
@@ -106,6 +112,8 @@ interface ITweenConflict {
   properties: string;
   /** True when the two elements are not the same: one is inside the other */
   nested: boolean;
+  /** True when one of the two writes everything inside its element */
+  subtree: boolean;
 }
 
 /** A conflict that still has to be reported, see {@link report} */
@@ -170,6 +178,9 @@ export class TweenRegistry {
   private _buildCount = 0;
   private _settling = false;
   private _settleAgain = false;
+  /** Set by {@link rebuild}, for the next frame */
+  private _rebuildNeeded = false;
+  private _unfollowLanguage: (() => void) | undefined;
   private readonly _handleFrame = (frame: IFrameInfo): void =>
     this._runFrame(frame);
 
@@ -263,6 +274,36 @@ export class TweenRegistry {
   }
 
   /**
+   * Builds every layer again in the next frame, for when something that a
+   * build measured has changed. All layers are reverted first, so each build
+   * reads the authored styles, and nothing in between is painted. Asking again
+   * before that frame changes nothing.
+   */
+  rebuild(): void {
+    if (this._disposed || this._unsubscribe === undefined) {
+      return;
+    }
+    this._rebuildNeeded = true;
+    this._services.requestFrame();
+  }
+
+  /**
+   * Rebuilds after every `language-change` on the eventbus, until this
+   * registry is disposed. The labels listen to the same event, some of them
+   * after this registry; by the next frame they all have their new text.
+   *
+   * @param eventbus - The eventbus of the engine; only the first call counts
+   */
+  followLanguage(eventbus: Pick<IEventbus, 'on'>): void {
+    if (this._disposed || this._unfollowLanguage !== undefined) {
+      return;
+    }
+    this._unfollowLanguage = eventbus.on('language-change', () =>
+      this.rebuild()
+    );
+  }
+
+  /**
    * Reverts every layer, the last built first, and unsubscribes from frames.
    * Afterwards `bind` builds nothing and returns a remover that does nothing.
    */
@@ -274,6 +315,8 @@ export class TweenRegistry {
     const records = this._records;
     this._records = [];
     this._stopFrames();
+    this._unfollowLanguage?.();
+    this._unfollowLanguage = undefined;
     // In reverse: layers on one element recorded its styles one after another
     records.sort(compareLastBuiltFirst);
     for (let i = 0; i < records.length; i++) {
@@ -303,6 +346,10 @@ export class TweenRegistry {
     const uri = frame.timelineUri;
     this._inFrame = true;
     try {
+      if (this._rebuildNeeded) {
+        this._rebuildNeeded = false;
+        this._rebuildLayers(position);
+      }
       for (let i = 0; i < records.length; i++) {
         const record = records[i];
         const layer = record.layer;
@@ -538,6 +585,16 @@ export class TweenRegistry {
    * Reverts the layer and forgets the binding. A throwing `revert` is
    * reported to the binding. The bindings that waited for this one are built.
    */
+  private _rebuildLayers(position: number): void {
+    const built = this._records.filter(({layer}) => layer !== undefined);
+    // In reverse: layers on one element recorded its styles one after another
+    built.sort(compareLastBuiltFirst);
+    for (const record of built) {
+      this._unbuild(record);
+    }
+    this._settle(position);
+  }
+
   private _remove(record: ITweenRecord): void {
     if (record.removed) {
       return;
@@ -624,6 +681,7 @@ export class TweenRegistry {
     const unsubscribe = this._unsubscribe;
     if (unsubscribe) {
       this._unsubscribe = undefined;
+      this._rebuildNeeded = false;
       unsubscribe();
     }
   }
@@ -649,6 +707,7 @@ const registries = new WeakMap<IEngineServices, TweenRegistry>();
  * ```ts
  * // in a start operation of a timeline action
  * getTweenRegistry(this.services).bind({
+ *   operationName: 'tween',
  *   action,
  *   runId: this.runId ?? action.runId,
  *   claims: [{element, subtree: false, properties: new Set(['opacity'])}],
@@ -751,7 +810,7 @@ function findConflict(
         other.properties
       );
       if (properties !== undefined) {
-        return {properties, nested};
+        return {properties, nested, subtree: one.subtree || other.subtree};
       }
     }
   }
@@ -783,9 +842,15 @@ function describeSharedProperties(
   return shared === '' ? undefined : shared;
 }
 
+/** What the author of an operation calls the thing it shows */
+const LAYER_NAMES: Record<TGsapOperationName, [one: string, more: string]> = {
+  tween: ['tween', 'tweens'],
+  runChoreography: ['choreography', 'choreographies'],
+};
+
 /**
- * @returns The error that tells the author of `loser` why its tween waits
- * and how to show both tweens
+ * @returns The error that tells the author of `loser` why it waits and how to
+ * show both
  */
 function createConflictError(
   winner: ITweenBinding,
@@ -795,14 +860,27 @@ function createConflictError(
   const where = conflict.nested
     ? 'two elements, one inside the other'
     : 'the same element';
+  const what = `both write ${conflict.properties} of ${where}`;
   const first = winner.action.name;
   const second = loser.action.name;
-  const who =
-    winner.action === loser.action
-      ? `two tweens of action '${first}' both write ${conflict.properties} of ${where}. The one that comes first is shown and the other one never is`
-      : `the tweens of actions '${first}' and '${second}' both write ${conflict.properties} of ${where}. The tween of '${first}' goes first (the earlier action start, then the name, then the id) and the tween of '${second}' is not shown while that one is`;
+  const alike = winner.operationName === loser.operationName;
+  const [one, more] = LAYER_NAMES[winner.operationName];
+  const [other] = LAYER_NAMES[loser.operationName];
+  let who: string;
+  if (winner.action === loser.action) {
+    const pair = alike ? `two ${more}` : `the ${one} and the ${other}`;
+    who = `${pair} of action '${first}' ${what}. The one that comes first is shown and the other one never is`;
+  } else {
+    const pair = alike
+      ? `the ${more} of actions '${first}' and '${second}'`
+      : `the ${one} of action '${first}' and the ${other} of action '${second}'`;
+    who = `${pair} ${what}. The ${one} of '${first}' goes first (the earlier action start, then the name, then the id) and the ${other} of '${second}' is not shown while that one is`;
+  }
+  const advice = conflict.subtree
+    ? 'animate everything inside the choreography, or select elements that are not inside one another'
+    : 'make them one tween with keyframes, or give one of them a wrapper element';
   return new Error(
-    `tween: ${who}, because only one tween at a time writes a property of an element. To show both: make them one tween with keyframes, or give one of them a wrapper element.`
+    `${loser.operationName}: ${who}, because only one ${alike ? one : 'tween or choreography'} at a time writes a property of an element. To show both: ${advice}.`
   );
 }
 
@@ -817,7 +895,7 @@ function report(binding: ITweenBinding, error: unknown): void {
     binding.onError(reported);
   } catch (failure) {
     console.error(
-      `TweenRegistry: the error handler of a tween of action '${binding.action.name}' threw an error`,
+      `TweenRegistry: the error handler of ${binding.operationName} in action '${binding.action.name}' threw an error`,
       failure,
       reported
     );

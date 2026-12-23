@@ -456,6 +456,11 @@ function assertProviderOverride(
       `Unknown ${kind} '${systemName}' at ${path}.systemName: '${systemName}' is a renderer, not a ${kind}: name it in the renderer property of a CanvasController.`
     );
   }
+  if (!isListedAs('getProviderNames') && isListedAs('getChoreographyNames')) {
+    throw new Error(
+      `Unknown ${kind} '${systemName}' at ${path}.systemName: '${systemName}' is a choreography, not a ${kind}: name it in the choreography property of the runChoreography operation.`
+    );
+  }
   if (
     !isListedAs('getProviderNames') &&
     (isListedAs('getOperationNames') || isListedAs('getControllerNames'))
@@ -665,6 +670,9 @@ function describeNonOperation(
     }
     if (isListedAs('getRendererNames')) {
       return `'${systemName}' is a renderer, not an operation: name it in the renderer property of a CanvasController.`;
+    }
+    if (isListedAs('getChoreographyNames')) {
+      return `'${systemName}' is a choreography, not an operation: name it in the choreography property of the runChoreography operation.`;
     }
   }
   if (isClass(instance)) {

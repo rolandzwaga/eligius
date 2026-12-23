@@ -55,6 +55,15 @@ export function checkShape(
         }
       }
       return undefined;
+    case 'choreography':
+      if (typeof value !== 'function' || !isClass(value)) {
+        return `must be a choreography class, got ${describeKind(value)}.`;
+      }
+      // The prototype, as for a renderer
+      if (typeof value.prototype?.build !== 'function') {
+        return "must implement IChoreography: it has no 'build' method.";
+      }
+      return undefined;
     case 'engine':
     case 'provider':
       return typeof value === 'function'

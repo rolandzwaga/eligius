@@ -1441,6 +1441,164 @@ describe('lintConfiguration', () => {
     });
   });
 
+  describe('runChoreography (E321, E340)', () => {
+    const select = () => op('selectElement', {selector: '#chart'});
+
+    /** A timeline action that runs the given choreography */
+    const withChoreography = (choreography: unknown) =>
+      withTimelineAction([select(), op('runChoreography', {choreography})]);
+
+    test('given customChoreographies without the used name, when linted, then E321 is reported at the choreography property with a did-you-mean', () => {
+      const diagnostics = lintConfiguration(withChoreography('ChartIntr'), {
+        customChoreographies: ['ChartIntro'],
+      });
+
+      expect(diagnostics).toEqual([
+        {
+          code: 'E321',
+          severity: 'error',
+          path: `${OPS}[1].operationData.choreography`,
+          message:
+            "runChoreography: choreography 'ChartIntr' is not in the customChoreographies lint option. Did you mean 'ChartIntro'?",
+        },
+      ]);
+    });
+
+    test.each([
+      ['a list without a similar name', ['ChartIntro']],
+      ['an empty list', []],
+    ])(
+      'given %s as customChoreographies, when linted, then the E321 message says to register the choreography',
+      (_name, customChoreographies) => {
+        const diagnostics = lintConfiguration(withChoreography('Zzzzzzzz'), {
+          customChoreographies,
+        });
+
+        expect(only(diagnostics, 'E321').message).toBe(
+          "runChoreography: choreography 'Zzzzzzzz' is not in the customChoreographies lint option. Register it under choreographies and add it to customChoreographies."
+        );
+      }
+    );
+
+    test('given customChoreographies with the used name, when linted, then there are no diagnostics', () => {
+      expect(
+        lintConfiguration(withChoreography('ChartIntro'), {
+          customChoreographies: ['ChartIntro'],
+        })
+      ).toEqual([]);
+    });
+
+    test('given no customChoreographies option, when linted, then no E321 is reported', () => {
+      expect(lintConfiguration(withChoreography('ChartIntr'))).toEqual([]);
+    });
+
+    test('given a property chain as choreography, when linted, then no E321 is reported', () => {
+      const diagnostics = lintConfiguration(
+        withChoreography('$globaldata.choreography'),
+        {customChoreographies: ['ChartIntro']}
+      );
+
+      // The operation does not resolve chains in this field
+      expect(codes(diagnostics)).toEqual(['W150']);
+    });
+
+    test('given a placeholder as choreography, when linted, then no E321 is reported', () => {
+      const diagnostics = lintConfiguration(
+        withChoreography('json:choreographyName'),
+        {
+          customChoreographies: ['ChartIntro'],
+          json: {choreographyName: 'ChartIntro'},
+        }
+      );
+
+      expect(diagnostics).toEqual([]);
+    });
+
+    test.each([
+      ['no choreography', undefined],
+      ['a number as choreography', 5],
+      ['an object as choreography', {name: 'ChartIntr'}],
+    ])(
+      'given %s, when linted, then no E321 is reported',
+      (_name, choreography) => {
+        const diagnostics = lintConfiguration(withChoreography(choreography), {
+          customChoreographies: ['ChartIntro'],
+        });
+
+        expect(codes(diagnostics)).not.toContain('E321');
+      }
+    );
+
+    test('given runChoreography in end operations, when linted, then E340 is reported', () => {
+      const diagnostics = lintConfiguration(
+        withTimelineAction(
+          [],
+          [select(), op('runChoreography', {choreography: 'ChartIntro'})]
+        )
+      );
+
+      expect(diagnostics).toEqual([
+        {
+          code: 'E340',
+          severity: 'error',
+          path: `${FIRST_TIMELINE_ACTION}.endOperations[1]`,
+          message:
+            'runChoreography: does nothing in the end operations of a timeline action, because its run is over by then. Move it to the start operations.',
+        },
+      ]);
+    });
+
+    test('given runChoreography in an init action, when linted, then E340 is reported', () => {
+      const configuration = createValidConfiguration();
+      configuration.initActions.push(
+        endableAction([
+          select(),
+          op('runChoreography', {choreography: 'ChartIntro'}),
+        ])
+      );
+
+      expect(lintConfiguration(configuration)).toEqual([
+        {
+          code: 'E340',
+          severity: 'error',
+          path: 'initActions[0].startOperations[1]',
+          message:
+            'runChoreography: only works in the start operations of a timeline action, and throws in any other action.',
+        },
+      ]);
+    });
+
+    test('given a host operation that replaces runChoreography, when linted, then neither E321 nor E340 is reported', () => {
+      const configuration = createValidConfiguration();
+      configuration.initActions.push(
+        endableAction([
+          select(),
+          op('runChoreography', {choreography: 'ChartIntr'}),
+        ])
+      );
+
+      expect(
+        lintConfiguration(configuration, {
+          customOperations: ['runChoreography'],
+          customChoreographies: ['ChartIntro'],
+        })
+      ).toEqual([]);
+    });
+
+    test('given a declared choreography as an operation systemName, when linted, then E001 says where it belongs', () => {
+      expect(
+        only(
+          lintConfiguration(withTimelineAction([op('ChartIntro')]), {
+            customChoreographies: ['ChartIntro'],
+          }),
+          'E001'
+        ).message
+      ).toContain(
+        "'ChartIntro' is a choreography, not an operation: name it in the choreography property of the runChoreography operation."
+      );
+    });
+  });
+
   describe('CanvasController renderer names (E320)', () => {
     const canvasList = (renderer: unknown, controller = 'CanvasController') =>
       withTimelineAction([

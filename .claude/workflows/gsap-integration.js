@@ -1,7 +1,7 @@
 export const meta = {
   name: 'gsap-integration',
   description: 'Design (research, plans, critique, roadmap) or implement one roadmap phase of the GSAP integration: position-bound tweens, host-registered timelines, a ScrollTrigger position source and Flip-animated jumps',
-  whenToUse: 'Feature work for GSAP (GreenSock) in Eligius. Run {mode: "design", date} first; the main agent writes specs/010-gsap-integration/ (research.md, plans.md, critiques.md, roadmap.md, roadmap.json, README.md) from the result. After the owner approves the roadmap, run {mode: "implement", date, phase: <one phase object from roadmap.json>} (or {mode: "implement", date, phaseNumber, phaseName, increments: [{id, name, tier}], alreadyDone?: [{id, name, summary}]} to continue a stopped phase) once per phase on the feature branch, then commit. Every agent names its model: Sonnet reads and checks, Opus plans, critiques, reviews and fixes, Fable only synthesizes the roadmap, verifies review findings and implements increments tiered "hard".',
+  whenToUse: 'Feature work for GSAP (GreenSock) in Eligius. Run {mode: "design", date} first; the main agent writes specs/010-gsap-integration/ (research.md, plans.md, critiques.md, roadmap.md, roadmap.json, README.md) from the result. After the owner approves the roadmap, run {mode: "implement", date, phase: <one phase object from roadmap.json>} (or {mode: "implement", date, phaseNumber, phaseName, increments: [{id, name, tier}], alreadyDone?: [{id, name, summary}], base?: commit where the phase started, notes?: [string]} to continue a stopped phase) once per phase on the feature branch, then commit. Every agent names its model: Sonnet reads and checks, Opus plans, critiques, reviews and fixes, Fable only synthesizes the roadmap, verifies review findings and implements increments tiered "hard".',
   phases: [
     {title: 'Research', detail: 'design: 3 Sonnet code readers and 1 Sonnet GSAP fact checker that runs a Node spike', model: 'sonnet'},
     {title: 'Plan', detail: 'design: 2 Opus planners with opposite angles (core-first vs complete resource pack)', model: 'opus'},
@@ -683,13 +683,18 @@ const EARLIER_TEXT = earlier.length
   ? `Already implemented by an earlier run and in the working tree (do not redo, build on it):\n${earlier.map(d => `- ${d.id} ${d.name}: ${d.summary}`).join('\n')}\n`
   : ''
 
+// What this run needs to know beyond the roadmap, such as lessons from the phase before: args.notes, a list of strings
+const notes = (args && args.notes) || []
+// Where this phase started: args.base, a commit. Without it, the branch is compared with main.
+const base = (args && args.base) || 'main'
+
 const PHASE_TEXT = `IMPLEMENTING ROADMAP PHASE ${ph.number}: ${ph.name}
 Goal: ${ph.goal}
 The full roadmap is ${roadmapPath}; read it first for the packaging decision, the API design, the semantics tables and the testing strategy.
 The owner approved the roadmap; its "Owner decisions" section is final, and the CLAUDE.md updates it lists are approved.
 npm run fix may reformat files outside your increment: the owner is fine with that. Leave them, never restore them. Where the feature brief (sketches, hypotheses) and the roadmap differ, the roadmap wins.
 All increments of this phase:
-${ph.increments.map(i => `- ${i.id} ${i.name}`).join('\n')}`
+${ph.increments.map(i => `- ${i.id} ${i.name}`).join('\n')}${notes.length ? `\nNotes from the main agent for this phase (they refine the roadmap):\n${notes.map(n => `- ${n}`).join('\n')}` : ''}`
 
 const GSAP_RULES = `GSAP rules for code in this repository:
 - gsap is an optional peer. Only type imports may be static; load it and its plugins with a dynamic import() on first use, as
@@ -766,8 +771,8 @@ Exit criteria: ${inc.exit_criteria}
 
 // ---------------------------------------------------------------- review
 phase('Review')
-const DIFF_HOWTO = `The change is everything uncommitted in the working tree plus commits on this branch since main:
-run git diff main...HEAD and git diff HEAD (and git status for new files). Read the changed files in full, not only the hunks.`
+const DIFF_HOWTO = `The change is everything uncommitted in the working tree plus commits on this branch since ${base}:
+run git diff ${base}...HEAD and git diff HEAD (and git status for new files). Older work is not part of the change. Read the changed files in full, not only the hunks.`
 
 const REVIEW_LENSES = [
   {key: 'timing', lens: 'TIMING AND LIFECYCLE CORRECTNESS: the state on screen after action start, every frame, pause, resume, a seek forward and backward into, over and out of the action, a loop wrap, stop, switchTimeline, navigate and a deep link; the binding lifetime against runId; reverts in the wrong order; values that arrive while gsap is loading; a superseded attach or seek; Flip against a reconcile that has not settled; the position source state machine and seek idempotence. Trace the real code paths.'},

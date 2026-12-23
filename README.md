@@ -1014,7 +1014,7 @@ A binding starts when its action's start operations run, and those run when the 
 
 ## GSAP animations
 
-The `tween` operation animates elements with [GSAP](https://gsap.com) and lets the **timeline position** drive the animation. Pausing, seeking in either direction, looping, scrolling and video playback therefore always show the right picture. (`animate` and `animateWithClass` run on the wall clock instead, see [When to use `animate` instead](#when-to-use-animate-instead).)
+The `tween` operation animates elements with [GSAP](https://gsap.com) and lets the **timeline position** drive the animation. Pausing, seeking in either direction, looping, scrolling and video playback therefore always show the right picture. What JSON cannot say, such as a sequence of steps, is written in host code and registered as a [choreography](#choreographies-gsap-timelines-in-host-code). (`animate` and `animateWithClass` run on the wall clock instead, see [When to use `animate` instead](#when-to-use-animate-instead).)
 
 ### Installing GSAP
 
@@ -1022,7 +1022,7 @@ The `tween` operation animates elements with [GSAP](https://gsap.com) and lets t
 npm install gsap
 ```
 
-GSAP is an optional peer dependency (`^3.15.1`). Eligius never bundles it and imports it with `import('gsap')` on first use, so a presentation without tweens does not need it. With a bundler there is nothing else to do. A page that loads the ES modules without a bundler needs an import map entry:
+GSAP is an optional peer dependency (`^3.15.1`). Eligius never bundles it and imports it with `import('gsap')` on first use, so a presentation without tweens and choreographies does not need it. With a bundler there is nothing else to do. A page that loads the ES modules without a bundler needs an import map entry:
 
 ```html
 <script type="importmap">
@@ -1152,6 +1152,91 @@ Plugin keys (`motionPath`, `drawSVG`, `morphSVG`, `text`, ...) are not available
 Only one tween at a time writes a property of an element. All transform settings (`x`, `scale`, `rotation`, `transform`, ...) count as one property, `autoAlpha` is both `opacity` and `visibility`, and a shorthand is all of its longhands, so `margin` and `marginLeft` are the same property. A logical property such as `marginInlineStart` counts as all sides. When two active actions tween the same property of an element, the action with the **earlier start** (then the action name) is shown, the other waits until that one ends, and the conflict is reported to the eventbus, once for every run. Of two `tween` operations in one action on the same property, only the first is ever shown: use one tween with `keyframes`.
 
 Eligius does not detect other writers. Do not run `setStyle`, `animate` or a CSS transition on a property while a tween writes it.
+
+### Choreographies: GSAP timelines in host code
+
+A *choreography* is a class with a `build` method that returns a GSAP tween or timeline. Register it by name, and run it from the configuration with `runChoreography`:
+
+```typescript
+import {
+  EligiusResourceImporter,
+  EngineFactory,
+  type IChoreography,
+  type IChoreographyContext,
+} from 'eligius';
+import type {gsap} from 'gsap';
+
+// An alias, because the parameter `gsap` of build hides the import (TypeScript error TS7022)
+type TGsap = typeof gsap;
+
+class ChartIntro implements IChoreography<TGsap> {
+  build({gsap, element, options}: IChoreographyContext<TGsap>) {
+    return gsap
+      .timeline()
+      .from('.bar', {scaleY: 0, transformOrigin: 'bottom', stagger: 0.1, duration: 0.8})
+      .to(element, {backgroundColor: String(options.color), duration: 0.4});
+  }
+}
+
+const importer = new EligiusResourceImporter({choreographies: {ChartIntro}});
+const {engine} = new EngineFactory(importer, window).createEngine(configuration);
+```
+
+```json
+"startOperations": [
+  {"id": "c1", "systemName": "selectElement", "operationData": {"selector": "#chart"}},
+  {"id": "c2", "systemName": "runChoreography", "operationData": {
+    "choreography": "ChartIntro", "options": {"color": "#224466"}}}
+]
+```
+
+`runChoreography` works like `tween`: only in the start operations of a timeline action, the time of the animation is the number of seconds since the action started, and everything is given back when the action ends. The table under [What is on screen when](#what-is-on-screen-when) applies, and `loadGsap` has the same use. An animation shorter than the action rests at its end, a longer one is cut off.
+
+`build` receives:
+
+| Property | Value |
+|---|---|
+| `gsap` | the GSAP instance that Eligius imported |
+| `element` | the first selected element; selector text in `build` only matches elements inside it |
+| `elements` | all selected elements |
+| `options` | a frozen copy of `options`, with property chains resolved; keys that could change a prototype are refused |
+| `duration` | the length of the action in seconds, `undefined` when the action has no end |
+
+**The rules for `build`.** It is your code, so Eligius cannot check most of these for you:
+
+- **No side effects.** A new instance is constructed, without arguments, for every animation that is built, so `build` can run many times. Do not add elements, listeners or timers in it.
+- **Only the selected elements and what is inside them.** Inline styles and attributes are recorded for the selected elements and all their descendants. Other elements, and elements that `build` creates, only get GSAP's own revert, which is not exact. The recording is done each time the action starts and takes longer the more elements there are inside, so select the smallest element that contains everything you animate, not one with thousands of descendants.
+- **Return everything you create.** Each tween and timeline must be part of the returned animation. Any other one would run on GSAP's own clock, also while the engine is paused, so it is an error. `gsap.set` without a delay is fine: it is done at once.
+- **Callbacks never fire.** `onComplete`, `onUpdate`, `.call()` and the others are not run. `clearProps`, `repeatRefresh` and `.addPause()` have no effect either, because the position can move back. Callbacks of animations made inside `gsap.matchMedia()` are not taken out, so avoid them there.
+- **No two tweens overlapping in time on the same property of the same element.** Sequential and staggered steps are exact, also with `repeat` and `yoyo`. Overlapping ones depend on the way the position got there. That is GSAP's own behaviour. In this timeline the second tween starts while the first still runs:
+
+  ```typescript
+  gsap
+    .timeline({defaults: {ease: 'none'}})
+    .to(element, {opacity: 1, duration: 2}, 0)
+    .to(element, {opacity: 0.5, duration: 0.5}, 0.5);
+  ```
+
+  Starting at opacity 0, the element has opacity 0.75 at 1.5 seconds after playing there, and 0.5 after a seek straight to 1.5 seconds.
+
+**Values measured in `build`** (`offsetWidth`, `width: 'auto'`, a computed colour) are read when the animation is built: when the action starts, and again after a `language-change`. In the frame after that event, when the labels have their new text, every choreography and `tween` that is shown is reverted and built again for the current position. After a resize they stay as they were until the action starts again. Prefer values that follow the layout by themselves, such as `scaleX` or percentages.
+
+**Plugins** are registered on the instance that `build` receives, so there is only one copy of GSAP:
+
+```typescript
+import {MotionPathPlugin} from 'gsap/MotionPathPlugin';
+
+build({gsap, element}: IChoreographyContext<TGsap>) {
+  gsap.registerPlugin(MotionPathPlugin);
+  return gsap.timeline().to('.dot', {motionPath: '.track', duration: 2});
+}
+```
+
+**One writer.** A choreography counts as writing every property of all selected elements and of everything inside them. When it meets a `tween` or another choreography of an active action there, the [rule for one writer](#one-writer-per-property) applies: the action with the earlier start is shown, and the conflict is reported.
+
+**Errors.** A name that is not registered, a class without `build` and bad `options` throw at once. What `build` throws, or an error in what it returns, is thrown by the operation when GSAP is loaded. When the choreography is built later (GSAP was still loading, or it waited for a conflicting animation) it goes to the eventbus's `reportError` with source `'runChoreography'`. In both cases the elements are given back first.
+
+`eligius/lint` checks the names when it gets `customChoreographies` (see [Linting configurations](#linting-configurations-eligiuslint)).
 
 ### When to use `animate` instead
 
@@ -1521,8 +1606,9 @@ Most presentations need a little application specific code: an analytics call, a
 | `templates` | `"template:<name>"` placeholders anywhere in the configuration |
 | `json` | `"json:<name>"` placeholders (the configuration receives a copy) |
 | `renderers` | the `renderer` property of the built-in `CanvasController` (see "Canvas rendering") |
+| `choreographies` | the `choreography` property of the `runChoreography` operation (see [Choreographies](#choreographies-gsap-timelines-in-host-code)) |
 
-`getImport` can retrieve any registered resource. A registered name that clashes with a built-in name (for example a custom `selectElement`, or a controller named `CanvasController` or `PinnedLabelController`) throws, unless you pass `override: true`; `override` never applies to renderers, so a renderer under a built-in name always throws. Operations and functions must be functions, not classes; controllers must be classes that implement `IController`; renderers must be classes whose prototype has `setup`, `render` and `dispose` (class methods, not arrow-function fields). Misspelled names fail with a "did you mean" hint that includes the registered names. `getRendererNames()` lists the registered renderers.
+`getImport` can retrieve any registered resource. A registered name that clashes with a built-in name (for example a custom `selectElement`, or a controller named `CanvasController` or `PinnedLabelController`) throws, unless you pass `override: true`; `override` never applies to renderers and choreographies, so one of those under a built-in name always throws. Operations and functions must be functions, not classes; controllers must be classes that implement `IController`; renderers must be classes whose prototype has `setup`, `render` and `dispose`, and choreographies classes whose prototype has `build` (class methods, not arrow-function fields). Misspelled names fail with a "did you mean" hint that includes the registered names. `getRendererNames()` and `getChoreographyNames()` list the registered renderers and choreographies.
 
 **Configuration keys of host controllers.** Every operation in a list receives the operation data the earlier operations left behind, so the keys a configuration sets for one controller would reach the next controller in the same list. Built-in controllers declare a static `configurationKeys` list, and `addControllerToElement` deletes those keys from the operation data after a successful attach. A host controller opts in by declaring the same static (`TControllerClass.configurationKeys`); without it nothing is deleted. Only keys the configuration set are deleted: a value an earlier operation produced, such as `json` from `loadJson`, stays for the next controller. A controller that keeps the data passed to `init` must copy it, because its keys are deleted from that object afterwards:
 
@@ -1628,7 +1714,7 @@ await engine.init();
 await engine.start();
 ```
 
-`createImporter` takes the same `operations`, `functions`, `controllers`, `templates`, `json` and `renderers` maps as the `EligiusResourceImporter` registrations, plus `providers` (position sources, container providers and playlists) and `engines` (defaults to `{EligiusEngine}`). There are no built-in names, so there is no `override`. A misspelled name in the configuration fails with a "did you mean" hint over the names you passed. `getRendererNames()` lists the renderers.
+`createImporter` takes the same `operations`, `functions`, `controllers`, `templates`, `json`, `renderers` and `choreographies` maps as the `EligiusResourceImporter` registrations, plus `providers` (position sources, container providers and playlists) and `engines` (defaults to `{EligiusEngine}`). There are no built-in names, so there is no `override`. A misspelled name in the configuration fails with a "did you mean" hint over the names you passed. `getRendererNames()` and `getChoreographyNames()` list the renderers and choreographies.
 
 Built-in controllers are passed like any other, for example a canvas scene with pinned labels:
 
@@ -1704,8 +1790,9 @@ It runs the real `ConfigurationResolver` with stand-ins for the operations, cont
 | `E160` / `W160` | an unrecognized `setData` target, a write to a scope field the engine uses (including the run context `action`, `rootAction`, `automatic`, `runId` and `services`, which `setData` refuses at run time) |
 | `E310` | a `requestAction` name that no action has |
 | `E320` | a `CanvasController` `renderer` that is not in the `customRenderers` option (only checked when that option is given) |
+| `E321` | a `runChoreography` `choreography` that is not in the `customChoreographies` option (only checked when that option is given) |
 | `E330` | a `navigateToRoute` `routeName` that no route has |
-| `E340` | a `tween` outside the start operations of a timeline action |
+| `E340` | a `tween` or `runChoreography` outside the start operations of a timeline action |
 | `E341` | a GSAP var in the `from` or `to` of a `tween` that is certainly refused (see [Tween vars](#tween-vars)), a timing key in `from` next to a `to`, or a missing `duration` in an action without an end; a property chain is never checked |
 | `E342` | a `tween` with neither `from` nor `to` |
 | `W110` | a dependency (such as `selectedElement`) that no earlier operation provides |
@@ -1713,7 +1800,7 @@ It runs the real `ConfigurationResolver` with stand-ins for the operations, cont
 | `W151` | an `$operationdata` read of a property that nothing provides |
 | `W331` | a `navigateToRoute` in a list that re-runs on every seek or deep link: the start operations of a timeline action (again on every seek or deep link into its range), its end operations (whenever one leaves the range), an init action (against the deep link), an event action on `timeline-time`, `timeline-route-change`, `timeline-current-timeline-change` or `timeline-firstframe`, an action one of those requests by a literal `requestAction` name, or an event action on an event one of those broadcasts with a literal `broadcastEvent` name. Event actions on `timeline-complete` and `timeline-restart` (the way to chain chapters) are not reported |
 
-Errors are certain. Warnings are likely mistakes; the data-flow warnings are only reported for timeline actions and init actions, which start with empty operation data, and never after an operation whose effect on the data is not described (a custom operation, `customFunction`, `startAction`). The options name the custom operations, controllers, providers and functions the host registers, and optionally the templates and JSON values `template:` and `json:` placeholders may use. `customRenderers` names the renderer classes the host registers under `renderers`: when it is given, a `CanvasController` `renderer` outside it is `E320`, with the closest name as a suggestion, and a declared renderer named as an operation `systemName` gets the runtime's "is a renderer, not an operation" message as `E001`; when it is left out, renderer names are not checked. A renderer named by a property chain is never checked.
+Errors are certain. Warnings are likely mistakes; the data-flow warnings are only reported for timeline actions and init actions, which start with empty operation data, and never after an operation whose effect on the data is not described (a custom operation, `customFunction`, `startAction`). The options name the custom operations, controllers, providers and functions the host registers, and optionally the templates and JSON values `template:` and `json:` placeholders may use. `customRenderers` names the renderer classes the host registers under `renderers`: when it is given, a `CanvasController` `renderer` outside it is `E320`, with the closest name as a suggestion, and a declared renderer named as an operation `systemName` gets the runtime's "is a renderer, not an operation" message as `E001`; when it is left out, renderer names are not checked. A renderer named by a property chain is never checked. `customChoreographies` does the same for the names under `choreographies`: a `runChoreography` with another literal `choreography` is `E321`, a declared choreography named as an operation or timeline provider `systemName` gets the runtime's message as `E001`, and a property chain is never checked.
 
 The engine reports the `E101` shapes as well: `ConfigurationResolver` warns about them on the console (or through its `onWarning` option) while still resolving the configuration. They become errors in the next major version.
 
@@ -1737,7 +1824,7 @@ Peer dependencies:
 
 - `jquery` (required)
 - `lottie-web` (optional, only for `LottieController`, loaded on first use)
-- `gsap` (optional, `^3.15.1`, only for the `tween` and `loadGsap` operations, loaded on first use; it has its own licence, see [GSAP animations](#gsap-animations))
+- `gsap` (optional, `^3.15.1`, only for the `tween`, `runChoreography` and `loadGsap` operations, loaded on first use; it has its own licence, see [GSAP animations](#gsap-animations))
 - `@types/jquery` (optional, for TypeScript users of the main entry; also add `"DOM"` to your `lib`)
 
 Upgrading from 3.x? Version 4.0.0 replaces the video.js player with the native video element and removes the `options` key of `VideoPositionSource`; read the [changelog](CHANGELOG.md) first. Upgrading from 2.x? Read the 3.0.0 breaking changes too.

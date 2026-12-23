@@ -44,6 +44,19 @@ export * from '@operation/types.ts';
 export * from '@timelineproviders/index.ts';
 export * from '@timelineproviders/types.ts';
 export * from '@util/easing.ts';
+export type {
+  IChoreography,
+  IChoreographyContext,
+  IGsapAnimation,
+  IGsapContext,
+  IGsapCore,
+  IGsapTimeline,
+  TChoreographyClass,
+  TGsapPosition,
+  TGsapTarget,
+  TGsapTimelineChild,
+  TGsapVars,
+} from '@util/gsap/types.ts';
 export * from '@util/typed-event-emitter.ts';
 export {EligiusEngine, EngineActionError} from './eligius-engine.ts';
 export {EngineFactory} from './engine-factory.ts';

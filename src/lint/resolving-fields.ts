@@ -14,6 +14,7 @@ export const RESOLVING_FIELDS: Readonly<Record<string, readonly string[]>> = {
   createElement: ['elementName', 'attributes', 'text'],
   forEach: ['collection'],
   math: ['args', 'functionName'],
+  runChoreography: ['options'],
   selectElement: ['selector'],
   setData: ['properties'],
   setOperationData: ['properties'],

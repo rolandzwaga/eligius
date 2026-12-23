@@ -64,7 +64,7 @@ describe('tween', () => {
     return {
       currentIndex: -1,
       services,
-      eventbus: {reportError} as unknown as IEventbus,
+      eventbus: {reportError, on: vi.fn()} as unknown as IEventbus,
       operations: [],
       action,
       ...scope,
@@ -327,7 +327,9 @@ describe('tween', () => {
       applyOperation(
         tween,
         {selectedElement: $(box), to: {opacity: 1}},
-        createScope(startAction(1, 4, 'Second'), {eventbus: {} as IEventbus})
+        createScope(startAction(1, 4, 'Second'), {
+          eventbus: {on: vi.fn()} as unknown as IEventbus,
+        })
       );
 
       expect(log).toHaveBeenCalledTimes(1);

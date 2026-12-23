@@ -6,6 +6,7 @@ import {selectElement} from '@operation/select-element.ts';
 import {DomContainerProvider} from '@timelineproviders/container-providers/dom-container-provider.ts';
 import {SimplePlaylist} from '@timelineproviders/playlist/simple-playlist.ts';
 import {RafPositionSource} from '@timelineproviders/position-sources/raf-position-source.ts';
+import type {IChoreographyContext} from '@util/gsap/types.ts';
 import {describe, expect, test} from 'vitest';
 import {EligiusEngine} from '../../../eligius-engine.ts';
 
@@ -235,6 +236,51 @@ describe('createImporter', () => {
       })
     ).toThrow(
       "createImporter: 'Globe' is provided more than once (as an operation and as a renderer). Every name must be unique, rename one of them."
+    );
+  });
+
+  test('given resources.choreographies, when createImporter runs, then getChoreographyNames lists them and import returns the class', () => {
+    class ChartIntro {
+      build({gsap}: IChoreographyContext) {
+        return gsap.timeline();
+      }
+    }
+
+    const importer = createImporter({choreographies: {ChartIntro}});
+
+    expect(importer.getChoreographyNames?.()).toEqual(['ChartIntro']);
+    expect(importer.import('ChartIntro')).toEqual({ChartIntro});
+    expect(importer.getOperationNames()).toEqual([]);
+    expect(importer.getControllerNames()).toEqual([]);
+    expect(importer.getProviderNames()).toEqual([]);
+    expect(importer.getFunctionNames?.()).toEqual([]);
+    expect(importer.getRendererNames?.()).toEqual([]);
+  });
+
+  test('given a choreography class without build, when createImporter runs, then it throws naming the missing method', () => {
+    class ChartIntro {}
+
+    expect(() =>
+      createImporter({choreographies: {ChartIntro: ChartIntro as any}})
+    ).toThrow(
+      "createImporter: resources.choreographies.ChartIntro must implement IChoreography: it has no 'build' method."
+    );
+  });
+
+  test('given an operation and a choreography both named ChartIntro, when createImporter runs, then it throws that the name is provided more than once', () => {
+    class ChartIntro {
+      build({gsap}: IChoreographyContext) {
+        return gsap.timeline();
+      }
+    }
+
+    expect(() =>
+      createImporter({
+        operations: {ChartIntro: () => undefined},
+        choreographies: {ChartIntro},
+      })
+    ).toThrow(
+      "createImporter: 'ChartIntro' is provided more than once (as an operation and as a choreography). Every name must be unique, rename one of them."
     );
   });
 

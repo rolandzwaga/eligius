@@ -31,7 +31,7 @@ describe('loadGsap', () => {
     return {
       currentIndex: -1,
       services,
-      eventbus: {reportError} as unknown as IEventbus,
+      eventbus: {reportError, on: vi.fn()} as unknown as IEventbus,
       operations: [],
       ...scope,
     };

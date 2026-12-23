@@ -52,6 +52,11 @@ export interface ILintContext {
    * the option was left out (renderer names are then not checked)
    */
   customRenderers: ReadonlySet<string> | undefined;
+  /**
+   * Names declared through the `customChoreographies` option, `undefined`
+   * when the option was left out (choreography names are then not checked)
+   */
+  customChoreographies: ReadonlySet<string> | undefined;
 }
 
 /**
@@ -336,9 +341,21 @@ export function lintOperationList(
       );
     }
     // A host operation may replace the built-in one and have other rules
+    if (systemName === 'runChoreography' && !isCustom) {
+      lintGsapPlacement(systemName, list, operationPath, report);
+      if (context.customChoreographies !== undefined) {
+        lintChoreographyName(
+          data,
+          dataPath,
+          context.customChoreographies,
+          report
+        );
+      }
+    }
     if (systemName === 'tween' && !isCustom) {
+      lintGsapPlacement(systemName, list, operationPath, report);
       const mayReceiveTo = !flow.certain || flow.has('to');
-      lintTween(list, data, mayReceiveTo, operationPath, dataPath, report);
+      lintTween(list, data, mayReceiveTo, dataPath, report);
       if (flow.certain && !isAvailable('from') && !isAvailable('to')) {
         report(
           'E342',
@@ -601,17 +618,13 @@ function lintNavigateToRoute(
 }
 
 /**
- * E340 for a tween outside the start operations of a timeline action, E341
- * for everything in the vars that is refused whatever element is animated.
- *
- * @param mayReceiveTo - Whether an operation before it may provide `to`
+ * E340 for `tween` and `runChoreography` outside the start operations of a
+ * timeline action.
  */
-function lintTween(
+function lintGsapPlacement(
+  systemName: string,
   list: IOperationList,
-  data: Record<string, unknown> | undefined,
-  mayReceiveTo: boolean,
   operationPath: string,
-  dataPath: string,
   report: TReport
 ): void {
   if (list.owner !== 'timeline') {
@@ -619,16 +632,60 @@ function lintTween(
       'E340',
       'error',
       operationPath,
-      'tween: only works in the start operations of a timeline action, and throws in any other action.'
+      `${systemName}: only works in the start operations of a timeline action, and throws in any other action.`
     );
   } else if (list.key !== 'startOperations') {
     report(
       'E340',
       'error',
       operationPath,
-      'tween: does nothing in the end operations of a timeline action, because its run is over by then. Move it to the start operations.'
+      `${systemName}: does nothing in the end operations of a timeline action, because its run is over by then. Move it to the start operations.`
     );
   }
+}
+
+/**
+ * E321 for a literal choreography name that the host did not declare.
+ */
+function lintChoreographyName(
+  data: Record<string, unknown> | undefined,
+  dataPath: string,
+  customChoreographies: ReadonlySet<string>,
+  report: TReport
+): void {
+  const name = data?.choreography;
+  if (
+    typeof name !== 'string' ||
+    getParsedChain(name) !== null ||
+    PLACEHOLDER_PATTERN.test(name) ||
+    customChoreographies.has(name)
+  ) {
+    return;
+  }
+  const didYouMean = formatDidYouMean(
+    findClosestNames(name, [...customChoreographies])
+  );
+  report(
+    'E321',
+    'error',
+    childPath(dataPath, 'choreography'),
+    `runChoreography: choreography '${name}' is not in the customChoreographies lint option. ${didYouMean || 'Register it under choreographies and add it to customChoreographies.'}`
+  );
+}
+
+/**
+ * E341 for everything in the vars of a tween that is refused whatever element
+ * is animated.
+ *
+ * @param mayReceiveTo - Whether an operation before it may provide `to`
+ */
+function lintTween(
+  list: IOperationList,
+  data: Record<string, unknown> | undefined,
+  mayReceiveTo: boolean,
+  dataPath: string,
+  report: TReport
+): void {
   for (const key of ['from', 'to']) {
     const vars = data?.[key];
     if (

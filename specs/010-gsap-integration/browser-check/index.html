@@ -20,6 +20,8 @@
       variant=slow      a route on a timeline whose source needs delay=<ms> (default 3000) to initialise
       variant=iframe    the factory gets the window of an iframe, and the tweened elements are in that iframe
       variant=nogsap    gsap is not in the import map, as if it were not installed
+      variant=choreography  a host choreography with staggers and sequential steps
+      variant=language  a choreography under a button that switches the language
       load=0            no loadGsap in initActions (combine it with any variant)
   -->
   <!-- Not an importmap element: variant=nogsap has to leave gsap out before the browser reads the map -->
@@ -64,6 +66,14 @@
     .cells { display: grid; grid-template-columns: repeat(20, 1fr); gap: 4px; }
     .cells div { height: 24px; background: #0a58ca; }
     .video-container video { max-width: 320px; }
+    .chart { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; padding: 0.5rem; }
+    .chart h4 { flex-basis: 100%; margin: 0 0 1.5rem; }
+    .bar { width: 32px; background: #c60; }
+    .heading { display: inline-block; }
+    .heading h2 { margin: 0 0 4px; white-space: nowrap; }
+    .underline { height: 6px; background: #1a7f37; transform-origin: left; }
+    .marker { width: 0; height: 6px; margin-top: 1rem; background: #0a58ca; }
+    .badge { display: inline-block; width: 24px; height: 24px; margin-top: 0.5rem; background: #b00020; color: #fff; text-align: center; }
     iframe { width: 100%; height: 160px; border: 2px solid #c60; }
     .controls { margin: 0.75rem 0; }
     .controls button, .controls input { margin: 0.2rem; }
@@ -130,6 +140,35 @@
 
     const {EligiusResourceImporter, EngineFactory, RafPositionSource} = await import('eligius');
     const {default: $} = await import('jquery');
+
+    // ---------------------------------------------------------- choreographies
+
+    /** Checklist item 9: staggers, sequential steps, and a step that comes back to a property after a gap. */
+    class ChartIntro {
+      build({gsap, element, options}) {
+        return gsap
+          .timeline()
+          .from('.bar', {scaleY: 0, transformOrigin: 'bottom', stagger: 0.3, duration: 1})
+          .to(element, {backgroundColor: String(options.color), duration: 0.8})
+          .to('.bar', {y: -20, opacity: 0.8, stagger: 0.2, duration: 0.6})
+          .fromTo('.bar', {opacity: 0.3}, {opacity: 1, duration: 0.8, immediateRender: false}, '+=0.8')
+          .to('.bar', {y: 0, duration: 0.5})
+          .from('h4', {x: 120, opacity: 0, duration: 0.6}, '<');
+      }
+    }
+
+    /** Checklist item 10: the marker and the badge use a width that is measured when the choreography is built. */
+    class TitleMarker {
+      build({gsap, element}) {
+        const width = element.querySelector('h2 span').offsetWidth;
+        return gsap
+          .timeline({defaults: {ease: 'none', duration: 6}})
+          .to('.marker', {width}, 0)
+          .to('.badge', {x: width, rotation: 360}, 0)
+          // follows the text by itself: the underline is as wide as the title
+          .from('.underline', {scaleX: 0}, 0);
+      }
+    }
 
     // ---------------------------------------------------------------- variants
 
@@ -235,6 +274,34 @@
         frameLayout: box,
         timelines: [{uri: 'main', duration: 10, tweens: [boxTween]}],
       },
+      choreography: {
+        items: '9',
+        info: 'A host choreography from 1 to 9 s: the bars rise one after another, the background changes, the bars move up, fade in again after a gap and move back while the caption slides in.',
+        layout:
+          '<div class="chart" data-track="chart"><h4 data-track="caption">Sales per quarter</h4>' +
+          [60, 110, 80, 130, 100].map(height => `<div class="bar" data-track="bar" style="height: ${height}px"></div>`).join('') +
+          '</div>',
+        timelines: [{
+          uri: 'main', duration: 10,
+          tweens: [{name: 'Chart', start: 1, end: 9, track: 'chart', choreography: 'ChartIntro', options: {color: '#224466'}}],
+        }],
+      },
+      language: {
+        items: '10',
+        info: 'A choreography from 1 to 9 s. Underline: follows the width of the title. Marker and badge: use the measured width, which is measured again when the language changes.',
+        layout:
+          '<div data-track="banner"><div class="heading"><h2><span data-track="headline"></span></h2>' +
+          '<div class="underline" data-track="underline"></div></div><div class="marker" data-track="marker"></div>' +
+          '<div class="badge" data-track="badge">!</div></div>',
+        locales: {
+          'en-US': {headline: 'Sales'},
+          'nl-NL': {headline: 'Verkoopcijfers per kwartaal'},
+        },
+        timelines: [{
+          uri: 'main', duration: 10,
+          tweens: [{name: 'Marker', start: 1, end: 9, track: 'banner', choreography: 'TitleMarker'}],
+        }],
+      },
       nogsap: {
         items: '7',
         info: 'gsap cannot be imported. The box must keep its authored style while the timeline plays.',
@@ -287,7 +354,7 @@
     function createConfiguration(id, timelines, videoSource) {
       const isFresh = id === 'fresh';
       let actionCount = 0;
-      const toAction = ({name, start, end, track, from, to}) => {
+      const toAction = ({name, start, end, track, from, to, choreography, options}) => {
         const actionId = `${id}-${actionCount++}`;
         return {
           id: actionId,
@@ -299,7 +366,9 @@
               systemName: variant.frameLayout ? 'selectFrameElement' : 'selectElement',
               operationData: {selector: `[data-track="${track}"]`},
             },
-            {id: `${actionId}-tween`, systemName: 'tween', operationData: {...(from && {from}), ...(to && {to})}},
+            choreography
+              ? {id: `${actionId}-run`, systemName: 'runChoreography', operationData: {choreography, ...(options && {options})}}
+              : {id: `${actionId}-tween`, systemName: 'tween', operationData: {...(from && {from}), ...(to && {to})}},
           ],
           endOperations: [],
         };
@@ -320,13 +389,38 @@
         };
       };
 
+      const initActions = loadsGsap || isFresh
+        ? [{
+            id: `${id}-load`,
+            name: 'LoadGsap',
+            startOperations: [{id: `${id}-load-1`, systemName: 'loadGsap', operationData: {}}],
+            endOperations: [],
+          }]
+        : [];
+      if (variant.locales) {
+        initActions.push({
+          id: `${id}-headline`,
+          name: 'Headline',
+          startOperations: [
+            {id: `${id}-headline-1`, systemName: 'selectElement', operationData: {selector: `#stage-${id} [data-track="headline"]`}},
+            {id: `${id}-headline-2`, systemName: 'getControllerInstance', operationData: {systemName: 'LabelController'}},
+            {id: `${id}-headline-3`, systemName: 'addControllerToElement', operationData: {translationKey: 'headline'}},
+          ],
+          endOperations: [],
+        });
+      }
+
       return {
         id: `gsap-browser-check-${id}`,
         engine: {systemName: 'EligiusEngine'},
         containerSelector: `#root-${id}`,
         cssFiles: [],
         language: 'en-US',
-        availableLanguages: [{id: 'l1', languageCode: 'en-US', label: 'English'}],
+        availableLanguages: [
+          {id: 'l1', languageCode: 'en-US', label: 'English'},
+          ...(variant.locales ? [{id: 'l2', languageCode: 'nl-NL', label: 'Nederlands'}] : []),
+        ],
+        ...(variant.locales && {locales: variant.locales}),
         layoutTemplate:
           `<div id="stage-${id}" class="stage">${variant.layout}</div>` +
           `<div id="video-${id}" class="video-container"></div>`,
@@ -344,14 +438,7 @@
             },
           }),
         },
-        initActions: loadsGsap || isFresh
-          ? [{
-              id: `${id}-load`,
-              name: 'LoadGsap',
-              startOperations: [{id: `${id}-load-1`, systemName: 'loadGsap', operationData: {}}],
-              endOperations: [],
-            }]
-          : [],
+        initActions,
         actions: [],
         eventActions: [],
         timelines: timelines.map(toTimeline),
@@ -383,7 +470,8 @@
         };
       }
 
-      const factory = new EngineFactory(new CheckPageImporter({operations}), engineWindow, {
+      const importer = new CheckPageImporter({operations, choreographies: {ChartIntro, TitleMarker}});
+      const factory = new EngineFactory(importer, engineWindow, {
         // An iframe made from srcdoc has no URL to keep in step
         routeHistory: Boolean(variant.routes) && id === 'main',
         input: {playToggle: false},
@@ -464,6 +552,9 @@
           (a, b) => Number(b.uri === currentTimelineUri) - Number(a.uri === currentTimelineUri)
         );
         fresh = await createEngine('fresh', timelines);
+        if (variant.locales) {
+          fresh.eventbus.broadcast('language-change', [language]);
+        }
         await fresh.engine.seek(position);
         await nextFrame();
         expected = fresh.elements.map(styleOf);
@@ -500,6 +591,7 @@
     // ---------------------------------------------------------------- read-out
 
     let main;
+    let language = 'en-US';
     let frameReport = '';
 
     function render() {
@@ -700,6 +792,13 @@
         addButton('open the deep link #/middle', () => {
           history.replaceState(null, '', '#/middle');
           location.reload();
+        });
+      }
+      if (variant.locales) {
+        addButton('switch language', () => {
+          language = language === 'en-US' ? 'nl-NL' : 'en-US';
+          main.eventbus.broadcast('language-change', [language]);
+          log(`language-change(${language})`);
         });
       }
       if (variantName === 'many') {

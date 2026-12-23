@@ -2,6 +2,7 @@ import * as controllerImports from '@controllers/index.ts';
 import {EligiusResourceImporter} from '@importer/eligius-resource-importer.ts';
 import * as operationImports from '@operation/index.ts';
 import * as providerImports from '@timelineproviders/index.ts';
+import type {IChoreographyContext} from '@util/gsap/types.ts';
 import {beforeEach, describe, expect, type TestContext, test} from 'vitest';
 
 type EligiusResourceImporterSuiteContext = {
@@ -508,5 +509,141 @@ describe('EligiusResourceImporter renderers', () => {
 
   test('given no registrations, when the renderer names are listed, then the list is empty', () => {
     expect(new EligiusResourceImporter().getRendererNames()).toEqual([]);
+  });
+});
+
+class ChartIntro {
+  build({gsap}: IChoreographyContext) {
+    return gsap.timeline();
+  }
+}
+
+describe('EligiusResourceImporter choreographies', () => {
+  test('given a registered choreography class, when the importer is constructed, then getChoreographyNames lists it and import returns it', () => {
+    // given
+    const importer = new EligiusResourceImporter({
+      choreographies: {ChartIntro},
+    });
+
+    // test + expect
+    expect(importer.getChoreographyNames()).toEqual(['ChartIntro']);
+    expect(importer.import('ChartIntro')).toEqual({ChartIntro});
+  });
+
+  test('given a registered choreography, when the other names are listed, then none of the lists contains it', () => {
+    // given
+    const importer = new EligiusResourceImporter({
+      choreographies: {ChartIntro},
+    });
+
+    // test + expect
+    expect(importer.getOperationNames()).not.toContain('ChartIntro');
+    expect(importer.getControllerNames()).not.toContain('ChartIntro');
+    expect(importer.getProviderNames()).not.toContain('ChartIntro');
+    expect(importer.getFunctionNames()).not.toContain('ChartIntro');
+    expect(importer.getRendererNames()).not.toContain('ChartIntro');
+  });
+
+  test('given no registrations, when the choreography names are listed, then the list is empty', () => {
+    expect(new EligiusResourceImporter().getChoreographyNames()).toEqual([]);
+  });
+
+  test('given a plain function registered as a choreography, when the importer is constructed, then it throws that it must be a choreography class', () => {
+    // test + expect
+    expect(
+      () =>
+        new EligiusResourceImporter({
+          choreographies: {ChartIntro: (() => undefined) as any},
+        })
+    ).toThrowError(
+      'EligiusResourceImporter: registrations.choreographies.ChartIntro must be a choreography class, got a function.'
+    );
+  });
+
+  test('given a choreography class without build, when the importer is constructed, then it throws naming the missing method', () => {
+    // given
+    class NoBuild {
+      play() {}
+    }
+
+    // test + expect
+    expect(
+      () =>
+        new EligiusResourceImporter({
+          choreographies: {ChartIntro: NoBuild as any},
+        })
+    ).toThrowError(
+      "EligiusResourceImporter: registrations.choreographies.ChartIntro must implement IChoreography: it has no 'build' method."
+    );
+  });
+
+  test('given a choreography whose build is an arrow-function class field, when the importer is constructed, then it throws because the prototype has no build', () => {
+    // given
+    class FieldBuild {
+      build = () => undefined;
+    }
+
+    // test + expect
+    expect(
+      () =>
+        new EligiusResourceImporter({
+          choreographies: {ChartIntro: FieldBuild as any},
+        })
+    ).toThrowError(
+      "EligiusResourceImporter: registrations.choreographies.ChartIntro must implement IChoreography: it has no 'build' method."
+    );
+  });
+
+  test('given a choreography class that inherits build, when the importer is constructed, then it is accepted', () => {
+    // given
+    class SlowIntro extends ChartIntro {}
+
+    // test
+    const importer = new EligiusResourceImporter({choreographies: {SlowIntro}});
+
+    // expect
+    expect(importer.getChoreographyNames()).toEqual(['SlowIntro']);
+  });
+
+  test.each([true, false])(
+    'given a choreography under a built-in name and override %s, when the importer is constructed, then it throws because override does not apply to choreographies',
+    override => {
+      // test + expect
+      expect(
+        () =>
+          new EligiusResourceImporter({
+            choreographies: {selectElement: ChartIntro},
+            override,
+          })
+      ).toThrowError(
+        "EligiusResourceImporter: registrations.choreographies.selectElement uses the built-in name 'selectElement'; override does not apply to choreographies, rename it."
+      );
+    }
+  );
+
+  test('given the same name under renderers and choreographies, when the importer is constructed, then it throws that the name is registered more than once', () => {
+    // test + expect
+    expect(
+      () =>
+        new EligiusResourceImporter({
+          renderers: {Intro: GlobeRenderer},
+          choreographies: {Intro: ChartIntro},
+          override: true,
+        })
+    ).toThrowError(
+      "EligiusResourceImporter: 'Intro' is registered more than once (as a renderer and as a choreography). Every registered name must be unique, rename one of them."
+    );
+  });
+
+  test('given a misspelled choreography name, when import is called, then the did-you-mean hint suggests the registered name', () => {
+    // given
+    const importer = new EligiusResourceImporter({
+      choreographies: {ChartIntro},
+    });
+
+    // test + expect
+    expect(() => importer.import('ChartIntor')).toThrowError(
+      "EligiusResourceImporter: unknown system name 'ChartIntor'. Did you mean 'ChartIntro'?"
+    );
   });
 });

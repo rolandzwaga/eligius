@@ -7,6 +7,7 @@
 - `ITimelineAction` has a new required member, `addRunCleanup(runId, cleanup)`. Hand-written timeline actions (test doubles) must implement it; `TimelineAction` does.
 - `IEngineServices` has two new required members, `getPosition()` and `onDispose(callback)`. Hand-written services objects (test doubles, scopes built by hand) must implement them; `createUnavailableServices()` and `createDefaultScope()` supply throwing ones.
 - `tween` and `loadGsap` are new built-in operation names. A host operation with one of those names must be renamed or registered with `override: true`.
+- New built-in operation `runChoreography`. A host operation registered under that name with `EligiusResourceImporter` is now rejected unless `override: true` is passed. Rename it, or override the built-in on purpose.
 
 ### Added
 
@@ -21,6 +22,14 @@
 - `services.getPosition()` returns the engine's position at the moment of the call, so an operation or controller can draw its first picture without waiting for a frame.
 
 - `services.onDispose(callback)` registers a function that is called once when the engine's services are disposed (after the engine was destroyed, or when creating it failed), and returns a function that removes it. The callbacks run in registration order, before the parameter registry is disposed. One that throws is logged with `console.error`, and the others still run.
+
+- Operation `runChoreography` (`choreography`, `options`) for the start operations of a timeline action: it builds the GSAP animation of a registered choreography for the selected elements and shows it at the timeline position, with the same timing, lifetime and loading behaviour as `tween`. Property chains in `options` are resolved, and `build` gets a frozen copy. Callbacks never fire, and `clearProps`, `repeatRefresh` and `.addPause()` have no effect. A tween or timeline that `build` creates but leaves out of the animation it returns is an error, because it would run on GSAP's own clock. When the action ends, or when `build` throws, the elements get exactly the inline styles and attributes back that the animation changed. While a choreography is shown, no `tween` or other choreography writes the selected elements or anything inside them: the one of the action with the earlier start goes first, and the conflict is reported.
+
+- GSAP timelines written in host code can be registered by name: `new EligiusResourceImporter({choreographies: {ChartIntro}})` or `createImporter({choreographies: {ChartIntro}})`. A choreography is a class with a `build(context)` method that returns a GSAP tween or timeline. Names are unique across all registration maps, and `override` never applies: a choreography cannot replace a built-in. `getChoreographyNames()` on both importers (optional on `IResourceImporter`) lists them, and a choreography named as an operation or timeline provider `systemName` is rejected with a message that says where it belongs. `eligius` and `eligius/runtime` export the types `IChoreography`, `IChoreographyContext`, `TChoreographyClass`, `IGsapAnimation`, `IGsapTimeline`, `IGsapContext`, `IGsapCore`, `TGsapVars`, `TGsapTarget`, `TGsapPosition` and `TGsapTimelineChild`; none of them needs the `gsap` package.
+
+- `eligius/lint` checks `runChoreography`. With the new option `customChoreographies`, the names the host registers under `choreographies`, a literal `choreography` outside that list is `E321`, with the closest name as a suggestion; without the option the names are not checked. A declared choreography named as an operation or timeline provider `systemName` gets the runtime's message as `E001`. `E340` now also reports a `runChoreography` outside the start operations of a timeline action.
+
+- After a `language-change`, every `tween` and choreography that is shown is built again in the next display frame, when the labels have their new text. So a width measured from a text, and an animated element inside a translated text, are right again at once, also while the engine is paused.
 
 - [GSAP](https://gsap.com) (`gsap` `^3.15.1`) is an optional peer dependency. It is never bundled, and no entry imports it when it is loaded. GSAP has its own licence, which is not an open source licence: https://gsap.com/standard-license.
 

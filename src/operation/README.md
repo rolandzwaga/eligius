@@ -123,6 +123,8 @@ This is a list of all the available operations with links to their respective do
 
 - [requestAction](https://rolandzwaga.github.io/eligius/variables/requestAction.html "This operation requests an action instance with the specified name and assigns it to the `actionInstance` property on the current operation data.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/request-action.json))
 
+- [runChoreography](https://rolandzwaga.github.io/eligius/variables/runChoreography.html "Shows a GSAP animation that host code builds, driven by the timeline position. Use it for what the `tween` operation cannot say in JSON, such as a sequence of steps.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/run-choreography.json))
+
 - [saveToStorage](https://rolandzwaga.github.io/eligius/variables/saveToStorage.html "Saves data to browser storage (localStorage or sessionStorage).") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/save-to-storage.json))
 
 - [scrollToElement](https://rolandzwaga.github.io/eligius/variables/scrollToElement.html "Scrolls the viewport to bring the selected element into view.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/scroll-to-element.json))

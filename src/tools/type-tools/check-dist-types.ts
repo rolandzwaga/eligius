@@ -9,9 +9,9 @@
  *
  * - `metadata` and `configuration-api` must work WITHOUT lottie-web, jquery and
  *   `@types/jquery`.
- * - The main entry must work with `@types/jquery` and WITHOUT lottie-web.
- * - The runtime entry must work with `@types/jquery` and WITHOUT lottie-web, and
- *   must not expose the fluent API or `EligiusResourceImporter`.
+ * - The main entry must work with `@types/jquery` and WITHOUT lottie-web and gsap.
+ * - The runtime entry must work with `@types/jquery` and WITHOUT lottie-web and
+ *   gsap, and must not expose the fluent API or `EligiusResourceImporter`.
  * - All entries together, with `@types/jquery`, must not conflict.
  *
  * Each scenario runs once with `moduleResolution: NodeNext` and once with
@@ -124,10 +124,15 @@ import {
 } from 'eligius';
 import type {
   IAddClassOperationData,
+  IChoreography,
+  IChoreographyContext,
+  IGsapAnimation,
+  IGsapCore,
   ILottieControllerMetadata,
   INavigateOptions,
   INavigateToRouteOperationData,
   IResolvedRoute,
+  TChoreographyClass,
   TRouteChangeCause,
   TRouteHistoryMode,
   VideoPositionSourceConfig,
@@ -179,6 +184,32 @@ const adapter = new RouteHistoryAdapter(engine, window, {prefix: '#/'});
 const routeData: INavigateToRouteOperationData = {routeName: 'intro'};
 const routeOperation: typeof navigateToRoute = navigateToRoute;
 
+// Choreographies (4.7.0) type-check without gsap, and 'gsap' is not any
+class ChartIntro implements IChoreography {
+  build({gsap, element, elements, options, duration}: IChoreographyContext): IGsapAnimation {
+    return gsap
+      .timeline()
+      .from(elements, {opacity: 0, duration: duration ?? 1})
+      .to(element, {backgroundColor: String(options.color), duration: 0.4});
+  }
+}
+// A host that emits declarations has to be able to name the inferred type
+export class FadeIn implements IChoreography {
+  build({gsap, elements}: IChoreographyContext) {
+    return gsap.timeline().from(elements, {opacity: 0, duration: 1});
+  }
+}
+class NoResult {
+  build(): void {}
+}
+const gsapIsTyped: IsAny<IChoreographyContext['gsap']> = false;
+const defaultGsap: IGsapCore | undefined = undefined;
+const choreographyClass: TChoreographyClass = ChartIntro;
+const choreographyImporter = new EligiusResourceImporter({choreographies: {ChartIntro}});
+const choreographyNames: string[] = choreographyImporter.getChoreographyNames();
+// @ts-expect-error build must return an animation
+const badImporter = new EligiusResourceImporter({choreographies: {NoResult}});
+
 export {
   data,
   factory,
@@ -196,6 +227,11 @@ export {
   adapter,
   routeData,
   routeOperation,
+  gsapIsTyped,
+  defaultGsap,
+  choreographyClass,
+  choreographyNames,
+  badImporter,
 };
 `;
 
@@ -210,20 +246,35 @@ import {
   selectElement,
   SimplePlaylist,
 } from 'eligius/runtime';
-import type {IImporterResources, IResourceImporter, IRouteHistoryOptions} from 'eligius/runtime';
+import type {
+  IChoreography,
+  IChoreographyContext,
+  IImporterResources,
+  IResourceImporter,
+  IRouteHistoryOptions,
+} from 'eligius/runtime';
 import {navigateToRoute, RouteHistoryAdapter} from 'eligius/runtime';
 
 ${IS_ANY}
+
+// Choreographies (4.7.0) type-check without gsap
+export class ChartIntro implements IChoreography {
+  build({gsap, element}: IChoreographyContext) {
+    return gsap.timeline().to(element, {opacity: 0, duration: 1});
+  }
+}
 
 const resources: IImporterResources = {
   operations: {selectElement, addClass, navigateToRoute},
   controllers: {LabelController},
   providers: {RafPositionSource, DomContainerProvider, SimplePlaylist},
   templates: {layout: '<div></div>'},
+  choreographies: {ChartIntro},
 };
 const importer: IResourceImporter = createImporter(resources);
 const factory = new EngineFactory(importer, window, {routeHistory: true});
 const names: string[] = importer.getOperationNames();
+const choreographyNames: string[] | undefined = importer.getChoreographyNames?.();
 const historyOptions: IRouteHistoryOptions = {prefix: '#!/'};
 const adapterClass: typeof RouteHistoryAdapter = RouteHistoryAdapter;
 
@@ -243,6 +294,7 @@ export {
   selectedIsTyped,
   historyOptions,
   adapterClass,
+  choreographyNames,
 };
 `;
 
@@ -302,6 +354,8 @@ type TScenario = {
   lib: string[];
   /** Packages copied from the repo's node_modules into the fixture */
   packages: string[];
+  /** Also reports the types that a consumer that emits declarations cannot name */
+  declaration?: boolean;
 };
 
 const scenarios: TScenario[] = [
@@ -326,12 +380,14 @@ const scenarios: TScenario[] = [
   {
     name: 'main, @types/jquery, no lottie-web',
     source: mainConsumer,
+    declaration: true,
     lib: ['ES2022', 'DOM', 'DOM.Iterable'],
     packages: ['@types/jquery'],
   },
   {
     name: 'runtime, @types/jquery, no lottie-web',
     source: runtimeConsumer,
+    declaration: true,
     lib: ['ES2022', 'DOM', 'DOM.Iterable'],
     packages: ['@types/jquery'],
   },
@@ -392,6 +448,7 @@ function createFixture(
           lib: scenario.lib,
           strict: true,
           noEmit: true,
+          declaration: scenario.declaration ?? false,
           skipLibCheck: false,
           types: [],
         },

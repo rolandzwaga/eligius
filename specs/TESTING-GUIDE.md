@@ -512,7 +512,7 @@ Fixtures:
 
 - `gsap-factory.ts`: `createRecordingTweenLayer()` records what the tween registry asks of a layer.
 - `gsap-example-configurations.ts`: the configurations the README shows. Keep both equal; `src/test/unit/lint/gsap-examples.spec.ts` lints and validates them.
-- `tween-engine-factory.ts`: `createTweenConfiguration()` and a harness for real engines with tween actions (`src/test/integration/gsap-tween.spec.ts`, `gsap-tween-path-independence.spec.ts`; `GSAP_PATH_RUNS` and `GSAP_PATH_SEED` override the property test).
+- `tween-engine-factory.ts`: `createTweenConfiguration()` and a harness for real engines with `tween` and `runChoreography` actions (`src/test/integration/gsap-tween.spec.ts`, `gsap-choreography.spec.ts`, `gsap-tween-path-independence.spec.ts`; `GSAP_PATH_RUNS` and `GSAP_PATH_SEED` override that property test and the one in `src/test/unit/util/gsap/choreography-path-independence.spec.ts`).
 
 Leak check: `gsap.globalTimeline.getChildren()` is empty after an action ended and after the engine was destroyed.
 

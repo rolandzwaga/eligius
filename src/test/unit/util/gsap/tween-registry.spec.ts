@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import type {ITimelineAction} from '@action/types.ts';
+import {Eventbus} from '@eventbus/index.ts';
 import {createMockTimelineAction} from '@test/fixtures/action-factory.ts';
 import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {createRecordingTweenLayer} from '@test/fixtures/gsap-factory.ts';
@@ -32,6 +33,7 @@ function createBinding(action: ITimelineAction) {
   const build = vi.fn(() => layer);
   const onError = vi.fn<(error: Error) => void>();
   const binding: ITweenBinding = {
+    operationName: 'tween',
     action,
     runId: action.runId,
     claims: [],
@@ -722,6 +724,116 @@ describe('tween registry', () => {
     });
   });
 
+  describe('rebuild', () => {
+    /** Two bound actions at position 5; `log` tells what happened since */
+    function createTwoLayers() {
+      const services = createMockServices({position: 5});
+      const registry = getTweenRegistry(services);
+      const log: string[] = [];
+      const bind = (name: string, start: number) => {
+        const created = createBinding(createStartedAction(start, 10, name));
+        created.build.mockImplementation(() => {
+          log.push(`build ${name}`);
+          const layer = createRecordingTweenLayer();
+          vi.spyOn(layer, 'render').mockImplementation(time => {
+            log.push(`render ${name} ${time}`);
+          });
+          vi.spyOn(layer, 'revert').mockImplementation(() => {
+            log.push(`revert ${name}`);
+          });
+          return layer;
+        });
+        registry.bind(created.binding);
+        return created;
+      };
+      const first = bind('A', 1);
+      const second = bind('B', 2);
+      log.length = 0;
+      services.requestFrame.mockClear();
+      return {services, registry, log, first, second};
+    }
+
+    test('given two layers, when a rebuild is asked twice, then the next frame reverts them, the last built first, and builds each once for its position', () => {
+      const {services, registry, log} = createTwoLayers();
+
+      registry.rebuild();
+      registry.rebuild();
+      expect(log).toEqual([]);
+      expect(services.requestFrame).toHaveBeenCalled();
+
+      // a plain frame without a delta, as while nothing moves
+      services.emitFrame({position: 6});
+      services.emitFrame({position: 6, positionDelta: 0});
+
+      expect(log.filter(entry => !entry.startsWith('render'))).toEqual([
+        'revert B',
+        'revert A',
+        'build A',
+        'build B',
+      ]);
+      expect(log).toContain('render A 5');
+      expect(log).toContain('render B 4');
+    });
+
+    test('given no bindings, when a rebuild is asked, then no frame is requested', () => {
+      const services = createMockServices({position: 5});
+
+      getTweenRegistry(services).rebuild();
+
+      expect(services.requestFrame).not.toHaveBeenCalled();
+    });
+
+    test('given a build that fails the second time, when rebuilt, then it is reported once and the other layer stays', () => {
+      const {services, registry, first, second} = createTwoLayers();
+      const error = new Error('no title');
+      first.build.mockImplementation(() => {
+        throw error;
+      });
+
+      registry.rebuild();
+      services.emitFrame({position: 6});
+
+      expect(first.onError).toHaveBeenCalledExactlyOnceWith(error);
+      expect(second.onError).not.toHaveBeenCalled();
+      expect(registry.bindingCount).toBe(1);
+    });
+
+    test('given two bindings in conflict, when rebuilt, then the same one is shown and nothing is reported again', () => {
+      const services = createMockServices({position: 5});
+      const registry = getTweenRegistry(services);
+      const element = document.createElement('p');
+      const claims = [{element, subtree: true, properties: 'all' as const}];
+      const shown = createBinding(createStartedAction(1, 10, 'A'));
+      const waiting = createBinding(createStartedAction(2, 10, 'B'));
+      registry.bind({...shown.binding, claims});
+      registry.bind({...waiting.binding, claims});
+      waiting.onError.mockClear();
+
+      registry.rebuild();
+      services.emitFrame({position: 6});
+
+      expect(shown.build).toHaveBeenCalledTimes(2);
+      expect(waiting.build).not.toHaveBeenCalled();
+      expect(waiting.onError).not.toHaveBeenCalled();
+    });
+
+    test('given a followed eventbus, when the language changes, then the layers are rebuilt until the services are disposed', () => {
+      const {services, registry, log} = createTwoLayers();
+      const eventbus = new Eventbus();
+      registry.followLanguage(eventbus);
+      registry.followLanguage(eventbus);
+
+      eventbus.broadcast('language-change', ['nl-NL']);
+      services.emitFrame({position: 6});
+      expect(log.filter(entry => entry === 'build A')).toHaveLength(1);
+
+      services.dispose();
+      services.requestFrame.mockClear();
+      eventbus.broadcast('language-change', ['en-US']);
+      expect(services.requestFrame).not.toHaveBeenCalled();
+    });
+  });
+
   describe('dispose', () => {
     test('given bound layers, when the services are disposed, then every layer is reverted and a later bind does nothing', () => {
       const services = createMockServices({position: 3});
@@ -810,6 +922,7 @@ describe('tween registry', () => {
       '@/engine-services.ts',
       '@/types.ts',
       '@action/types.ts',
+      '@eventbus/types.ts',
     ]);
     // every import is a type import, so the module pulls in nothing at all
     expect(

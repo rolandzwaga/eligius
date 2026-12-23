@@ -349,7 +349,7 @@
     {
       "number": 2,
       "name": "Host choreographies",
-      "goal": "Host code registers GSAP timelines by name on the importer, a timeline action scrubs them with the same exactness and lifetime as a tween, and the linter checks the names. Releasable as 4.8.0.",
+      "goal": "Host code registers GSAP timelines by name on the importer, a timeline action scrubs them with the same exactness and lifetime as a tween, and the linter checks the names. Part of 4.7.0.",
       "estimate": "2 days for one developer with an AI assistant (5 increments, none hard)",
       "increments": [
         {
@@ -461,10 +461,10 @@
         },
         {
           "id": "2.5",
-          "name": "Documentation, hand-off and release 4.8.0",
+          "name": "Documentation, hand-off and release 4.7.0",
           "idea": "shared",
           "tier": "mechanical",
-          "description": "README: the 'Extending Eligius' table gains choreographies; a section with the build contract (no side effects, only the element and what is inside it, callbacks never fire, no two tweens overlapping in time on one property, with the measured 0.75 against 0.5 example), the TypeScript alias for typeof gsap, plugins through gsap.registerPlugin on the received instance, E321. CHANGELOG 4.8.0 ('### Breaking': runChoreography; '### Added'). CLAUDE.md: importer text, the operation, the lint option and code. Checklist items 9 and 10 with a page variant. Hand-off: the phase 2 items. Set the version to 4.8.0.",
+          "description": "README: the 'Extending Eligius' table gains choreographies; a section with the build contract (no side effects, only the element and what is inside it, callbacks never fire, no two tweens overlapping in time on one property, with the measured 0.75 against 0.5 example), the TypeScript alias for typeof gsap, plugins through gsap.registerPlugin on the received instance, E321. CHANGELOG 4.7.0 ('### Breaking': runChoreography; '### Added'). CLAUDE.md: importer text, the operation, the lint option and code. Checklist items 9 and 10 with a page variant. Hand-off: the phase 2 items. Set the version to 4.7.0.",
           "files": [
             "README.md",
             "CHANGELOG.md",
@@ -478,14 +478,14 @@
           "tests": [
             "No new spec: operations-readme.spec.ts and gsap-examples.spec.ts cover the documentation"
           ],
-          "exit_criteria": "All gates green after npm run build; checklist items 9 and 10 are recorded."
+          "exit_criteria": "All gates green after npm run build; checklist items 9 and 10 and their empty result rows are in the checklist (the owner runs them and fills in the results)."
         }
       ]
     },
     {
       "number": 3,
       "name": "Jump events and the Flip recipe",
-      "goal": "Host code can bracket every seek, navigation and timeline switch, and a tested recipe uses that to morph the layout with Flip across navigations, on one timeline and across timelines. Releasable as 4.9.0.",
+      "goal": "Host code can bracket every seek, navigation and timeline switch, and a tested recipe uses that to morph the layout with Flip across navigations, on one timeline and across timelines. Part of 4.7.0.",
       "estimate": "2.5 days for one developer with an AI assistant (6 increments, 3 of them hard), plus one owner browser session of about one hour",
       "increments": [
         {
@@ -596,10 +596,10 @@
         },
         {
           "id": "3.6",
-          "name": "Documentation, hand-off and release 4.9.0",
+          "name": "Documentation, hand-off and release 4.7.0",
           "idea": "shared",
           "tier": "mechanical",
-          "description": "README: jumpStart and jumpEnd in the engine event table with the guarantee and the list of what is not a jump (loop wrap, stop, pause, keyboard and scroll moves); a section 'Animated jumps with Flip' with where the recipe is (node_modules/eligius/src/recipes/gsap/flip-jumps.ts), the data-flip-id rules, the kinds option, the limits (asynchronous operations, a video that must start, flip a wrapper and tween a child, no exit animations, the deep link at page load depends on when connect is called), and the operation pair with its synchronous rule. CHANGELOG 4.9.0 ('### Added'). CLAUDE.md: the events, src/recipes, the fake Flip. specs/TESTING-GUIDE.md: createFakeFlip. Hand-off: the phase 3 items. Set the version to 4.9.0.",
+          "description": "README: jumpStart and jumpEnd in the engine event table with the guarantee and the list of what is not a jump (loop wrap, stop, pause, keyboard and scroll moves); a section 'Animated jumps with Flip' with where the recipe is (node_modules/eligius/src/recipes/gsap/flip-jumps.ts), the data-flip-id rules, the kinds option, the limits (asynchronous operations, a video that must start, flip a wrapper and tween a child, no exit animations, the deep link at page load depends on when connect is called), and the operation pair with its synchronous rule. CHANGELOG 4.7.0 ('### Added'). CLAUDE.md: the events, src/recipes, the fake Flip. specs/TESTING-GUIDE.md: createFakeFlip. Hand-off: the phase 3 items. Set the version to 4.7.0.",
           "files": [
             "README.md",
             "CHANGELOG.md",
@@ -610,7 +610,7 @@
             "package-lock.json"
           ],
           "tests": ["No new spec: documentation only"],
-          "exit_criteria": "All gates green. Checklist items 11 to 16 exist in browser-checklist.md with empty result cells: running them is the owner's step before 4.9.0 is published, not part of this increment."
+          "exit_criteria": "All gates green. Checklist items 11 to 16 exist in browser-checklist.md with empty result cells: running them is the owner's step before 4.7.0 is published, not part of this increment."
         }
       ]
     },
@@ -640,7 +640,7 @@
     {
       "number": 5,
       "name": "ScrollTrigger position source recipe",
-      "goal": "Only when browser-gate.md records a pass: a tested host position source with exact seeks and the options the gate kept. Releasable as 4.10.0. If the gate failed, this phase is not run and I4 is recorded as dropped in specs/010-gsap-integration/README.md.",
+      "goal": "Only when browser-gate.md records a pass: a tested host position source with exact seeks and the options the gate kept. Part of 4.7.0. If the gate failed, this phase is not run and I4 is recorded as dropped in specs/010-gsap-integration/README.md.",
       "estimate": "2.5 days for one developer with an AI assistant (5 increments, 2 of them hard), plus one owner browser session of about one hour",
       "increments": [
         {
@@ -732,10 +732,10 @@
         },
         {
           "id": "5.5",
-          "name": "Documentation, browser check, hand-off and release 4.10.0",
+          "name": "Documentation, browser check, hand-off and release 4.7.0",
           "idea": "shared",
           "tier": "mechanical",
-          "description": "README section on the recipe: when ScrollPositionSource with CSS position: sticky is enough, registration through providers, the kept options, one scroller per timeline, no iframe window, the page-wide listeners GSAP keeps, the limits recorded by the gate. Add a scroll variant to the browser page and checklist items 18 and 19. CHANGELOG 4.10.0 ('### Added': providers on EligiusResourceImporter, the recipe). CLAUDE.md. Hand-off: the phase 5 items. Write the verdict for I4 into specs/010-gsap-integration/README.md. Set the version to 4.10.0.",
+          "description": "README section on the recipe: when ScrollPositionSource with CSS position: sticky is enough, registration through providers, the kept options, one scroller per timeline, no iframe window, the page-wide listeners GSAP keeps, the limits recorded by the gate. Add a scroll variant to the browser page and checklist items 18 and 19. CHANGELOG 4.7.0 ('### Added': providers on EligiusResourceImporter, the recipe). CLAUDE.md. Hand-off: the phase 5 items. Write the verdict for I4 into specs/010-gsap-integration/README.md. Set the version to 4.7.0.",
           "files": [
             "README.md",
             "CHANGELOG.md",
@@ -766,7 +766,7 @@
     "Before phase 2: the registration name `choreographies`, the operation name `runChoreography`, and an own registration kind instead of the existing `functions` map.",
     "Before phase 3: I5 ships as jump events plus a recipe that the host copies, not as a built-in FlipController (which Eligian could use directly), and a plain seek() does not flip unless the host adds 'seek' to `kinds`.",
     "I4: agree that the browser gate (phase 4) decides, and that dropping I4 is an accepted outcome when ScrollPositionSource with CSS position: sticky is judged good enough.",
-    "Release rhythm: one minor version per phase (4.7.0, 4.8.0, 4.9.0, 4.10.0; recommended) or one release at the end.",
+    "Release rhythm: one minor version per phase (4.7.0, 4.7.0, 4.7.0, 4.7.0; recommended) or one release at the end.",
     "Licence: confirm the README wording, and check the position of standalone Eligian bundles that inline GSAP (the licence text does not address redistribution)."
   ],
   "estimated_total": "About 10.5 working days for one developer with an AI assistant for phases 1 to 4 (26 increments, 8 of them hard), or 13 days with the conditional phase 5 (31 increments, 10 hard), plus four owner browser sessions of 1 to 1.5 hours each (after phases 1 and 3, the phase 4 gate, and phase 5 if it runs).",

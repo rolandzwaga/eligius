@@ -787,7 +787,7 @@ function refusal(path: string, message: string): Error {
 }
 
 /** The path notation of the configuration resolver and the linter */
-function childPath(path: string, key: string | number): string {
+export function childPath(path: string, key: string | number): string {
   if (typeof key === 'number') {
     return `${path}[${key}]`;
   }

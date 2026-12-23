@@ -4,9 +4,9 @@ import type {
 } from '@configuration/types.ts';
 
 /**
- * The configurations that the documentation shows for position-bound tweens,
- * completed so that they can be run, linted and validated against the JSON
- * schema. Keep the README examples equal to the timeline actions in here.
+ * The configurations that the documentation shows for position-bound tweens
+ * and choreographies, completed so that they can be run, linted and validated
+ * against the JSON schema. Keep the README examples equal to the timeline actions in here.
  */
 
 /**
@@ -87,6 +87,39 @@ export function createTweenKeyframesConfiguration(): IEngineConfiguration {
                 '100%': {autoAlpha: 0, scale: 0.8},
               },
             },
+          },
+        },
+      ],
+      endOperations: [],
+    }
+  );
+}
+
+/**
+ * A choreography of the host: the bars of a chart rise one after the other and
+ * the background changes. The host registers the class `ChartIntro` under
+ * `choreographies` with its importer.
+ */
+export function createChoreographyConfiguration(): IEngineConfiguration {
+  return createConfiguration(
+    'choreography',
+    '<div id="chart"><div class="bar"></div><div class="bar"></div><div class="bar"></div></div>',
+    {
+      id: 'ta-chart',
+      name: 'Chart',
+      duration: {start: 4, end: 10},
+      startOperations: [
+        {
+          id: 'c1',
+          systemName: 'selectElement',
+          operationData: {selector: '#chart'},
+        },
+        {
+          id: 'c2',
+          systemName: 'runChoreography',
+          operationData: {
+            choreography: 'ChartIntro',
+            options: {color: '#224466'},
           },
         },
       ],

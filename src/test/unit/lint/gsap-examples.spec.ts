@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {lintConfiguration} from '@lint/lint-configuration.ts';
 import {
+  createChoreographyConfiguration,
   createTweenEntranceConfiguration,
   createTweenKeyframesConfiguration,
 } from '@test/fixtures/gsap-example-configurations.ts';
@@ -11,6 +12,7 @@ import {describe, expect, test} from 'vitest';
 const examples = [
   ['tween entrance', createTweenEntranceConfiguration],
   ['tween keyframes', createTweenKeyframesConfiguration],
+  ['choreography', createChoreographyConfiguration],
 ] as const;
 
 // Gitignored output of `npm run generate-schema`, which `npm run build` runs
@@ -42,7 +44,11 @@ describe('GSAP example configurations', () => {
   test.each(examples)(
     'given the %s example, when linted, then there are no diagnostics',
     (_name, createExample) => {
-      expect(lintConfiguration(createExample())).toEqual([]);
+      expect(
+        lintConfiguration(createExample(), {
+          customChoreographies: ['ChartIntro'],
+        })
+      ).toEqual([]);
     }
   );
 

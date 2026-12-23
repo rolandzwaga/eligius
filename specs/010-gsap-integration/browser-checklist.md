@@ -2,7 +2,7 @@
 
 The specs run tweens against the real gsap package under jsdom, but jsdom has no layout, computes no transform matrices, plays no media and renders nothing. This checklist covers that part in real browsers. The owner runs it in Chrome, Firefox and Safari **before `npm publish` of 4.7.0**, and records each item as pass or fail in the results table at the end.
 
-Items 1 to 8 are for phase 1 (tweens). Later phases add their own items, numbered as in the testing strategy of [roadmap.md](roadmap.md).
+Items 1 to 8 are for phase 1 (tweens), items 9 and 10 for phase 2 (choreographies). Later phases add their own items, numbered as in the testing strategy of [roadmap.md](roadmap.md).
 
 ## Setup
 
@@ -29,6 +29,8 @@ The links at the top of the page ([browser-check/index.html](browser-check/index
 | Slow source | 5 | `?variant=slow`, optionally `&delay=<ms>` |
 | Iframe window | 6 | `?variant=iframe` |
 | GSAP missing | 7 | `?variant=nogsap` |
+| Host choreography | 9 | `?variant=choreography` |
+| Language change during a choreography | 10 | `?variant=language` |
 
 ## Items
 
@@ -63,6 +65,17 @@ The links at the top of the page ([browser-check/index.html](browser-check/index
    - Open `?variant=basic#/middle` in a new tab, or reload it. Expected: the first picture has the tweens, and the log says so.
    - Open `?variant=basic&load=0#/middle` in the same way. Expected: the elements show their authored style first, and the tweens appear once gsap is loaded; the log gives the time. No errors, and `SAME` in the end. This flash is why the documentation recommends `loadGsap`.
 
+9. **Choreography with staggers and sequential steps.** Open `?variant=choreography`.
+   - Click `start()`. Expected: from 1 s the five bars grow from their base one after another, then the background turns dark blue, the bars move up one after another, stay for a moment, turn faint, fade in again, and move back while the caption slides in. All smoothly.
+   - Click `pause()` at a few moments. Expected: the picture stops at once and the bar says `SAME`.
+   - Drag the slider slowly and quickly in both directions. Go back several times from about 7 s to about 5.5 s, the gap before the bars turn faint. Expected: the elements follow the slider, and the bar says `SAME` at every stop. Past 9 s every row says `[as authored]`.
+   - Click `stop()`: every row says `[as authored]`. Click `destroy()`: 7 of 7 elements have their authored style, 0 animations left.
+10. **Language change during a choreography.** Open `?variant=language`. The underline is as wide as the title by itself; the choreography measures the title when it is built, for the width of the blue marker and the distance the red badge travels.
+    - Drag to about 5 s and click `switch language`. Expected: the title turns into the longer Dutch text and the underline follows it at once. The marker and the badge take the Dutch width at the same moment, without a flicker, and the bar says `SAME`.
+    - Drag past 9 s and back to 5 s. Expected: `SAME`, still with the Dutch width.
+    - Click `start()`, and switch the language back and forth while it plays. Expected: no errors, no element jumps out of the picture, and after `pause()` the bar says `SAME`.
+    - Drag past 9 s: every row says `[as authored]`, and the title has the current language.
+
 ## Results
 
 Date and browser versions: ...
@@ -81,3 +94,5 @@ Write `pass` or `fail` with a short note (for item 3 the measured times, for ite
 | 6 | Iframe window | | | |
 | 7 | GSAP missing | | | |
 | 8 | Deep link with and without `loadGsap` | | | |
+| 9 | Choreography with staggers and sequential steps | | | |
+| 10 | Language change during a choreography | | | |

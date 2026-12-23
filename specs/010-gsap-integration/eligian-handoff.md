@@ -1,6 +1,6 @@
-# Hand-off to Eligian: eligius 4.7.0 position-bound tweens
+# Hand-off to Eligian: eligius 4.7.0, tweens and choreographies
 
-This document is for a session in the Eligian repository (`F:\projects\eligius\eligian`). It is self-contained: it says what changed in eligius 4.7.0, what breaks in Eligian, and which Eligian changes are suggested. The eligius repository delivers only this document; it changes no Eligian file.
+This document is for a session in the Eligian repository (`F:\projects\eligius\eligian`). It is self-contained: it says what changed in eligius 4.7.0, what breaks in Eligian, and which Eligian changes are suggested. Sections 1 to 7 are about tweens, section 8 about choreographies. The eligius repository delivers only this document; it changes no Eligian file.
 
 References into Eligian were taken on 2026-12-23 at commit `94bb010`. If a line moved, search for the quoted text.
 
@@ -88,3 +88,31 @@ Never copy GSAP source or files into the Eligian repository.
 
 - Plugins (`motionPath` and others) are not available through `tween`.
 - A `from`-only or `to`-only tween reads the element's style when it is built. If that style depends on an element that another tween animates (an inherited `color`, `em` under a tweened `fontSize`), playing and seeking can differ. Give both `from` and `to`.
+
+## 8. Host choreographies
+
+A *choreography* is a host class whose `build` method returns a GSAP tween or timeline, for what `tween` cannot say in JSON. The host registers it by name under `choreographies` (`EligiusResourceImporter` and `createImporter`), and the new operation runs it:
+
+```json
+{"systemName": "selectElement", "operationData": {"selector": "#chart"}},
+{"systemName": "runChoreography", "operationData": {
+  "choreography": "ChartIntro", "options": {"color": "#224466"}}}
+```
+
+- The positional order `runChoreography(choreography, options)` is public API from now on.
+- **Leave `options` out of `operationData` when it is not given.** `null` throws "options must be an object".
+- Only in the start operations of a timeline action, on the current selection. Do not compile exit animations into end operations: everything is reverted when the action ends.
+- Property chains in `options` are resolved, also in nested objects. `build` gets a frozen copy.
+- After a `language-change` the engine builds every shown choreography and `tween` again, so Eligian needs nothing for texts that change size.
+- A choreography counts as writing every property of all selected elements and everything inside them. A `tween` or another choreography there, in an action that runs at the same time, is a conflict: the action with the earlier start wins.
+
+**Breaking:** `runChoreography` is a new built-in operation name. A host operation with that name is rejected without `override`. Choreography names share one namespace with the other registrations and cannot be a built-in name, also with `override`.
+
+**Suggested Eligian changes**
+
+1. Bump the pin and regenerate the operation metadata.
+2. Add a host resource kind `choreography` that follows the `renderer` kind: the host declaration in the extensions import and its validation (`HostKind` in `packages/language/src/validators/extensions-validator.ts`, including the shared namespace and `host-name-clash`), the host module's registrations (`packages/cli/src/dev/host-module.ts`), the bundler's importer map (`packages/cli/src/bundler/runtime-bundler.ts`, next to `hostRenderers`), and the brief (`packages/cli/src/mcp/brief/adopt.ts`).
+3. Pass the declared names to the linter as `customChoreographies`, next to `customRenderers` in `packages/language/src/compiler/eligius-lint.ts`. If the validator reports an unknown choreography name at its source, add `E321` to `LINT_RULES_CHECKED_BY_ELIGIAN` there, as `E320` is; otherwise leave it out of that list.
+4. `runChoreography` loads GSAP: include it where section 4 says `tween` (emitting `loadGsap` in an init action, and `gsap-not-installed`).
+5. `E340` now also reports `runChoreography` outside the start operations of a timeline action.
+6. Regenerate the knowledge pages. The rules a host's `build` must follow are in the eligius README, "Choreographies: GSAP timelines in host code": no side effects, only the selected elements and their descendants, every created animation is part of the returned one, callbacks never fire, and no two tweens overlapping in time on one property.

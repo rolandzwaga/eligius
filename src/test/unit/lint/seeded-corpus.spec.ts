@@ -365,6 +365,21 @@ const corpus: ISeededCase[] = [
     path: `${OPS}[2].operationData.renderer`,
   },
   {
+    name: 'choreography missing from customChoreographies',
+    seed: c => {
+      c.timelines[0].timelineActions.push(
+        timelineAction([
+          op('selectElement', {selector: '#chart'}),
+          op('runChoreography', {choreography: 'ChartIntr'}),
+        ])
+      );
+      (c as any).__options = {customChoreographies: ['ChartIntro']};
+    },
+    code: 'E321',
+    path: `${OPS}[1].operationData.choreography`,
+    exact: true,
+  },
+  {
     name: 'navigateToRoute with an unknown route name',
     seed: c => {
       c.routes = [{name: 'appendix', timelineUri: 'main', position: 5}];
@@ -383,6 +398,23 @@ const corpus: ISeededCase[] = [
         timelineAction(
           [],
           [op('selectElement', {selector: '#a'}), op('tween', {to: {x: 100}})]
+        )
+      );
+    },
+    code: 'E340',
+    path: `${TA}.endOperations[1]`,
+    exact: true,
+  },
+  {
+    name: 'runChoreography in the end operations of a timeline action',
+    seed: c => {
+      c.timelines[0].timelineActions.push(
+        timelineAction(
+          [],
+          [
+            op('selectElement', {selector: '#chart'}),
+            op('runChoreography', {choreography: 'ChartIntro'}),
+          ]
         )
       );
     },
@@ -493,8 +525,10 @@ describe('seeded error corpus', () => {
     (_name, entry) => {
       const configuration = createValidConfiguration();
       entry.seed(configuration);
+      const options = (configuration as any).__options;
+      delete (configuration as any).__options;
 
-      const diagnostics = lintConfiguration(configuration);
+      const diagnostics = lintConfiguration(configuration, options);
 
       expect(diagnostics.map(d => ({code: d.code, path: d.path}))).toEqual([
         {code: entry.code, path: entry.path},
@@ -502,10 +536,18 @@ describe('seeded error corpus', () => {
     }
   );
 
-  test('given the cases marked exact, when their codes are listed, then they are the navigation and tween codes', () => {
+  test('given the cases marked exact, when their codes are listed, then they are the navigation, tween and choreography codes', () => {
     const exactCodes = corpus
       .filter(entry => entry.exact)
       .map(entry => entry.code);
-    expect(exactCodes).toEqual(['E330', 'E340', 'E341', 'E342', 'W331']);
+    expect(exactCodes).toEqual([
+      'E321',
+      'E330',
+      'E340',
+      'E340',
+      'E341',
+      'E342',
+      'W331',
+    ]);
   });
 });

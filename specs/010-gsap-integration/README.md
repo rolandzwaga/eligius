@@ -78,5 +78,5 @@ Resolved 2026-12-23: all accepted as recommended, except 9 (fixed by increment 1
 10. Before phase 2: the registration name `choreographies`, the operation name `runChoreography`, and an own registration kind instead of the existing `functions` map.
 11. Before phase 3: I5 ships as jump events plus a recipe that the host copies, not as a built-in FlipController (which Eligian could use directly), and a plain seek() does not flip unless the host adds 'seek' to `kinds`.
 12. I4: agree that the browser gate (phase 4) decides, and that dropping I4 is an accepted outcome when ScrollPositionSource with CSS position: sticky is judged good enough.
-13. Release rhythm: one minor version per phase (4.7.0, 4.8.0, 4.9.0, 4.10.0; recommended) or one release at the end.
+13. Release rhythm: one minor version per phase (4.7.0, 4.8.0, 4.9.0, 4.10.0; recommended) or one release at the end. (Decided on 2026-12-23: one release, 4.7.0.)
 14. Licence: confirm the README wording, and check the position of standalone Eligian bundles that inline GSAP (the licence text does not address redistribution).
