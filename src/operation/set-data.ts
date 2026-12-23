@@ -18,9 +18,7 @@ import type {
 } from '@operation/types.ts';
 
 export type TDataTarget =
-  | `$scope.${string}`
-  | `$operationdata.${string}`
-  | `$globaldata.${string}`;
+  `$scope.${string}` | `$operationdata.${string}` | `$globaldata.${string}`;
 
 export interface ISetDataOperationData {
   /**

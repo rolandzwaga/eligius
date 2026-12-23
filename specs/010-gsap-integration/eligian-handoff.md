@@ -1,0 +1,90 @@
+# Hand-off to Eligian: eligius 4.7.0 position-bound tweens
+
+This document is for a session in the Eligian repository (`F:\projects\eligius\eligian`). It is self-contained: it says what changed in eligius 4.7.0, what breaks in Eligian, and which Eligian changes are suggested. The eligius repository delivers only this document; it changes no Eligian file.
+
+References into Eligian were taken on 2026-12-23 at commit `94bb010`. If a line moved, search for the quoted text.
+
+eligius 4.7.0 is a minor release with breaking changes. The owner publishes it after a manual browser check; bump the pin only once it is on npm.
+
+## 1. What eligius 4.7.0 adds
+
+`animate` and `animateWithClass` run on the wall clock: they ignore pause and seek. 4.7.0 adds animations with [GSAP](https://gsap.com) that the **timeline position** drives, so pause, seek in either direction, loops, scroll and video all show the right picture.
+
+- Operation `tween(from, to)`: a GSAP tween on the selected elements. Both arguments are objects with GSAP vars.
+- Operation `loadGsap()`: no arguments; loads GSAP and waits, for init actions.
+- Lint codes `E340`, `E341`, `E342`.
+- Optional peer dependency `gsap` `^3.15.1`.
+- Also: display frames no longer freeze while a navigation waits for a slow source.
+
+The positional order `tween(from, to)` is public API from now on.
+
+## 2. Breaking changes that affect Eligian
+
+| Change in eligius | Where it hits Eligian | What to do |
+|---|---|---|
+| `tween` and `loadGsap` are new built-in operation names. | A host operation with one of those names is rejected without `override`. | Regenerate the operation metadata. A program whose host module exports one of them must rename it. |
+| `IEngineServices` has two new required members, `getPosition()` and `onDispose(callback)`. | The hand-written services objects in `packages/language/src/compiler/__tests__/else-if.spec.ts` (near line 188) and `runtime-concatenation.spec.ts` (near line 68). | Add `getPosition: unused('getPosition'), onDispose: unused('onDispose'),`. |
+| `ITimelineAction` has a new required member, `addRunCleanup(runId, cleanup)`. | Only hand-written timeline actions. Search for `ITimelineAction`. | Add it to any double. |
+
+The eligius pin is in `package.json` and `packages/cli/package.json` (both `"eligius": "4.6.1"` on 2026-12-23).
+
+## 3. The two operations
+
+`tween` works only in the start operations of a timeline action, on the current selection:
+
+```json
+{"systemName": "selectElement", "operationData": {"selector": "#title"}},
+{"systemName": "tween", "operationData": {
+  "from": {"autoAlpha": 0, "y": 40, "duration": 0.6, "ease": "power2.out"}}}
+```
+
+- `from` only animates towards the authored style, `to` only away from it, both between them. With both, the timing keys (`duration`, `delay`, `ease`, `repeat`, `repeatDelay`, `yoyo`, `easeReverse`, `yoyoEase`, `stagger`, `keyframes`, `easeEach`) belong in `to`; one in `from` throws.
+- **Leave an unused argument out of `operationData`.** `null` does not mean "not given": `from: null` throws "tween vars must be a plain object". A call that only has `to` must compile without a `from` key, so Eligian needs a way to skip the first positional argument.
+- The clock is seconds since the action start. Without `duration` the tween fills the action; an open-ended action needs a `duration`. A list of `keyframes` of which at least one has a `duration` is not stretched: it lasts as long as its keyframes together (0.5 seconds for one without a `duration`), also in an open-ended action.
+- Inside a percentage keyframe only `ease` is allowed as a timing key.
+- The tween is reverted when the action ends, before the end operations. Do not compile exit animations into end operations.
+- Property chains in `from` and `to` are resolved, also in nested objects.
+- The vars are an allowlist: timing keys, GSAP's transform names, `autoAlpha`, camel-cased CSS properties, `--*` variables and `attr`. Callbacks, plugin keys and element members are refused. The table is in the eligius README, "Tween vars".
+- Only one tween at a time writes a property of an element; the action with the earlier start wins and the conflict is reported. A shorthand (`margin`) and its longhands (`marginLeft`) are the same property.
+- The operation is synchronous and never waits for GSAP.
+
+```json
+{"initActions": [{"id": "init-gsap", "name": "LoadGsap",
+  "startOperations": [{"id": "i1", "systemName": "loadGsap", "operationData": {}}],
+  "endOperations": []}]}
+```
+
+`loadGsap` never rejects: a missing GSAP is reported and the presentation plays without tweens.
+
+## 4. Suggested Eligian changes
+
+1. Bump the pin and regenerate the operation metadata. `tween(from, to)` and `loadGsap()` come from it, with their category `Animation`.
+2. Add `getPosition` and `onDispose` to the two services doubles.
+3. **Emit `loadGsap` in an init action when a program uses `tween`**, once, so a deep link does not first show elements without their tweens.
+4. Add a `gsap-not-installed` check in `packages/cli/src/check/review.ts`, next to `lottie-web-not-installed` (`lottieInstalled`, `lottieNotInstalled`): report every operation that loads GSAP (`tween`, `loadGsap`) when no `node_modules/gsap/package.json` exists at or above the presentation, and say `npm install gsap`. Register the code wherever `lottie-web-not-installed` is listed (the code list, `promotion-evidence.ts`, the specs that enumerate the codes).
+5. Wherever Eligian installs or bundles lottie-web for a presentation, handle `gsap` the same way.
+6. **Do not filter `E340`, `E341` or `E342`**: leave them out of `LINT_RULES_CHECKED_BY_ELIGIAN` (`packages/language/src/compiler/eligius-lint.ts`) unless the validator reports the same problem at its source.
+7. Regenerate the knowledge pages, and put the rules of section 3 and the licence text of section 6 where authors read about `tween`.
+
+## 5. Lint codes
+
+| Code | Meaning |
+|---|---|
+| `E340` | `tween` outside the start operations of a timeline action (in other actions it throws; in end operations it does nothing) |
+| `E341` | a var in `from` or `to` that is certainly refused, a timing key in `from` next to a `to`, or a missing `duration` in an action without an end; the path goes down to the key |
+| `E342` | `tween` with neither `from` nor `to` |
+
+## 6. GSAP licence
+
+A reading of the licence text, not legal advice.
+
+- GSAP is not part of Eligius and is not open source. The application installs it under Webflow's ["Standard no charge" licence](https://gsap.com/standard-license), which allows commercial use including all plugins.
+- That licence prohibits use, without written consent, in tools that let users build visual animations without code. A visual editor built on Eligius metadata that authors GSAP animations needs its own licence check.
+- A standalone bundle made by Eligian's bundler is part of a website, which the licence permits.
+
+Never copy GSAP source or files into the Eligian repository.
+
+## 7. Known limitations in 4.7.0
+
+- Plugins (`motionPath` and others) are not available through `tween`.
+- A `from`-only or `to`-only tween reads the element's style when it is built. If that style depends on an element that another tween animates (an inherited `color`, `em` under a tweened `fontSize`), playing and seeking can differ. Give both `from` and `to`.

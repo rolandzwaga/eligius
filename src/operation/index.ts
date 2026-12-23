@@ -84,6 +84,7 @@ export type {IIsElementInViewportOperationData} from '@operation/is-element-in-v
 export {isElementInViewport} from '@operation/is-element-in-viewport.ts';
 export type {ILoadFromStorageOperationData} from '@operation/load-from-storage.ts';
 export {loadFromStorage} from '@operation/load-from-storage.ts';
+export {loadGsap} from '@operation/load-gsap.ts';
 export type {ILoadJSONOperationData} from '@operation/load-json.ts';
 export {loadJson} from '@operation/load-json.ts';
 export type {ILogOperationData} from '@operation/log.ts';
@@ -153,6 +154,8 @@ export type {IToggleElementOperationData} from '@operation/toggle-element.ts';
 export {toggleElement} from '@operation/toggle-element.ts';
 export type {IToggleFormElementOperationData} from '@operation/toggle-form-element.ts';
 export {toggleFormElement} from '@operation/toggle-form-element.ts';
+export type {ITweenOperationData} from '@operation/tween.ts';
+export {tween} from '@operation/tween.ts';
 export type * from '@operation/types.ts';
 export type {IValidateFormOperationData} from '@operation/validate-form.ts';
 export {validateForm} from '@operation/validate-form.ts';

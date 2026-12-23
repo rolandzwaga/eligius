@@ -33,6 +33,11 @@ import type {ILintDiagnostic, ILintOptions} from './types.ts';
  * - `E320` a `CanvasController` `renderer` that is not in the
  *   `customRenderers` option (only checked when that option is given)
  * - `E330` a `navigateToRoute` `routeName` that no route has
+ * - `E340` a `tween` outside the start operations of a timeline action
+ * - `E341` a GSAP var in the `from` or `to` of a `tween` that is refused
+ *   whatever element is animated, such as a callback, or a missing `duration`
+ *   in an action without an end
+ * - `E342` a `tween` with neither `from` nor `to`
  * - `W110` a dependency on an earlier operation that no earlier operation provides
  * - `W150` a property chain in a field the operation does not resolve
  * - `W151` an `$operationdata` read of a property that nothing provides

@@ -145,6 +145,4 @@ export function isExternalProperty(
 }
 
 export type ExternalProperty =
-  | `$operationdata.${string}`
-  | `$globaldata.${string}`
-  | `$scope.${string}`;
+  `$operationdata.${string}` | `$globaldata.${string}` | `$scope.${string}`;

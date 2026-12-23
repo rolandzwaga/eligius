@@ -28,7 +28,7 @@ const aliasPlugin = alias({
 }) as any;
 
 const base = {
-  external: ['lottie-web', 'jquery'],
+  external: ['lottie-web', 'jquery', 'gsap', /^gsap\//],
   format: ['esm'] as const,
   platform: 'node' as const,
   sourcemap: true,

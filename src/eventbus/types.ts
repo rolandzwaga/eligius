@@ -29,10 +29,7 @@ export type TTypedRequestResponder<K extends RequestName> = (
  * {@link IEventbus.reportError}.
  */
 export type TEventbusErrorSource =
-  | 'handler'
-  | 'listener'
-  | 'interceptor'
-  | 'reported';
+  'handler' | 'listener' | 'interceptor' | 'reported';
 
 /**
  * Describes who reports an error through {@link IEventbus.reportError}.

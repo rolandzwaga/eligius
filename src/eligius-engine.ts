@@ -522,12 +522,29 @@ export class EligiusEngine implements IEligiusEngine {
   /** Position updates are ignored while a seek is in progress */
   private _seekDepth = 0;
   /**
-   * Seeks called and not settled yet (completed, superseded or destroyed).
-   * Frames are held while it is above 0: `seekComplete` waits for the end
-   * operations of the actions the seek ended while a clocked source already
-   * runs at the target.
+   * Seeks (of `seek()` and of a `navigate()` on the current timeline) that
+   * are moving the position: from directly before `seekStart` until
+   * `_finishSeek` has settled, or until the seek gives up after
+   * `seekStart`. Frames are held while it is above 0: `seekComplete` waits
+   * for the end operations of the actions the seek ended while a clocked
+   * source already runs at the target. A seek that is still queued, or that
+   * returns before `seekStart`, is not counted.
    */
   private _pendingSeeks = 0;
+  /**
+   * The `seek()` and `navigate()` calls that have not settled yet, queued
+   * ones included. Holds no frames by itself; see {@link _uncommittedSeek}.
+   */
+  private _unsettledSeeks = 0;
+  /**
+   * True while the source stands at the target of a seek that was superseded
+   * after the source moved and before the position was committed: no action
+   * was reconciled for that position. Frames are held until the seek,
+   * navigation or switch that follows commits a position, a `stop()` resets
+   * the source, or no `seek()` or `navigate()` call is left unsettled
+   * (the superseding command rejected or gave up), so the hold always ends.
+   */
+  private _uncommittedSeek = false;
   /**
    * True from the deactivation of the previous source until `timelineChange`
    * (or until a switch gives up). Frames are held meanwhile, so none reports
@@ -982,21 +999,54 @@ export class EligiusEngine implements IEligiusEngine {
   }
 
   /**
-   * True while a seek or a timeline switch is in progress: the position the
-   * source reports then does not match the actions that run.
+   * True while the position the source reports does not match the actions
+   * that were dispatched or reconciled for it: a seek is moving the position
+   * (from `seekStart` until it has settled), a source is seeking, a switch
+   * has deactivated the previous source and not announced the new timeline
+   * yet, or a superseded seek left the source at a position nothing was
+   * reconciled for. A command that is only queued, a source that is still
+   * initialising and a source that is activating hold nothing: the timeline
+   * on screen keeps its frames meanwhile.
    */
   private _isHoldingFrames(): boolean {
-    return this._pendingSeeks > 0 || this._seekDepth > 0 || this._switching;
+    return (
+      this._pendingSeeks > 0 ||
+      this._seekDepth > 0 ||
+      this._switching ||
+      this._uncommittedSeek
+    );
   }
 
   /**
-   * Called when a seek settles or a switch ends: delivers a frame cause that
-   * a hold kept pending while the clock was idle.
+   * Called whenever a hold may have ended (a seek settled or gave up, a
+   * switch ended, a `seek()` or `navigate()` call settled): delivers a
+   * frame cause that a hold kept pending while the clock was idle.
    */
   private _releaseFrameHold(): void {
     if (!this._isHoldingFrames()) {
       this._frameClock?.releaseHold();
     }
+  }
+
+  /**
+   * Ends the frame hold of one seek, started in `_seekSourceAndReconcile`.
+   */
+  private _endSeekHold(): void {
+    this._pendingSeeks--;
+    this._releaseFrameHold();
+  }
+
+  /**
+   * Called when a `seek()` or `navigate()` call has settled, however it
+   * ended. Once none is left, nothing can commit the position a superseded
+   * seek left behind, so that hold ends too.
+   */
+  private _settleSeekCall(): void {
+    this._unsettledSeeks--;
+    if (this._unsettledSeeks === 0) {
+      this._uncommittedSeek = false;
+    }
+    this._releaseFrameHold();
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -1105,6 +1155,8 @@ export class EligiusEngine implements IEligiusEngine {
     this._playToken++;
     const token = this._bumpPositionToken();
     this._endedAt = undefined;
+    // the source is reset: a superseded seek's position is gone with it
+    this._uncommittedSeek = false;
     source.deactivate();
     this._lastPosition = -1;
     this._cancelPendingStarts();
@@ -1132,9 +1184,13 @@ export class EligiusEngine implements IEligiusEngine {
    * begun, it resolves with the new timeline's position, also without
    * emitting `seekComplete`.
    *
-   * Display frames ({@link onFrame}) are held from this call until the seek
-   * settles. A seek that emits `seekComplete` then delivers one frame with
-   * cause `seek` at the target, also while paused.
+   * Display frames ({@link onFrame}) are held from `seekStart` until the
+   * seek settles, so not while the seek waits for transport commands called
+   * earlier. A seek that emits `seekComplete` then delivers one frame with
+   * cause `seek` at the target, also while paused. When the seek is
+   * superseded after its source moved and before the actions were reconciled
+   * for the target, frames stay held until the command that superseded it
+   * has committed a position, stopped the timeline or settled.
    *
    * Once the source has reached the target, {@link currentRoute} follows it:
    * a different route emits `routeChange` (cause `seek`, history `replace`)
@@ -1157,38 +1213,40 @@ export class EligiusEngine implements IEligiusEngine {
     // Starts still waiting (including those of a seek this one supersedes)
     // are replaced by this seek's reconciliation.
     this._cancelPendingStarts();
-    // Frames are held until this seek settles, however it ends.
-    this._pendingSeeks++;
-    this._endedAt = undefined;
+    // Frames are not held yet: the hold starts with seekStart, when the
+    // task runs (see _seekSourceAndReconcile).
+    this._unsettledSeeks++;
     return this._schedule(() => this._seekSourceAndReconcile(position, token))
       .then(step => (step ? this._finishSeek(step, token) : this.position))
-      .finally(() => {
-        this._pendingSeeks--;
-        this._releaseFrameHold();
-      });
+      .finally(() => this._settleSeekCall());
   }
 
   /**
    * The part of a seek after `_seekSourceAndReconcile`: waits for the starts
    * to begin (unless superseded), then emits `seekComplete`, requests the
-   * `'seek'` frame and emits `time`. The caller releases the frame hold.
+   * `'seek'` frame and emits `time`. Ends the frame hold of the seek,
+   * however it settles.
    *
    * @returns The position after the seek
    */
   private async _finishSeek(step: ISeekStep, token: number): Promise<number> {
-    await this._waitUnlessSuperseded(step.reconciled, token);
-    if (!this._destroyed && step.source !== this._activePositionSource) {
-      // A switchTimeline() took over: the seeked timeline is gone.
-      return this.position;
+    try {
+      await this._waitUnlessSuperseded(step.reconciled, token);
+      if (!this._destroyed && step.source !== this._activePositionSource) {
+        // A switchTimeline() took over: the seeked timeline is gone.
+        return this.position;
+      }
+      const finalPosition = step.source.getPosition();
+      if (!this._isSuperseded(token)) {
+        this._emitter.emit('seekComplete', finalPosition, step.duration);
+        // delivered once this seek's hold is released below
+        this._frameClock?.request('seek');
+        this._emitter.emit('time', finalPosition);
+      }
+      return finalPosition;
+    } finally {
+      this._endSeekHold();
     }
-    const finalPosition = step.source.getPosition();
-    if (!this._isSuperseded(token)) {
-      this._emitter.emit('seekComplete', finalPosition, step.duration);
-      // delivered once this seek's hold is released by the caller
-      this._frameClock?.request('seek');
-      this._emitter.emit('time', finalPosition);
-    }
-    return finalPosition;
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -1238,6 +1296,17 @@ export class EligiusEngine implements IEligiusEngine {
    * switch that has started is
    * not superseded by a later navigation: it completes, reports its own
    * route, and the later navigation runs after it.
+   *
+   * Display frames ({@link onFrame}) are held only while the position
+   * moves. On the current timeline that is from `seekStart` until the seek
+   * has settled, like {@link seek}; the `seek` frame at the route is then
+   * delivered, also when the activation that `options.play` asks for has
+   * not resolved yet. For a route on another timeline it is from the
+   * deactivation of the current timeline until `timelineChange`, like
+   * {@link switchTimeline}. Frames are not held while the navigation waits
+   * in the queue, while the new timeline's source initialises (the current
+   * timeline keeps playing and drawing meanwhile), or while a source
+   * activates.
    *
    * Never await it from an operation or an init action: the navigation
    * waits for the running transport command, which waits for that
@@ -1300,23 +1369,23 @@ export class EligiusEngine implements IEligiusEngine {
     // Starts still waiting (including those of a seek this one supersedes)
     // are replaced by this navigation's reconciliation.
     this._cancelPendingStarts();
-    // Frames are held until this navigation settles, however it ends.
-    this._pendingSeeks++;
+    // Frames are not held yet, and a natural end keeps showing its
+    // duration: the hold starts when the task moves the position (seekStart
+    // on this timeline, the deactivation of this timeline for another one).
+    this._unsettledSeeks++;
     this._pendingNavigations++;
     const push = switchOptions.history === 'push';
     if (push) {
       this._pendingPushNavigations++;
     }
-    this._endedAt = undefined;
     return this._schedule(() =>
       this._navigate(route, token, playToken, switchOptions)
     ).finally(() => {
-      this._pendingSeeks--;
       this._pendingNavigations--;
       if (push) {
         this._pendingPushNavigations--;
       }
-      this._releaseFrameHold();
+      this._settleSeekCall();
     });
   }
 
@@ -1369,6 +1438,8 @@ export class EligiusEngine implements IEligiusEngine {
     if (!step) {
       return;
     }
+    // The frame hold of the seek ends here, before the activation: the
+    // 'seek' frame at the route does not wait for a slow activate().
     await this._finishSeek(step, token);
     // A source that ended naturally after navigate() was called while
     // playing (the call came from its end callback) plays on from the route,
@@ -1442,6 +1513,11 @@ export class EligiusEngine implements IEligiusEngine {
    * reconciliation still running, or undefined when the seek did not happen.
    * The route at the target is updated before the reconciliation starts, so
    * no position update dispatched while it settles reports the route first.
+   *
+   * The frame hold of the seek starts here, directly before `seekStart`: a
+   * seek that returns earlier holds nothing. A returned step keeps the hold
+   * until `_finishSeek` ends it; when no step is returned (superseded while
+   * the source seeked, or the source failed to seek) it has ended already.
    */
   private async _seekSourceAndReconcile(
     position: number,
@@ -1458,22 +1534,43 @@ export class EligiusEngine implements IEligiusEngine {
       return undefined;
     }
 
-    this._emitter.emit('seekStart', position, currentPosition, duration);
-    this._cancelPendingStarts();
+    // The position moves from here on. A natural end stops showing its
+    // duration now, not at the call: until this point the timeline rested.
+    this._pendingSeeks++;
+    this._endedAt = undefined;
+    let step: ISeekStep | undefined;
+    try {
+      this._emitter.emit('seekStart', position, currentPosition, duration);
+      this._cancelPendingStarts();
 
-    await this._seekSource(source, position);
-    if (this._isSuperseded(token)) {
-      return undefined;
+      await this._seekSource(source, position);
+      if (this._isSuperseded(token)) {
+        // The source may stand at the target, with the actions of the
+        // previous position. Another seek() or navigate() call is unsettled
+        // (the one that superseded this seek): frames stay held until it
+        // commits a position or settles. After a stop() or destroy() none
+        // is needed: the source was reset, or no frame is delivered.
+        this._uncommittedSeek =
+          !this._destroyed && isSeekable(source) && this._unsettledSeeks > 1;
+        return undefined;
+      }
+      // The seek target is reconciled below; the position update the source
+      // emits for it (now, or when it resumes) must not dispatch actions
+      // again.
+      this._lastPosition = position;
+      this._uncommittedSeek = false;
+      this._updateRoute(position, route.cause, route.history);
+      const reconciled = this._reconcileActions(
+        this._currentTimelineUri,
+        position
+      );
+      step = {source, duration, reconciled};
+      return step;
+    } finally {
+      if (!step) {
+        this._endSeekHold();
+      }
     }
-    // The seek target is reconciled below; the position update the source
-    // emits for it (now, or when it resumes) must not dispatch actions again.
-    this._lastPosition = position;
-    this._updateRoute(position, route.cause, route.history);
-    const reconciled = this._reconcileActions(
-      this._currentTimelineUri,
-      position
-    );
-    return {source, duration, reconciled};
   }
 
   private _isSuperseded(positionToken: number) {
@@ -1623,6 +1720,8 @@ export class EligiusEngine implements IEligiusEngine {
     // runs again when the new source activates.
     this._switching = true;
     this._endedAt = undefined;
+    // the previous source is reset: a superseded seek's position goes with it
+    this._uncommittedSeek = false;
     this._frameClock?.setRunning(false);
     let target: number;
     try {
@@ -2072,6 +2171,7 @@ export class EligiusEngine implements IEligiusEngine {
     this._destroyed = true;
     // Cancels the pending frame and drops every frame subscriber.
     this._frameClock?.destroy();
+    this._uncommittedSeek = false;
     this._playToken++;
     this._bumpPositionToken();
 

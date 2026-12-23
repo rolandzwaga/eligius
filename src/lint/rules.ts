@@ -11,6 +11,11 @@ import {
 import type {IOperationMetadata} from '@operation/metadata/types.ts';
 import type {TOperationData} from '@operation/types.ts';
 import {findClosestNames, formatDidYouMean} from '@util/find-closest-names.ts';
+import {
+  findMisplacedTiming,
+  findTweenVarsProblems,
+  hasOwnDuration,
+} from '@util/gsap/tween-vars.ts';
 import {isPlainObject} from '@util/guards/is-plain-object.ts';
 import {
   type IOperationList,
@@ -84,6 +89,9 @@ const RESERVED_SCOPE_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 const DATA_TARGETS = ['scope', 'operationdata', 'globaldata'];
+
+/** A string the resolver replaces, possibly with an object */
+const PLACEHOLDER_PATTERN = /^(?:config|json|template):/;
 
 const identifierPattern = /^[A-Za-z_$][\w$]*$/;
 
@@ -326,6 +334,19 @@ export function lintOperationList(
         context,
         report
       );
+    }
+    // A host operation may replace the built-in one and have other rules
+    if (systemName === 'tween' && !isCustom) {
+      const mayReceiveTo = !flow.certain || flow.has('to');
+      lintTween(list, data, mayReceiveTo, operationPath, dataPath, report);
+      if (flow.certain && !isAvailable('from') && !isAvailable('to')) {
+        report(
+          'E342',
+          'error',
+          dataPath,
+          "tween: needs 'from', 'to' or both, and neither its operation data nor an operation before it in this list provides one."
+        );
+      }
     }
     if (systemName === 'getControllerInstance') {
       const name = data?.systemName;
@@ -576,6 +597,93 @@ function lintNavigateToRoute(
     'error',
     childPath(dataPath, 'routeName'),
     `navigateToRoute: there is no route named '${name}'. ${didYouMean || 'Route names come from routes[].name.'}`
+  );
+}
+
+/**
+ * E340 for a tween outside the start operations of a timeline action, E341
+ * for everything in the vars that is refused whatever element is animated.
+ *
+ * @param mayReceiveTo - Whether an operation before it may provide `to`
+ */
+function lintTween(
+  list: IOperationList,
+  data: Record<string, unknown> | undefined,
+  mayReceiveTo: boolean,
+  operationPath: string,
+  dataPath: string,
+  report: TReport
+): void {
+  if (list.owner !== 'timeline') {
+    report(
+      'E340',
+      'error',
+      operationPath,
+      'tween: only works in the start operations of a timeline action, and throws in any other action.'
+    );
+  } else if (list.key !== 'startOperations') {
+    report(
+      'E340',
+      'error',
+      operationPath,
+      'tween: does nothing in the end operations of a timeline action, because its run is over by then. Move it to the start operations.'
+    );
+  }
+  for (const key of ['from', 'to']) {
+    const vars = data?.[key];
+    if (
+      vars === undefined ||
+      (typeof vars === 'string' &&
+        (getParsedChain(vars) !== null || PLACEHOLDER_PATTERN.test(vars)))
+    ) {
+      continue;
+    }
+    for (const {path, message} of findTweenVarsProblems(vars, key)) {
+      // The path starts with `from` or `to`, as in the message at run time
+      report(
+        'E341',
+        'error',
+        `${dataPath}.${path}`,
+        `tween: ${path}: ${message}`
+      );
+    }
+  }
+  if (data?.to !== undefined) {
+    for (const {path, message} of findMisplacedTiming(data.from)) {
+      report(
+        'E341',
+        'error',
+        `${dataPath}.${path}`,
+        `tween: ${path}: ${message}`
+      );
+    }
+  }
+
+  const timingKey = data?.to === undefined ? 'from' : 'to';
+  const timing = data?.[timingKey];
+  if (
+    list.openEnded &&
+    list.key === 'startOperations' &&
+    (timingKey === 'to' || !mayReceiveTo) &&
+    isPlainObject(timing) &&
+    !hasOwnDuration(timing) &&
+    !mayHoldDurations(timing.keyframes)
+  ) {
+    report(
+      'E341',
+      'error',
+      childPath(dataPath, timingKey),
+      `tween: the action has no end, so the tween needs a ${timingKey}.duration in seconds`
+    );
+  }
+}
+
+/** A string can be a property chain to keyframes that have durations */
+function mayHoldDurations(keyframes: unknown): boolean {
+  return (
+    typeof keyframes === 'string' ||
+    (Array.isArray(keyframes) &&
+      keyframes.some(frame => typeof frame === 'string'))
   );
 }
 

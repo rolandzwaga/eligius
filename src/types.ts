@@ -116,12 +116,7 @@ export type EngineEvents = {
  * - `'stop'`: `stop()` reset the position to 0.
  */
 export type TRouteChangeCause =
-  | 'init'
-  | 'navigate'
-  | 'playback'
-  | 'seek'
-  | 'switch'
-  | 'stop';
+  'init' | 'navigate' | 'playback' | 'seek' | 'switch' | 'stop';
 
 /**
  * What a URL integration should do with a route change (see the
@@ -839,8 +834,11 @@ export interface IEligiusEngine {
    * frame (see {@link TFrameCause}): `start` after the timeline activates,
    * `pause` at the exact paused position, `stop` at 0, `seek` at the target
    * once a seek completes and `switch` for the new timeline after
-   * `timelineChange`. No frame is delivered while a seek has not settled or
-   * a timeline switch is in progress. A clocked source (RAF, video) that
+   * `timelineChange`. No frame is delivered while a seek moves the position
+   * (from `seekStart` until it has settled) or between the deactivation of
+   * the previous timeline and `timelineChange`. A command that only waits
+   * (in the transport queue, for a source that initialises or for one that
+   * activates) holds no frames. A clocked source (RAF, video) that
    * wraps delivers a `loop` frame near 0, and one that ends without looping
    * a final `complete` frame at the duration with `playing: false` (while
    * `position` is 0); frames before the wrap never pass the duration. Other
@@ -1253,12 +1251,7 @@ export interface IImporterResources
  * The kind of a registered resource.
  */
 export type TRegisteredResourceKind =
-  | 'operation'
-  | 'function'
-  | 'controller'
-  | 'template'
-  | 'json'
-  | 'renderer';
+  'operation' | 'function' | 'controller' | 'template' | 'json' | 'renderer';
 
 /**
  * A configuration problem that does not stop the resolver, reported through

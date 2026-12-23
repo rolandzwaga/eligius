@@ -14,9 +14,7 @@ import hotkeys from 'hotkeys-js';
  * - `disabled`: Up/Down arrows do nothing
  */
 export type TVerticalMode =
-  | 'timeline-switch'
-  | 'chapter-navigation'
-  | 'disabled';
+  'timeline-switch' | 'chapter-navigation' | 'disabled';
 
 /**
  * Configuration for KeyboardStepSource.

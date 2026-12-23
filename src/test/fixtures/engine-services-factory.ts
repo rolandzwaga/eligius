@@ -38,6 +38,11 @@ export interface IMockServicesOptions {
    * `'#/'`.
    */
   routeHashPrefix?: string;
+  /**
+   * What `getPosition` returns until `emitFrame` delivers a frame, which
+   * sets it to the position of that frame; defaults to 0.
+   */
+  position?: number;
 }
 
 export type TMockServices = {
@@ -59,12 +64,20 @@ export interface IMockServicesHelpers {
    * Defaults: `time`, `position`, `deltaTime`, `positionDelta` and `duration`
    * 0, `playing` true, `cause` `'frame'`, `jump` false, `timelineUri` the
    * `currentTimelineUri` option (`'timeline'`), and a `progress` that returns
-   * `undefined`.
+   * `undefined`. Before the handlers run, `getPosition` is set to the frame's
+   * position, so a frame without one sets it to 0.
    *
    * @param partial - The frame values that differ from the defaults
    * @returns The delivered frame
    */
   emitFrame(partial?: Partial<IFrameInfo>): IFrameInfo;
+  /**
+   * Runs the callbacks registered through `onDispose`, as the engine's
+   * services do when they are disposed: once, in registration order, and a
+   * throwing one is logged with `console.error`. Unlike the real services, the
+   * mock keeps answering afterwards.
+   */
+  dispose(): void;
 }
 
 interface IMockFrameSubscriber {
@@ -84,10 +97,12 @@ interface IMockFrameSubscriber {
  * its bindings. `getRoutes` returns the `routes` option and `getCurrentRoute`
  * the `currentRoute` option; `getRouteHref(name)` returns the
  * `routeHashPrefix` option (`'#/'`) plus the name; `navigateToRoute` only
- * records calls. Neither checks the name.
+ * records calls. Neither checks the name. `getPosition` returns the
+ * `position` option, then the position of the last emitted frame; the
+ * `onDispose` callbacks run in {@link IMockServicesHelpers.dispose}.
  *
  * @param options - The actions, imports, engine root, timeline URI, routes,
- * current route and route hash prefix to answer with
+ * current route, route hash prefix and position to answer with
  * @returns Mock services
  */
 export function createMockServices(
@@ -102,6 +117,7 @@ export function createMockServices(
     currentRoute,
     routeHashPrefix = '#/',
   } = options;
+  let {position = 0} = options;
 
   const getImport = vi.fn((systemName: string): unknown => {
     if (Object.hasOwn(imports, systemName)) {
@@ -151,6 +167,7 @@ export function createMockServices(
       progress: () => undefined,
       ...partial,
     };
+    position = frame.position;
     const unchanged = frame.cause === 'frame' && frame.positionDelta === 0;
     for (const list of [phases.update, phases.render, phases.overlay]) {
       // a snapshot; a handler removed during this frame is skipped
@@ -169,6 +186,29 @@ export function createMockServices(
   };
 
   const requestFrame = vi.fn();
+
+  const disposeCallbacks = new Set<{callback: () => void}>();
+  const onDispose = vi.fn((callback: () => void) => {
+    const registration = {callback};
+    disposeCallbacks.add(registration);
+    return () => {
+      disposeCallbacks.delete(registration);
+    };
+  });
+
+  const dispose = (): void => {
+    for (const registration of disposeCallbacks) {
+      disposeCallbacks.delete(registration);
+      try {
+        registration.callback();
+      } catch (error) {
+        console.error(
+          '[createMockServices] an onDispose callback failed',
+          error
+        );
+      }
+    }
+  };
 
   let parameterRegistry: ParameterRegistry | undefined;
   const getParameterRegistry = vi.fn((): IParameterRegistry => {
@@ -206,6 +246,9 @@ export function createMockServices(
     getCurrentRoute: vi.fn((): IResolvedRoute | undefined => currentRoute),
     getRouteHref: vi.fn((name: string): string => routeHashPrefix + name),
     navigateToRoute: vi.fn(),
+    getPosition: vi.fn((): number => position),
+    onDispose,
     emitFrame,
+    dispose,
   } as TMockServices & IEngineServices & IMockServicesHelpers;
 }

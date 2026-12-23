@@ -8,6 +8,16 @@ import type {IStrictDuration} from '../types.ts';
 
 type TRun = () => Promise<TOperationData>;
 
+/**
+ * One registration of `addRunCleanup`. `cleanup` is cleared when it runs or
+ * is removed, so it runs at most once and its remover knows it is done.
+ */
+interface IRunCleanup {
+  cleanup: (() => void) | undefined;
+}
+
+function noop(): void {}
+
 export class TimelineAction extends EndableAction implements ITimelineAction {
   private _active: boolean = false;
   private _runId = 0;
@@ -25,6 +35,13 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
    * `_createScopeStack` so the scopes carry the run they belong to.
    */
   private _executingRunId: number | undefined;
+  /**
+   * The cleanups of the current run, in registration order (see
+   * {@link addRunCleanup}). Undefined until the first registration of a run
+   * and again once the run has ended, so an action that never gets a cleanup
+   * allocates nothing.
+   */
+  private _runCleanups: IRunCleanup[] | undefined;
 
   /**
    * The URI of the timeline this action belongs to. Set by the configuration
@@ -104,8 +121,10 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
   /**
    * Ends the action, unless it is not active.
    *
-   * `active` becomes false at once. Like {@link start}, the end operations
-   * wait for operations of this action that are still running.
+   * `active` becomes false at once, and the cleanups of the run (see
+   * {@link addRunCleanup}) are called before this method returns. Like
+   * {@link start}, the end operations wait for operations of this action
+   * that are still running.
    *
    * @param initOperationData - Operation data the first end operation receives
    * @param context - Who started this run. Without one, this action is the
@@ -122,9 +141,82 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
     }
 
     this._active = false;
-    return this._sequence(this._runId, () =>
-      super.end(initOperationData, context)
-    );
+    const runId = this._runId;
+    this._runRunCleanups();
+    return this._sequence(runId, () => super.end(initOperationData, context));
+  }
+
+  /**
+   * Calls `cleanup` once, synchronously, the moment run `runId` ends: inside
+   * {@link end}, right after `active` becomes false and before the end
+   * operations, in reverse registration order. When that run is already over
+   * (`runId` is not the current {@link runId}, or the action is not active),
+   * `cleanup` runs at once.
+   *
+   * A cleanup that throws is logged with `console.error`; the other cleanups
+   * and the end operations still run.
+   *
+   * @param runId - The run the cleanup belongs to
+   * @param cleanup - Undoes what the run set up
+   * @returns A function that removes the cleanup when it has not run yet,
+   * and does nothing otherwise
+   */
+  addRunCleanup(runId: number, cleanup: () => void): () => void {
+    if (runId !== this._runId || !this._active) {
+      this._callRunCleanup(cleanup);
+      return noop;
+    }
+
+    const entry: IRunCleanup = {cleanup};
+    (this._runCleanups ??= []).push(entry);
+    return () => {
+      if (entry.cleanup === undefined) {
+        // Already ran or removed
+        return;
+      }
+      entry.cleanup = undefined;
+      // While end() is calling the cleanups the list is detached, and the
+      // cleared entry is skipped there. A later run has its own list, which
+      // never holds this entry.
+      const cleanups = this._runCleanups;
+      const index = cleanups === undefined ? -1 : cleanups.indexOf(entry);
+      if (index !== -1) {
+        cleanups?.splice(index, 1);
+      }
+    };
+  }
+
+  /**
+   * Calls the cleanups of the run that just ended, last registered first.
+   * The list is detached first: a cleanup that registers another one finds
+   * the action inactive (so that one runs at once), and a cleanup that
+   * restarts the action gives the new run its own list.
+   */
+  private _runRunCleanups(): void {
+    const cleanups = this._runCleanups;
+    if (cleanups === undefined) {
+      return;
+    }
+    this._runCleanups = undefined;
+    for (let index = cleanups.length - 1; index >= 0; index--) {
+      const entry = cleanups[index];
+      const cleanup = entry.cleanup;
+      if (cleanup !== undefined) {
+        entry.cleanup = undefined;
+        this._callRunCleanup(cleanup);
+      }
+    }
+  }
+
+  private _callRunCleanup(cleanup: () => void): void {
+    try {
+      cleanup();
+    } catch (error) {
+      console.error(
+        `TimelineAction '${this.name}': a run cleanup threw an error`,
+        error
+      );
+    }
   }
 
   /**

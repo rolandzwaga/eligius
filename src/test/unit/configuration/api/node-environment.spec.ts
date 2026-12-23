@@ -17,6 +17,17 @@ vi.mock('jquery', () => {
 vi.mock('lottie-web', () => {
   throw new Error('the fluent configuration API must not import lottie-web');
 });
+vi.mock('gsap', () => {
+  throw new Error('the fluent configuration API must not import gsap');
+});
+vi.mock('gsap/Flip', () => {
+  throw new Error('the fluent configuration API must not import gsap/Flip');
+});
+vi.mock('gsap/ScrollTrigger', () => {
+  throw new Error(
+    'the fluent configuration API must not import gsap/ScrollTrigger'
+  );
+});
 
 describe('Fluent configuration API in a DOM-less Node environment', () => {
   test('given no DOM, when the fluent API is imported, then there is no window or document', () => {

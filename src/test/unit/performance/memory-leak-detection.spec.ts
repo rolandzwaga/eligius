@@ -299,7 +299,8 @@ describe<MemoryTestContext>('Memory Leak Detection', () => {
     console.log(
       `NavigationController: ${attachCount} listeners attached and removed over 1000 cycles`
     );
-  });
+    // 1000 real menus: 0.6 s alone, over 5 s when the full suite loads the CPU
+  }, 30_000);
 
   test<MemoryTestContext>('SubtitlesController attach/detach cycles should not leak memory', context => {
     // given: SubtitlesController with proper subtitleData structure

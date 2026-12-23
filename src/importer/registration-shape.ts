@@ -10,9 +10,7 @@ import type {TRegisteredResourceKind} from '../types.ts';
  * engine and timeline provider classes that only `createImporter` takes.
  */
 export type TImporterResourceKind =
-  | TRegisteredResourceKind
-  | 'engine'
-  | 'provider';
+  TRegisteredResourceKind | 'engine' | 'provider';
 
 /**
  * Returns why `value` cannot be provided as a `kind`, or `undefined` when it

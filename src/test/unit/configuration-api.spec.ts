@@ -11,6 +11,17 @@ vi.mock('jquery', () => {
 vi.mock('lottie-web', () => {
   throw new Error('eligius/configuration-api must not import lottie-web');
 });
+vi.mock('gsap', () => {
+  throw new Error('eligius/configuration-api must not import gsap');
+});
+vi.mock('gsap/Flip', () => {
+  throw new Error('eligius/configuration-api must not import gsap/Flip');
+});
+vi.mock('gsap/ScrollTrigger', () => {
+  throw new Error(
+    'eligius/configuration-api must not import gsap/ScrollTrigger'
+  );
+});
 
 describe('eligius/configuration-api entry point', () => {
   test('given no DOM, when the entry is imported, then it exports the fluent API', () => {

@@ -376,6 +376,40 @@ const corpus: ISeededCase[] = [
     path: 'actions[0].startOperations[0].operationData.routeName',
     exact: true,
   },
+  {
+    name: 'tween in the end operations of a timeline action',
+    seed: c => {
+      c.timelines[0].timelineActions.push(
+        timelineAction(
+          [],
+          [op('selectElement', {selector: '#a'}), op('tween', {to: {x: 100}})]
+        )
+      );
+    },
+    code: 'E340',
+    path: `${TA}.endOperations[1]`,
+    exact: true,
+  },
+  {
+    name: 'tween with a callback',
+    seed: seedTimelineAction(
+      op('selectElement', {selector: '#a'}),
+      op('tween', {to: {x: 100, onComplete: 'done'}})
+    ),
+    code: 'E341',
+    path: `${OPS}[1].operationData.to.onComplete`,
+    exact: true,
+  },
+  {
+    name: 'tween without from and to',
+    seed: seedTimelineAction(
+      op('selectElement', {selector: '#a'}),
+      op('tween', {})
+    ),
+    code: 'E342',
+    path: `${OPS}[1].operationData`,
+    exact: true,
+  },
   // Warnings
   {
     name: 'addClass without a selected element',
@@ -468,10 +502,10 @@ describe('seeded error corpus', () => {
     }
   );
 
-  test('given the seeded E330 and W331 configurations, when linted, then exactly those codes are reported', () => {
+  test('given the cases marked exact, when their codes are listed, then they are the navigation and tween codes', () => {
     const exactCodes = corpus
       .filter(entry => entry.exact)
       .map(entry => entry.code);
-    expect(exactCodes).toEqual(['E330', 'W331']);
+    expect(exactCodes).toEqual(['E330', 'E340', 'E341', 'E342', 'W331']);
   });
 });

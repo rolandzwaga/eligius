@@ -206,8 +206,7 @@ export interface IPositionRouteConfiguration extends IRouteConfigurationBase {
  * at a fixed position. Exactly one of `action` and `position` is set.
  */
 export type TRouteConfiguration =
-  | IActionRouteConfiguration
-  | IPositionRouteConfiguration;
+  IActionRouteConfiguration | IPositionRouteConfiguration;
 
 /**
  * A route after resolution: its position is absolute, also for an action

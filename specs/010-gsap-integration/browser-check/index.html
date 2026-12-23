@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Eligius and GSAP: browser check</title>
+  <link rel="icon" href="data:,">
+  <!--
+    Manual browser check page for spec 010 (GSAP tweens bound to the timeline position).
+    See ../browser-checklist.md for the items to run.
+
+    Serve the REPOSITORY ROOT over http (ES modules do not load from file://), after `npm run build`:
+      npx --yes http-server -c-1 -p 8080 .
+    and open http://localhost:8080/specs/010-gsap-integration/browser-check/index.html
+
+    Query parameters:
+      variant=basic     tweens on transform and opacity (default)
+      variant=authored  an element with an authored inline transform, and a width: auto tween
+      variant=many      100 elements with 4 tweens each, a frame-time read-out and a seek that swaps the 4 tweens
+      variant=video     the timeline is a video: video=<url of a clip of at least 10 s>, or pick a file on the page
+      variant=slow      a route on a timeline whose source needs delay=<ms> (default 3000) to initialise
+      variant=iframe    the factory gets the window of an iframe, and the tweened elements are in that iframe
+      variant=nogsap    gsap is not in the import map, as if it were not installed
+      load=0            no loadGsap in initActions (combine it with any variant)
+  -->
+  <!-- Not an importmap element: variant=nogsap has to leave gsap out before the browser reads the map -->
+  <script type="application/json" id="import-map">
+    {
+      "imports": {
+        "eligius": "../../../dist/index.mjs",
+        "gsap": "../../../node_modules/gsap/index.js",
+        "jquery": "../../../node_modules/jquery/dist-module/jquery.module.js",
+        "hotkeys-js": "../../../node_modules/hotkeys-js/dist/hotkeys-js.js",
+        "rosetta": "../../../node_modules/rosetta/dist/index.mjs",
+        "dlv": "../../../node_modules/dlv/dist/dlv.es.js",
+        "templite": "../../../node_modules/templite/dist/templite.mjs",
+        "uuid": "../../../node_modules/uuid/dist/index.js",
+        "ts-is-present": "data:text/javascript,export%20const%20isDefined=t=>t!==undefined;export%20const%20isPresent=t=>t!==undefined%26%26t!==null;"
+      }
+    }
+  </script>
+  <script>
+    {
+      const map = JSON.parse(document.getElementById('import-map').textContent);
+      if (new URLSearchParams(location.search).get('variant') === 'nogsap') {
+        delete map.imports.gsap;
+      }
+      const script = document.createElement('script');
+      script.type = 'importmap';
+      script.textContent = JSON.stringify(map);
+      document.head.append(script);
+    }
+  </script>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 1rem; }
+    nav a { margin-right: 0.75rem; }
+    nav a[aria-current] { font-weight: bold; }
+    .engines { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .engine { border: 1px solid #999; padding: 0.75rem; min-width: 0; }
+    .stage { position: relative; min-height: 200px; overflow: hidden; background: #f4f4f4; padding: 0.5rem; }
+    .stage h2 { margin: 0 0 1rem; }
+    .box { width: 60px; height: 40px; background: #0a58ca; color: #fff; margin: 0.5rem 0; }
+    .dots span { display: inline-block; width: 24px; height: 24px; margin: 30px 8px 8px; background: #c60; }
+    .narrow { display: inline-block; width: 40px; overflow: hidden; white-space: nowrap; background: #1a7f37; color: #fff; margin-top: 2rem; }
+    .cells { display: grid; grid-template-columns: repeat(20, 1fr); gap: 4px; }
+    .cells div { height: 24px; background: #0a58ca; }
+    .video-container video { max-width: 320px; }
+    iframe { width: 100%; height: 160px; border: 2px solid #c60; }
+    .controls { margin: 0.75rem 0; }
+    .controls button, .controls input { margin: 0.2rem; }
+    .controls input[type="range"] { width: 24rem; }
+    .status, table, #log { font-family: ui-monospace, monospace; font-size: 0.85rem; }
+    .status { white-space: pre-wrap; background: #f4f4f4; padding: 0.5rem; }
+    table { border-collapse: collapse; margin: 0.5rem 0; }
+    th, td { border: 1px solid #ccc; padding: 0.2rem 0.5rem; text-align: left; vertical-align: top; }
+    #verdict { font-weight: bold; padding: 0.3rem 0.5rem; }
+    #verdict.same { background: #1a7f37; color: #fff; }
+    #verdict.different { background: #b00020; color: #fff; }
+    #log { max-height: 18rem; overflow-y: auto; }
+    #log .problem { color: #b00020; }
+  </style>
+</head>
+<body>
+  <h1>Eligius and GSAP: browser check</h1>
+  <nav id="variants"></nav>
+  <p id="variant-info"></p>
+  <p id="video-picker" hidden>
+    <label>Pick a clip of at least 10 s: <input type="file" accept="video/*"></label>
+  </p>
+  <div class="controls" id="controls" hidden></div>
+  <div class="status" id="status"></div>
+  <div id="verdict">not compared yet</div>
+  <table>
+    <thead>
+      <tr><th>element</th><th>inline style</th><th>inline style, fresh engine</th><th>authored</th><th>computed</th></tr>
+    </thead>
+    <tbody id="styles"></tbody>
+  </table>
+  <div class="engines">
+    <section class="engine"><h3>The engine</h3><div id="host-main"></div></section>
+    <section class="engine"><h3>A fresh engine, sent straight to the same position</h3><div id="host-fresh"></div></section>
+  </div>
+  <h2>Log</h2>
+  <ol id="log" reversed></ol>
+
+  <script type="module">
+    const params = new URLSearchParams(location.search);
+    const byId = id => document.getElementById(id);
+    let problemCount = 0;
+
+    function log(message, isProblem = false) {
+      const item = document.createElement('li');
+      item.textContent = `${new Date().toISOString().slice(11, 23)} ${message}`;
+      item.classList.toggle('problem', isProblem);
+      byId('log').prepend(item);
+    }
+
+    // Errors and warnings are counted in the status line, because checklist item 7 is about their number
+    for (const level of ['error', 'warn']) {
+      const original = console[level].bind(console);
+      console[level] = (...args) => {
+        original(...args);
+        if (level === 'error') {
+          problemCount++;
+        }
+        log(`console.${level}: ${args.map(String).join(' ')}`, true);
+      };
+    }
+    window.addEventListener('error', event => log(`UNCAUGHT ${event.message}`, true));
+    window.addEventListener('unhandledrejection', event => log(`UNHANDLED REJECTION ${event.reason}`, true));
+
+    const {EligiusResourceImporter, EngineFactory, RafPositionSource} = await import('eligius');
+    const {default: $} = await import('jquery');
+
+    // ---------------------------------------------------------------- variants
+
+    /**
+     * Every variant lists its timelines with their tweens. `track` is the data-track value of the elements
+     * an action tweens; the style table shows them. No action starts at 0, so stop() leaves nothing tweened.
+     */
+    const box = '<div class="box" data-track="box">box</div>';
+    const boxTween = {
+      name: 'Box', start: 1, end: 9, track: 'box',
+      to: {ease: 'none', x: 300, rotation: 180, opacity: 0.2},
+    };
+    const cells = `<div class="cells">${'<div data-track="cell"></div>'.repeat(100)}</div>`;
+    const cellTweens = (suffix, start, end, amount) => [
+      {name: `Move${suffix}`, start, end, track: 'cell', to: {ease: 'none', y: 60 * amount, rotation: 180 * amount}},
+      {name: `Fade${suffix}`, start, end, track: 'cell', to: {ease: 'none', opacity: 0.3}},
+      {name: `Color${suffix}`, start, end, track: 'cell', to: {ease: 'none', backgroundColor: amount > 0 ? '#cc6600' : '#1a7f37'}},
+      {name: `Round${suffix}`, start, end, track: 'cell', to: {ease: 'none', borderRadius: '12px'}},
+    ];
+
+    const variants = {
+      basic: {
+        items: '1 and 8',
+        info: 'Title: from, 1 to 9 s (duration 2). Box: keyframes that fill 2 to 8 s. Dots: to, 3 to 7 s, with a delay and a stagger.',
+        layout:
+          `<h2 data-track="title">Title</h2>${box}` +
+          '<div class="dots"><span data-track="dot"></span><span data-track="dot"></span><span data-track="dot"></span></div>',
+        timelines: [{
+          uri: 'main', duration: 10,
+          tweens: [
+            {name: 'Title', start: 1, end: 9, track: 'title', from: {autoAlpha: 0, x: -200, duration: 2, ease: 'power2.out'}},
+            {
+              name: 'Box', start: 2, end: 8, track: 'box',
+              to: {
+                ease: 'none',
+                keyframes: {
+                  '0%': {x: 0, opacity: 0.2, scale: 0.8},
+                  '50%': {x: 300, opacity: 1, scale: 1.2, rotation: 90},
+                  '100%': {x: 0, opacity: 0.2, scale: 0.8, rotation: 0},
+                },
+              },
+            },
+            {name: 'Dots', start: 3, end: 7, track: 'dot', to: {y: -24, opacity: 0.4, duration: 1.5, delay: 0.5, stagger: 0.4}},
+          ],
+        }],
+        routes: [
+          {name: 'start', timelineUri: 'main', position: 0},
+          {name: 'title', timelineUri: 'main', action: 'Title'},
+          {name: 'middle', timelineUri: 'main', position: 4.5},
+        ],
+      },
+      authored: {
+        items: '2',
+        info: 'Shifted: authored translateX(40px) rotate(15deg), tweened to x 240. Centred: authored translate(-50%, 0), tweened to rotation 90. Narrow: 40px wide, tweened to width auto. All 1 to 9 s.',
+        layout:
+          '<div class="box" data-track="shifted" style="transform: translateX(40px) rotate(15deg)">shifted</div>' +
+          '<div class="box" data-track="centred" style="position: relative; left: 50%; transform: translate(-50%, 0px)">centred</div>' +
+          '<div class="narrow" data-track="narrow">This text decides how wide auto is</div>',
+        timelines: [{
+          uri: 'main', duration: 10,
+          tweens: [
+            {name: 'Shifted', start: 1, end: 9, track: 'shifted', to: {ease: 'none', x: 240}},
+            {name: 'Centred', start: 1, end: 9, track: 'centred', to: {ease: 'none', rotation: 90}},
+            {name: 'Narrow', start: 1, end: 9, track: 'narrow', to: {ease: 'none', width: 'auto'}},
+          ],
+        }],
+      },
+      many: {
+        items: '3',
+        info: '100 elements. Four actions from 1 to 10 s and four from 10 to 19 s, each tweening all 100 (transform, opacity, colour, corner radius).',
+        layout: cells,
+        timelines: [{
+          uri: 'main', duration: 20,
+          tweens: [...cellTweens('One', 1, 10, 1), ...cellTweens('Two', 10, 19, -1)],
+        }],
+      },
+      video: {
+        items: '4',
+        info: 'The box follows the video from 1 to 9 s. The fresh engine runs on the RAF clock, at the position the video reports.',
+        layout: box,
+        timelines: [{uri: 'main', duration: 10, source: 'video', tweens: [boxTween]}],
+      },
+      slow: {
+        items: '5',
+        info: "The box is tweened from 1 to 19 s on 'main'. The first navigate('slow') waits for the source of the timeline 'slow'. Reload to repeat it.",
+        layout: `${box}<h2 data-track="title">Title of the slow timeline</h2>`,
+        timelines: [
+          {uri: 'main', duration: 20, tweens: [{...boxTween, end: 19}]},
+          {
+            uri: 'slow', duration: 10, source: 'slow',
+            tweens: [{name: 'SlowTitle', start: 1, end: 9, track: 'title', from: {x: 300, opacity: 0, ease: 'none'}}],
+          },
+        ],
+        routes: [
+          {name: 'start', timelineUri: 'main', position: 0},
+          {name: 'slow', timelineUri: 'slow', position: 3},
+        ],
+      },
+      iframe: {
+        items: '6',
+        info: 'EngineFactory gets the window of the iframe. The box is in the iframe; a host operation selects it, because Eligius looks up selectors in the document that loaded it.',
+        layout: '',
+        frameLayout: box,
+        timelines: [{uri: 'main', duration: 10, tweens: [boxTween]}],
+      },
+      nogsap: {
+        items: '7',
+        info: 'gsap cannot be imported. The box must keep its authored style while the timeline plays.',
+        layout: box,
+        timelines: [{uri: 'main', duration: 10, tweens: [boxTween]}],
+      },
+    };
+
+    const variantName = Object.hasOwn(variants, params.get('variant')) ? params.get('variant') : 'basic';
+    const variant = variants[variantName];
+    const loadsGsap = params.get('load') !== '0';
+
+    for (const name of Object.keys(variants)) {
+      for (const suffix of ['', '&load=0']) {
+        const link = document.createElement('a');
+        link.href = `?variant=${name}${suffix}`;
+        link.textContent = suffix ? '(load=0)' : name;
+        link.toggleAttribute('aria-current', name === variantName && (suffix === '') === loadsGsap);
+        byId('variants').append(link);
+      }
+    }
+    byId('variant-info').textContent =
+      `variant=${variantName} (checklist item ${variant.items}), loadGsap in initActions: ${loadsGsap ? 'yes' : 'no'}. ${variant.info}`;
+
+    // ----------------------------------------------------------- configuration
+
+    /** Initialises after `delay` ms, like a video on a slow connection, and is a RAF clock afterwards. */
+    class SlowPositionSource extends RafPositionSource {
+      constructor({delay, ...config}) {
+        super(config);
+        this._delay = delay;
+      }
+
+      async doInit() {
+        await new Promise(resolve => setTimeout(resolve, this._delay));
+      }
+    }
+
+    /** The built-in resources plus SlowPositionSource, which cannot be registered through the constructor. */
+    class CheckPageImporter extends EligiusResourceImporter {
+      import(name) {
+        return name === 'SlowPositionSource' ? {SlowPositionSource} : super.import(name);
+      }
+    }
+
+    /**
+     * @param id - 'main' or 'fresh'; the fresh engine always has loadGsap and a RAF clock
+     * @param timelines - in the order to configure them; init() opens the first one
+     */
+    function createConfiguration(id, timelines, videoSource) {
+      const isFresh = id === 'fresh';
+      let actionCount = 0;
+      const toAction = ({name, start, end, track, from, to}) => {
+        const actionId = `${id}-${actionCount++}`;
+        return {
+          id: actionId,
+          name,
+          duration: {start, end},
+          startOperations: [
+            {
+              id: `${actionId}-select`,
+              systemName: variant.frameLayout ? 'selectFrameElement' : 'selectElement',
+              operationData: {selector: `[data-track="${track}"]`},
+            },
+            {id: `${actionId}-tween`, systemName: 'tween', operationData: {...(from && {from}), ...(to && {to})}},
+          ],
+          endOperations: [],
+        };
+      };
+      const toTimeline = ({uri, duration, source, tweens}) => {
+        const isVideo = source === 'video' && !isFresh;
+        return {
+          id: `${id}-${uri}`,
+          uri,
+          type: isVideo ? 'mediaplayer' : 'animation',
+          duration,
+          loop: false,
+          selector: `#stage-${id}`,
+          timelineActions: tweens.map(toAction),
+          ...(source === 'slow' && !isFresh && {
+            positionSource: {systemName: 'SlowPositionSource', delay: Number(params.get('delay') ?? 3000)},
+          }),
+        };
+      };
+
+      return {
+        id: `gsap-browser-check-${id}`,
+        engine: {systemName: 'EligiusEngine'},
+        containerSelector: `#root-${id}`,
+        cssFiles: [],
+        language: 'en-US',
+        availableLanguages: [{id: 'l1', languageCode: 'en-US', label: 'English'}],
+        layoutTemplate:
+          `<div id="stage-${id}" class="stage">${variant.layout}</div>` +
+          `<div id="video-${id}" class="video-container"></div>`,
+        timelineProviderSettings: {
+          // The resolver rejects settings for a type that no timeline has
+          ...(!videoSource && {
+            animation: {
+              positionSource: {systemName: 'RafPositionSource', tickInterval: 100},
+              container: {systemName: 'DomContainerProvider', selector: `#stage-${id}`},
+            },
+          }),
+          ...(videoSource && {
+            mediaplayer: {
+              positionSource: {systemName: 'VideoPositionSource', selector: `#video-${id}`, sources: [videoSource]},
+            },
+          }),
+        },
+        initActions: loadsGsap || isFresh
+          ? [{
+              id: `${id}-load`,
+              name: 'LoadGsap',
+              startOperations: [{id: `${id}-load-1`, systemName: 'loadGsap', operationData: {}}],
+              endOperations: [],
+            }]
+          : [],
+        actions: [],
+        eventActions: [],
+        timelines: timelines.map(toTimeline),
+        ...(variant.routes && !isFresh && {routes: variant.routes}),
+      };
+    }
+
+    // ----------------------------------------------------------------- engines
+
+    /** Creates an initialised engine in its half of the page. `elements` are the tweened ones. */
+    async function createEngine(id, timelines, {videoSource, beforeInit} = {}) {
+      const host = byId(`host-${id}`);
+      host.innerHTML = `<div id="root-${id}"></div>`;
+
+      let engineWindow = window;
+      const operations = {};
+      if (variant.frameLayout) {
+        const frame = document.createElement('iframe');
+        const css = document.querySelector('style').textContent;
+        frame.srcdoc = `<!DOCTYPE html><style>${css}</style><div class="stage">${variant.frameLayout}</div>`;
+        const loaded = new Promise(resolve => frame.addEventListener('load', resolve, {once: true}));
+        host.append(frame);
+        await loaded;
+        engineWindow = frame.contentWindow;
+        operations.selectFrameElement = data => {
+          data.selectedElement = $(frame.contentDocument).find(data.selector);
+          delete data.selector;
+          return data;
+        };
+      }
+
+      const factory = new EngineFactory(new CheckPageImporter({operations}), engineWindow, {
+        // An iframe made from srcdoc has no URL to keep in step
+        routeHistory: Boolean(variant.routes) && id === 'main',
+        input: {playToggle: false},
+      });
+      const result = factory.createEngine(createConfiguration(id, timelines, videoSource));
+      const {engine} = result;
+      beforeInit?.(result);
+      await engine.init();
+
+      const root = variant.frameLayout ? engineWindow.document : byId(`root-${id}`);
+      return {
+        ...result,
+        elements: [...root.querySelectorAll('[data-track]')],
+        async destroy() {
+          await result.destroy();
+          factory.destroy();
+        },
+      };
+    }
+
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    const styleOf = element => element.style.cssText;
+
+    async function waitUntilIdle(engine) {
+      do {
+        await nextFrame();
+      } while (engine.navigationPending);
+    }
+
+    // -------------------------------------------------------------- comparison
+
+    let fresh;
+    let freshStyles = [];
+    let comparison = 0;
+    let comparisonQueue = Promise.resolve();
+    const totals = {compared: 0, different: 0};
+
+    /** Compares once the engine is at rest. Calls that follow each other quickly make one comparison. */
+    function scheduleComparison() {
+      const own = ++comparison;
+      freshStyles = [];
+      showVerdict('comparing ...');
+      setTimeout(() => {
+        comparisonQueue = comparisonQueue.then(async () => {
+          try {
+            await compare(own);
+          } catch (error) {
+            console.error('the comparison failed:', error);
+          }
+        });
+      }, 150);
+    }
+
+    async function compare(own) {
+      const {engine, elements} = main;
+      const isOutdated = () => own !== comparison;
+      if (isOutdated()) {
+        return;
+      }
+      await waitUntilIdle(engine);
+      if (isOutdated() || engine.playState === 'playing') {
+        if (!isOutdated()) {
+          showVerdict('playing: pause to compare');
+        }
+        return;
+      }
+
+      const {position, currentTimelineUri} = engine;
+      let expected;
+      if (variantName === 'nogsap') {
+        expected = main.authored;
+      } else {
+        // Without loadGsap the tweens of the engine appear when gsap is there
+        await import('gsap');
+        await fresh?.destroy();
+        fresh = undefined;
+        const timelines = [...variant.timelines].sort(
+          (a, b) => Number(b.uri === currentTimelineUri) - Number(a.uri === currentTimelineUri)
+        );
+        fresh = await createEngine('fresh', timelines);
+        await fresh.engine.seek(position);
+        await nextFrame();
+        expected = fresh.elements.map(styleOf);
+      }
+      if (isOutdated()) {
+        return;
+      }
+
+      freshStyles = expected;
+      const actual = elements.map(styleOf);
+      const different = actual.filter((style, index) => style !== expected[index]).length;
+      totals.compared++;
+      totals.different += different ? 1 : 0;
+      const place = `${currentTimelineUri} at ${position}`;
+      const other = variantName === 'nogsap' ? 'the authored style' : 'the fresh engine';
+      showVerdict(
+        different
+          ? `DIFFERENT from ${other}: ${different} of ${actual.length} elements, ${place}`
+          : `SAME as ${other}: ${actual.length} elements, ${place}`,
+        different ? 'different' : 'same'
+      );
+      if (different) {
+        log(`DIFFERENT, ${place}`, true);
+      }
+      render();
+    }
+
+    function showVerdict(text, className = '') {
+      byId('verdict').textContent =
+        `${text} (${totals.compared} compared, ${totals.different} different)`;
+      byId('verdict').className = className;
+    }
+
+    // ---------------------------------------------------------------- read-out
+
+    let main;
+    let frameReport = '';
+
+    function render() {
+      const {engine, elements, authored} = main;
+      byId('status').textContent =
+        `timeline=${engine.currentTimelineUri} position=${engine.position.toFixed(3)} playState=${engine.playState}` +
+        ` route=${engine.currentRoute?.name} console errors=${problemCount}${frameReport && `\n${frameReport}`}`;
+      // One row per element would cost more than the tweens that variant=many measures
+      const rows = variantName === 'many' ? elements.slice(0, 1) : elements;
+      byId('styles').replaceChildren(...rows.map((element, index) => {
+        const row = document.createElement('tr');
+        const {transform, opacity, width} = element.ownerDocument.defaultView?.getComputedStyle(element) ?? {};
+        const style = styleOf(element);
+        for (const text of [
+          element.dataset.track,
+          style === authored[index] ? `${style} [as authored]` : style,
+          freshStyles[index] ?? '',
+          authored[index],
+          `transform: ${transform}; opacity: ${opacity}; width: ${width}`,
+        ]) {
+          const cell = document.createElement('td');
+          cell.textContent = text;
+          row.append(cell);
+        }
+        return row;
+      }));
+    }
+
+    /** Tells whether the first picture after the deep link had its tweens (checklist item 8). */
+    function reportDeepLink({engine}) {
+      const remove = engine.on('seekComplete', async () => {
+        remove();
+        const since = performance.now();
+        await nextFrame();
+        // The elements are looked up here, because init() has not resolved for the page yet
+        const elements = [...document.querySelectorAll('#root-main [data-track]')];
+        const isTweened = () => elements.some(element => styleOf(element) !== '');
+        if (isTweened()) {
+          log('deep link: the first picture has the tweens');
+          return;
+        }
+        while (!isTweened() && performance.now() - since < 10_000) {
+          await nextFrame();
+        }
+        log(
+          isTweened()
+            ? `deep link: authored style first, tweens after ${Math.round(performance.now() - since)} ms`
+            : 'deep link: no tween within 10 s'
+        );
+      });
+    }
+
+    /** Counts the pictures of the old timeline while a navigation waits (checklist item 5). */
+    async function navigateAndWatch(name) {
+      const {engine, elements} = main;
+      const from = engine.currentTimelineUri;
+      const since = performance.now();
+      const pictures = new Set();
+      let frames = 0;
+      let isWaiting = true;
+      const watch = () => {
+        if (isWaiting) {
+          frames++;
+          pictures.add(elements.map(styleOf).join('|'));
+          requestAnimationFrame(watch);
+        }
+      };
+      const remove = engine.on('timelineChange', () => {
+        isWaiting = false;
+        log(
+          `navigate('${name}'): waited ${Math.round(performance.now() - since)} ms on '${from}', ` +
+          `${pictures.size} different pictures in ${frames} frames`
+        );
+      });
+      requestAnimationFrame(watch);
+      try {
+        await engine.navigate(name);
+      } finally {
+        isWaiting = false;
+        remove();
+      }
+    }
+
+    /**
+     * Measures every display frame while playing: `script` is the time between the first and the last frame
+     * handler of the engine, `script + rendering` runs until the first task after the browser rendered.
+     */
+    function measureFrames({engine}) {
+      const channel = new MessageChannel();
+      let startedAt = 0;
+      let previous = 0;
+      let script = 0;
+      let samples = [];
+      let gaps = [];
+      channel.port1.onmessage = () => samples.push({script, total: performance.now() - startedAt});
+      engine.onFrame(
+        frame => {
+          startedAt = performance.now();
+          if (frame.cause === 'frame' && previous) {
+            gaps.push(startedAt - previous);
+          }
+          previous = startedAt;
+        },
+        {phase: 'update'}
+      );
+      engine.onFrame(
+        frame => {
+          script = performance.now() - startedAt;
+          if (frame.cause === 'frame' && frame.playing) {
+            channel.port2.postMessage(null);
+          }
+        },
+        {phase: 'overlay'}
+      );
+      const summary = values => {
+        const sorted = [...values].sort((a, b) => a - b);
+        const at = share => (sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))] ?? 0).toFixed(1);
+        return `median ${at(0.5)}, 95% ${at(0.95)}, max ${at(1)} ms`;
+      };
+      setInterval(() => {
+        if (engine.playState !== 'playing' || samples.length === 0) {
+          return;
+        }
+        const times = samples.map(sample => sample.total);
+        frameReport =
+          `${samples.length} frames since the last reset\n` +
+          `script:             ${summary(samples.map(sample => sample.script))}\n` +
+          `script + rendering: ${summary(times)}, ${times.filter(time => time > 16).length} over 16 ms\n` +
+          `between frames:     ${summary(gaps)}`;
+        render();
+      }, 500);
+      return () => {
+        samples = [];
+        gaps = [];
+        previous = 0;
+        frameReport = '';
+        render();
+      };
+    }
+
+    /** One seek that ends the four running tweens and starts the other four (checklist item 3). */
+    async function measureSeek() {
+      const {engine} = main;
+      const target = engine.position < 10 ? 15 : 5;
+      if (engine.position < 1 || engine.position >= 19) {
+        await engine.seek(target === 15 ? 5 : 15);
+        await nextFrame();
+      }
+      const since = performance.now();
+      await engine.seek(target);
+      const settled = performance.now() - since;
+      await nextFrame();
+      await new Promise(resolve => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = resolve;
+        channel.port2.postMessage(null);
+      });
+      log(
+        `seek(${target}): settled after ${settled.toFixed(1)} ms, ` +
+        `rendered after ${(performance.now() - since).toFixed(1)} ms (includes the wait for the next frame)`
+      );
+    }
+
+    // ---------------------------------------------------------------- controls
+
+    function addControls() {
+      const {engine} = main;
+      const controls = byId('controls');
+      const run = async action => {
+        // The last verdict is about another position
+        freshStyles = [];
+        showVerdict('waiting ...');
+        try {
+          await action();
+        } catch (error) {
+          log(`rejected: ${error?.message ?? error}`, true);
+        }
+        render();
+        if (!main.isDestroyed) {
+          scheduleComparison();
+        }
+      };
+      const addButton = (text, action) => {
+        const button = document.createElement('button');
+        button.textContent = text;
+        button.addEventListener('click', () => run(action));
+        controls.append(button);
+      };
+
+      addButton('start()', () => engine.start());
+      addButton('pause()', () => engine.pause());
+      addButton('stop()', () => engine.stop());
+      for (const {name} of variant.routes ?? []) {
+        addButton(`navigate('${name}')`, () => navigateAndWatch(name));
+      }
+      if (variantName === 'basic') {
+        // Reloads, so that the page opens on the route
+        addButton('open the deep link #/middle', () => {
+          history.replaceState(null, '', '#/middle');
+          location.reload();
+        });
+      }
+      if (variantName === 'many') {
+        const reset = measureFrames(main);
+        addButton('seek that swaps the 4 tweens', measureSeek);
+        addButton('reset the frame times', reset);
+      }
+      addButton('destroy()', destroyAll);
+
+      const label = document.createElement('label');
+      label.textContent = 'position ';
+      const scrubber = document.createElement('input');
+      scrubber.type = 'range';
+      scrubber.min = '0';
+      scrubber.max = String(Math.max(...variant.timelines.map(({duration}) => duration)));
+      scrubber.step = '0.01';
+      scrubber.value = '0';
+      scrubber.addEventListener('input', () => run(() => engine.seek(Number(scrubber.value))));
+      label.append(scrubber);
+      controls.append(label);
+      engine.on('time', position => {
+        if (document.activeElement !== scrubber || engine.playState === 'playing') {
+          scrubber.value = String(position);
+        }
+      });
+      controls.hidden = false;
+    }
+
+    async function destroyAll() {
+      comparison++;
+      main.isDestroyed = true;
+      for (const control of byId('controls').querySelectorAll('button, input')) {
+        control.disabled = true;
+      }
+      const {elements, authored} = main;
+      await Promise.all([main.destroy(), comparisonQueue]);
+      await fresh?.destroy();
+      const reverted = elements.filter((element, index) => styleOf(element) === authored[index]).length;
+      log(`destroyed: ${reverted} of ${elements.length} elements have their authored style again`, reverted !== elements.length);
+      if (variantName !== 'nogsap') {
+        const {gsap} = await import('gsap');
+        const left = gsap.globalTimeline.getChildren().length;
+        log(`destroyed: ${left} animations left in gsap.globalTimeline`, left !== 0);
+      }
+    }
+
+    // ------------------------------------------------------------------- start
+
+    async function getVideoSource() {
+      if (variantName !== 'video') {
+        return undefined;
+      }
+      const url = params.get('video');
+      if (url) {
+        return {src: url, type: /\.webm($|\?)/i.test(url) ? 'video/webm' : 'video/mp4'};
+      }
+      byId('video-picker').hidden = false;
+      const input = document.querySelector('#video-picker input');
+      const file = await new Promise(resolve => {
+        input.addEventListener('change', () => input.files[0] && resolve(input.files[0]));
+      });
+      return {src: URL.createObjectURL(file), type: file.type};
+    }
+
+    const videoSource = await getVideoSource();
+    const opensRoute = variant.routes?.some(({name}) => location.hash === `#/${name}`);
+    main = await createEngine('main', variant.timelines, {
+      videoSource,
+      beforeInit: result => {
+        const {engine} = result;
+        engine.on('routeChange', (route, previous, cause) =>
+          log(`routeChange(${route?.name}, ${previous?.name}, ${cause})`)
+        );
+        engine.on('timelineChange', uri => log(`timelineChange(${uri})`));
+        if (opensRoute) {
+          reportDeepLink(result);
+        }
+      },
+    });
+    // From the template and not from the elements: a deep link may have started its tweens already
+    const template = document.createElement('template');
+    template.innerHTML = variant.frameLayout ?? variant.layout;
+    main.authored = [...template.content.querySelectorAll('[data-track]')].map(styleOf);
+    window.eligiusCheck = main; // for the console
+    log('initialized');
+
+    addControls();
+    if (variantName !== 'many') {
+      main.engine.onFrame(render, {phase: 'overlay'});
+    }
+    main.engine.on('timelineComplete', scheduleComparison);
+    render();
+    scheduleComparison();
+  </script>
+</body>
+</html>

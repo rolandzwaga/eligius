@@ -34,9 +34,7 @@ export interface ILocaleData {
  * - nested object: Nested translation keys
  */
 export type TLocaleValue =
-  | string
-  | ((params: Record<string, unknown>) => string)
-  | ILocaleData;
+  string | ((params: Record<string, unknown>) => string) | ILocaleData;
 
 /**
  * Type alias for backwards compatibility.

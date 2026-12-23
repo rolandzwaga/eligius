@@ -25,11 +25,25 @@ vi.mock('jquery', () => {
 vi.mock('lottie-web', () => {
   throw new Error('eligius/lint must not import lottie-web');
 });
+vi.mock('gsap', () => {
+  throw new Error('eligius/lint must not import gsap');
+});
+vi.mock('gsap/Flip', () => {
+  throw new Error('eligius/lint must not import gsap/Flip');
+});
+vi.mock('gsap/ScrollTrigger', () => {
+  throw new Error('eligius/lint must not import gsap/ScrollTrigger');
+});
 
 describe('eligius/lint in a DOM-less Node environment', () => {
   test('given no DOM, when a valid configuration is linted, then there are no diagnostics and no window', () => {
     expect(typeof window).toBe('undefined');
     expect(typeof document).toBe('undefined');
+    expect(lintConfiguration(createValidConfiguration())).toEqual([]);
+  });
+
+  test('given gsap throws on import, when a valid configuration is linted, then the diagnostics are unchanged', async () => {
+    await expect(import('gsap')).rejects.toThrow();
     expect(lintConfiguration(createValidConfiguration())).toEqual([]);
   });
 

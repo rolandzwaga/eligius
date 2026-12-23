@@ -18,6 +18,7 @@ export const RESOLVING_FIELDS: Readonly<Record<string, readonly string[]>> = {
   setData: ['properties'],
   setOperationData: ['properties'],
   setStyle: ['properties'],
+  tween: ['from', 'to'],
   when: ['expression'],
 };
 

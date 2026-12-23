@@ -93,4 +93,35 @@ export interface ITimelineAction extends IEndableAction {
    * then records the timeline that is current when it is made.
    */
   readonly timelineUri?: string;
+  /**
+   * Calls `cleanup` once, synchronously, the moment run `runId` ends: inside
+   * `end()`, right after `active` becomes false and before the end
+   * operations. So it has run when `end()` returns, also when the end
+   * operations are asynchronous or wait for start operations that are still
+   * running, and the end operations see what it restored.
+   *
+   * When that run is already over (`runId` is not the current {@link runId},
+   * or the action is not active), `cleanup` runs at once. A start operation
+   * that waited for something can therefore register with the `runId` of its
+   * scope without checking whether its run was ended in the meantime.
+   *
+   * The cleanups of a run are called in reverse registration order. One that
+   * throws is logged with `console.error` and the others still run; nothing
+   * is thrown into the caller of `end()` or of this method.
+   *
+   * @param runId - The run the cleanup belongs to: `runId` of the operation
+   * scope, or {@link runId} read while the action was active
+   * @param cleanup - Undoes what the run set up. It must not rely on the end
+   * operations having run
+   * @returns A function that removes the cleanup when it has not run yet,
+   * and does nothing otherwise
+   *
+   * @example
+   * ```ts
+   * // in a start operation of a timeline action
+   * const subscription = source.subscribe(update);
+   * action.addRunCleanup(this.runId, () => subscription.unsubscribe());
+   * ```
+   */
+  addRunCleanup(runId: number, cleanup: () => void): () => void;
 }

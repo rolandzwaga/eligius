@@ -1160,6 +1160,287 @@ describe('lintConfiguration', () => {
     });
   });
 
+  describe('tween (E340, E341, E342)', () => {
+    const select = () => op('selectElement', {selector: '#a'});
+
+    /** A timeline action that tweens an element with the given data */
+    const withTween = (operationData?: Record<string, unknown>) =>
+      withTimelineAction([select(), op('tween', operationData)]);
+
+    test('given a tween in end operations, when linted, then E340 says that the run is over by then', () => {
+      const diagnostics = lintConfiguration(
+        withTimelineAction([], [select(), op('tween', {to: {x: 100}})])
+      );
+
+      expect(diagnostics).toEqual([
+        {
+          code: 'E340',
+          severity: 'error',
+          path: `${FIRST_TIMELINE_ACTION}.endOperations[1]`,
+          message:
+            'tween: does nothing in the end operations of a timeline action, because its run is over by then. Move it to the start operations.',
+        },
+      ]);
+    });
+
+    test.each([
+      ['an init action', 'initActions'],
+      ['a lookup action', 'actions'],
+      ['an event action', 'eventActions'],
+    ] as const)(
+      'given a tween in %s, when linted, then E340 is reported at the operation',
+      (_name, key) => {
+        const configuration = createValidConfiguration();
+        const operations = [select(), op('tween', {to: {x: 100}})];
+        if (key === 'eventActions') {
+          configuration.eventActions = [eventAction(operations)];
+        } else {
+          configuration[key].push(endableAction(operations));
+        }
+
+        const diagnostics = lintConfiguration(configuration);
+
+        expect(diagnostics).toEqual([
+          {
+            code: 'E340',
+            severity: 'error',
+            path: `${key}[0].startOperations[1]`,
+            message:
+              'tween: only works in the start operations of a timeline action, and throws in any other action.',
+          },
+        ]);
+      }
+    );
+
+    test('given a tween with onComplete inside a keyframe, when linted, then E341 names the path of the key', () => {
+      const diagnostics = lintConfiguration(
+        withTween({to: {keyframes: [{x: 1}, {x: 2, onComplete: 'done'}]}})
+      );
+
+      expect(diagnostics).toEqual([
+        {
+          code: 'E341',
+          severity: 'error',
+          path: `${OPS}[1].operationData.to.keyframes[1].onComplete`,
+          message:
+            'tween: to.keyframes[1].onComplete: callbacks and event handlers are not allowed in tween vars',
+        },
+      ]);
+    });
+
+    test('given refused vars in from and in to, when linted, then E341 is reported for each of them', () => {
+      const diagnostics = lintConfiguration(
+        withTween({
+          from: {x: 'random(0, 100)'},
+          to: {
+            paused: true,
+            duration: -1,
+            keyframes: {'50%': {cssText: 'color: red'}},
+          },
+        })
+      );
+
+      expect(diagnostics.map(({code, path}) => [code, path])).toEqual([
+        ['E341', `${OPS}[1].operationData.from.x`],
+        ['E341', `${OPS}[1].operationData.to.paused`],
+        ['E341', `${OPS}[1].operationData.to.duration`],
+        ['E341', `${OPS}[1].operationData.to.keyframes['50%'].cssText`],
+      ]);
+    });
+
+    test.each([
+      ['a number', 5],
+      ['null', null],
+      ['a list', [{x: 1}]],
+      ['a plain string', 'fadeIn'],
+    ])(
+      'given %s as the whole value of to, when linted, then E341 is reported at to',
+      (_name, to) => {
+        const diagnostic = only(lintConfiguration(withTween({to})), 'E341');
+
+        expect(diagnostic.path).toBe(`${OPS}[1].operationData.to`);
+      }
+    );
+
+    test.each([
+      ['a chain string', '$globaldata.fadeVars'],
+      ['a json: placeholder', 'json:fadeVars'],
+      ['a config: placeholder', 'config:locales'],
+    ])(
+      'given %s as the whole value of to, when linted, then E341 is not reported',
+      (_name, to) => {
+        const configuration = withTween({to});
+        configuration.locales = {'en-US': {}};
+
+        expect(lintConfiguration(configuration)).toEqual([]);
+      }
+    );
+
+    test.each([
+      [
+        'to.keyframes',
+        {to: {keyframes: 5}},
+        'keyframes must be a list or an object',
+      ],
+      ['to.attr', {to: {attr: 5}}, 'attr must be an object'],
+      [
+        "to.keyframes['50%'].repeat",
+        {to: {keyframes: {'50%': {opacity: 0, repeat: 2}}}},
+        'this setting is not allowed at this place',
+      ],
+      [
+        'from.duration',
+        {from: {opacity: 0, duration: 1}, to: {opacity: 1}},
+        "belong in 'to'",
+      ],
+      [
+        'from.ease',
+        {from: {opacity: 0, ease: 'none'}, to: '$globaldata.vars'},
+        "belong in 'to'",
+      ],
+    ])(
+      'given vars that always throw, when linted, then E341 is reported at %s',
+      (path, data, message) => {
+        const diagnostic = only(lintConfiguration(withTween(data)), 'E341');
+
+        expect(diagnostic.path).toBe(`${OPS}[1].operationData.${path}`);
+        expect(diagnostic.message).toMatch(/^tween: /);
+        expect(diagnostic.message).toContain(message);
+      }
+    );
+
+    describe('in an action without an end', () => {
+      const withOpenEnd = (
+        operations: ReturnType<typeof op>[],
+        end?: number | null
+      ) => {
+        const configuration = withTimelineAction(operations);
+        const [action] = configuration.timelines[0].timelineActions;
+        action.duration = {start: 0, end} as typeof action.duration;
+        return configuration;
+      };
+
+      test.each([
+        ['to', {to: {x: 1}}, -1],
+        ['to', {from: {x: 0}, to: {x: 1}}, undefined],
+        ['from', {from: {x: 1}}, null],
+        ['to', {to: {keyframes: [{x: 1}, {x: 2}]}}, -1],
+      ])(
+        'given no duration in %s, when linted, then E341 is reported',
+        (key, data, end) => {
+          const diagnostic = only(
+            lintConfiguration(withOpenEnd([select(), op('tween', data)], end)),
+            'E341'
+          );
+
+          expect(diagnostic.path).toBe(`${OPS}[1].operationData.${key}`);
+          expect(diagnostic.message).toBe(
+            `tween: the action has no end, so the tween needs a ${key}.duration in seconds`
+          );
+        }
+      );
+
+      test.each([
+        ['a duration', {to: {x: 1, duration: 1}}],
+        ['a chain as duration', {to: {x: 1, duration: '$globaldata.seconds'}}],
+        ['keyframes with a duration', {to: {keyframes: [{x: 1, duration: 1}]}}],
+        ['a chain as keyframes', {to: {keyframes: '$globaldata.frames'}}],
+        ['a chain as a keyframe', {to: {keyframes: ['$globaldata.frame']}}],
+        ['a chain as to', {to: '$globaldata.vars'}],
+      ])('given %s, when linted, then nothing is reported', (_what, data) => {
+        expect(
+          lintConfiguration(withOpenEnd([select(), op('tween', data)], -1))
+        ).toEqual([]);
+      });
+
+      test('given a from without a duration and a to from an earlier operation, when linted, then nothing is reported', () => {
+        expect(
+          lintConfiguration(
+            withOpenEnd(
+              [
+                select(),
+                op('setOperationData', {properties: {to: {x: 1, duration: 1}}}),
+                op('tween', {from: {x: 0}}),
+              ],
+              -1
+            )
+          )
+        ).toEqual([]);
+      });
+    });
+
+    test('given chains inside the vars, when linted, then E341 is not reported', () => {
+      const diagnostics = lintConfiguration(
+        withTween({
+          to: {
+            x: '$globaldata.x',
+            duration: '$globaldata.seconds',
+            stagger: '$globaldata.stagger',
+            keyframes: '$globaldata.keyframes',
+          },
+        })
+      );
+
+      expect(diagnostics).toEqual([]);
+    });
+
+    test.each([
+      ['empty operation data', {}],
+      ['no operation data', undefined],
+    ])(
+      'given a tween with %s, when linted, then E342 is reported',
+      (_name, operationData) => {
+        const diagnostics = lintConfiguration(withTween(operationData));
+
+        expect(diagnostics).toEqual([
+          {
+            code: 'E342',
+            severity: 'error',
+            path: `${OPS}[1].operationData`,
+            message:
+              "tween: needs 'from', 'to' or both, and neither its operation data nor an operation before it in this list provides one.",
+          },
+        ]);
+      }
+    );
+
+    test('given a tween whose to comes from an earlier operation, when linted, then E342 is not reported', () => {
+      const diagnostics = lintConfiguration(
+        withTimelineAction([
+          select(),
+          op('setOperationData', {properties: {to: {x: 100}}}),
+          op('tween'),
+        ])
+      );
+
+      expect(diagnostics).toEqual([]);
+    });
+
+    test('given a tween without vars after a custom function, when linted, then E342 is not reported', () => {
+      const diagnostics = lintConfiguration(
+        withTimelineAction([
+          select(),
+          op('customFunction', {systemName: 'addVars'}),
+          op('tween'),
+        ]),
+        {customFunctions: ['addVars']}
+      );
+
+      expect(diagnostics).toEqual([]);
+    });
+
+    test('given a host operation that replaces tween, when linted, then no tween code is reported', () => {
+      const configuration = createValidConfiguration();
+      configuration.initActions.push(
+        endableAction([select(), op('tween', {to: 5}), op('tween')])
+      );
+
+      expect(
+        lintConfiguration(configuration, {customOperations: ['tween']})
+      ).toEqual([]);
+    });
+  });
+
   describe('CanvasController renderer names (E320)', () => {
     const canvasList = (renderer: unknown, controller = 'CanvasController') =>
       withTimelineAction([

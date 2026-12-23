@@ -1,5 +1,35 @@
 # Change Log
 
+## 4.7.0
+
+### Breaking
+
+- `ITimelineAction` has a new required member, `addRunCleanup(runId, cleanup)`. Hand-written timeline actions (test doubles) must implement it; `TimelineAction` does.
+- `IEngineServices` has two new required members, `getPosition()` and `onDispose(callback)`. Hand-written services objects (test doubles, scopes built by hand) must implement them; `createUnavailableServices()` and `createDefaultScope()` supply throwing ones.
+- `tween` and `loadGsap` are new built-in operation names. A host operation with one of those names must be renamed or registered with `override: true`.
+
+### Added
+
+- The operation `tween` animates the selected elements with GSAP, driven by the timeline position, so pausing, seeking in either direction and looping show the right picture. It works in the start operations of a timeline action. `from`, `to` or both hold GSAP vars as plain data; without a `duration` the tween fills its action. The elements get their own style back when the action ends, before its end operations. Only one tween at a time writes a property of an element: the one whose action starts first is shown and the conflict is reported. GSAP is imported on first use, and the operation never waits for it.
+
+- The operation `loadGsap` imports GSAP and waits for it. In an init action it makes sure that the tweens of a deep link are there as soon as their actions start. When GSAP cannot be loaded, the error is reported and the operation still completes, so `engine.init()` succeeds and the presentation plays without its tweens.
+
+- `eligius/lint` checks the `tween` operation: `E340` for a `tween` outside the start operations of a timeline action, `E341` for each GSAP var in `from` or `to` that is certainly refused (a callback, `paused`, a random value, a negative duration, a timing key in `from` next to a `to`, a missing `duration` in an action without an end), with the path down to the key, and `E342` for a `tween` with neither `from` nor `to`. A property chain is never checked.
+
+- `TimelineAction.addRunCleanup(runId, cleanup)` registers a function that undoes what one run of a timeline action set up. It is called once, synchronously, inside `end()`: right after `active` becomes false and before the end operations, so it has run when `end()` returns, also when the end operations are asynchronous or wait for start operations that are still running. The cleanups of a run are called in reverse registration order. A cleanup for a run that is already over (another `runId`, or an action that is not active) runs at once, so a start operation that waited for something can register with the `runId` of its scope without checking. The returned function removes a cleanup that has not run. A cleanup that throws is logged with `console.error`; the others and the end operations still run.
+
+- `services.getPosition()` returns the engine's position at the moment of the call, so an operation or controller can draw its first picture without waiting for a frame.
+
+- `services.onDispose(callback)` registers a function that is called once when the engine's services are disposed (after the engine was destroyed, or when creating it failed), and returns a function that removes it. The callbacks run in registration order, before the parameter registry is disposed. One that throws is logged with `console.error`, and the others still run.
+
+- [GSAP](https://gsap.com) (`gsap` `^3.15.1`) is an optional peer dependency. It is never bundled, and no entry imports it when it is loaded. GSAP has its own licence, which is not an open source licence: https://gsap.com/standard-license.
+
+### Fixed
+
+- Display frames (`engine.onFrame`, `services.onFrame`) no longer freeze while a navigation waits. Frames used to be held from the call of `seek()` or `navigate()` until the command had settled. So while a route's video loaded, or its `play()` had not resolved, `animateParameter`, `CanvasController` and every other frame subscriber stopped, although the old timeline still played. Frames are now held only while the position moves: from `seekStart` until the seek has settled, and from the deactivation of the old timeline until `timelineChange`. A command that waits in the transport queue, a source that initialises and a source that activates hold nothing. The `'seek'` and `'switch'` frames are delivered before a slow activation resolves, and `'start'` follows. After a natural end, frames requested while a navigation waits keep showing the duration.
+
+Still held on purpose: a seek whose source needs time (a video until `seeked`) or whose end operations are slow, a switch once the old timeline is deactivated, and the time after a seek was superseded when its source had already moved, until the command that superseded it commits a position, stops the timeline or settles. No engine event changed its order, and `navigationPending` and `pushNavigationPending` count as before. README "Frame clock and action progress" has the table.
+
 ## 4.6.1
 
 ### Fixed

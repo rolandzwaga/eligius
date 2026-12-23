@@ -2,11 +2,7 @@ import {removeProperties} from '@operation/helper/remove-operation-properties.ts
 import type {TOperation} from '@operation/types.ts';
 
 export type TextTransformation =
-  | 'uppercase'
-  | 'lowercase'
-  | 'capitalize'
-  | 'titlecase'
-  | 'trim';
+  'uppercase' | 'lowercase' | 'capitalize' | 'titlecase' | 'trim';
 
 export interface IFormatTextOperationData {
   /**
