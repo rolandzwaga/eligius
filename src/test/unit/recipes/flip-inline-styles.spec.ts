@@ -40,6 +40,9 @@ describe('Flip recipe and inline styles', () => {
   });
 
   beforeEach(() => {
+    // Until its first tick GSAP postpones the first write of a tween. Whether
+    // that tick has come when a test runs depends on the speed of the machine.
+    gsap.ticker.tick();
     flips = [];
     measured = [];
     root = document.createElement('div');
@@ -48,7 +51,10 @@ describe('Flip recipe and inline styles', () => {
 
   afterEach(() => {
     root.remove();
-    if (gsap.globalTimeline.getChildren().length > 0) {
+    const left = gsap.globalTimeline.getChildren();
+    // so that the next tests do not fail with this one
+    left.forEach(animation => animation.kill());
+    if (left.length > 0) {
       throw new Error('the test left GSAP animations behind');
     }
   });
@@ -182,23 +188,31 @@ describe('Flip recipe and inline styles', () => {
     expect(element.style.cssText).toBe('');
   });
 
-  test('given onEnter fades an element in, when the flip has ended, then no opacity is left', () => {
-    const stub = connect({
-      onEnter: (elements: Element[]) =>
-        gsap.fromTo(elements, {opacity: 0}, {opacity: 1, duration: 1}),
-    });
-    const other = addElement('');
-    other.setAttribute('data-flip-id', 'other');
-    let entering!: HTMLElement;
+  test.each([
+    ['writes start values at once', '0', () => {}],
+    // as before the first tick of GSAP on a page
+    ['postpones start values', '', () => gsap.ticker.frame++],
+  ] as const)(
+    'given GSAP %s and onEnter fades an element in, when the flip has ended, then no opacity is left',
+    (_name, startOpacity, prepare) => {
+      prepare();
+      const stub = connect({
+        onEnter: (elements: Element[]) =>
+          gsap.fromTo(elements, {opacity: 0}, {opacity: 1, duration: 1}),
+      });
+      const other = addElement('');
+      other.setAttribute('data-flip-id', 'other');
+      let entering!: HTMLElement;
 
-    jump(stub, () => {
-      entering = addElement('');
-    });
-    expect(entering.style.opacity).toBe('0');
-    flips[0].time(1);
+      jump(stub, () => {
+        entering = addElement('');
+      });
+      expect(entering.style.opacity).toBe(startOpacity);
+      flips[0].time(1);
 
-    expect(entering.style.cssText).toBe('');
-  });
+      expect(entering.style.cssText).toBe('');
+    }
+  );
 
   test('given a flip that has ended, when the style changes and the next jump starts, then the change stays', () => {
     const element = addElement('');
