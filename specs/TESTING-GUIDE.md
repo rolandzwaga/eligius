@@ -510,9 +510,11 @@ Specs of tween code run against the real `gsap` package (a devDependency) under 
 
 Fixtures:
 
-- `gsap-factory.ts`: `createRecordingTweenLayer()` records what the tween registry asks of a layer.
+- `gsap-factory.ts`: `createRecordingTweenLayer()` records what the tween registry asks of a layer. `createFakeFlip()` stands in for GSAP's Flip plugin, which needs layout: it records what the elements looked like (class, inline style, text, parent, connected) at every `getState` and `from` call, and `from` returns an animation that records `progress` and `kill` and only completes when the code under test finishes it. `createStubJumpEngine(roots)` is an engine for the Flip recipe that emits `jumpStart`, `jumpEnd` and `destroyed` and delivers frames when the spec says so.
 - `gsap-example-configurations.ts`: the configurations the README shows. Keep both equal; `src/test/unit/lint/gsap-examples.spec.ts` lints and validates them.
 - `tween-engine-factory.ts`: `createTweenConfiguration()` and a harness for real engines with `tween` and `runChoreography` actions (`src/test/integration/gsap-tween.spec.ts`, `gsap-choreography.spec.ts`, `gsap-tween-path-independence.spec.ts`; `GSAP_PATH_RUNS` and `GSAP_PATH_SEED` override that property test and the one in `src/test/unit/util/gsap/choreography-path-independence.spec.ts`).
+
+The Flip recipe (`src/recipes/gsap/flip-jumps.ts`) is tested with the fake Flip, against the stub engine in unit specs and against factory-built engines with the manual frame scheduler in `src/test/integration/gsap-flip-jumps.spec.ts`. `flip-inline-styles.spec.ts` runs it with the real Flip under jsdom, for the inline styles only. What a real flip looks like is for the browser checklist.
 
 Leak check: `gsap.globalTimeline.getChildren()` is empty after an action ended and after the engine was destroyed.
 

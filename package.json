@@ -54,7 +54,8 @@
   "sideEffects": false,
   "files": [
     "dist",
-    "jsonschema"
+    "jsonschema",
+    "src/recipes"
   ],
   "engines": {
     "node": ">=24"

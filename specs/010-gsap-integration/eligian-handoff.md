@@ -1,6 +1,6 @@
-# Hand-off to Eligian: eligius 4.7.0, tweens and choreographies
+# Hand-off to Eligian: eligius 4.7.0, tweens, choreographies and Flip jumps
 
-This document is for a session in the Eligian repository (`F:\projects\eligius\eligian`). It is self-contained: it says what changed in eligius 4.7.0, what breaks in Eligian, and which Eligian changes are suggested. Sections 1 to 7 are about tweens, section 8 about choreographies. The eligius repository delivers only this document; it changes no Eligian file.
+This document is for a session in the Eligian repository (`F:\projects\eligius\eligian`). It is self-contained: it says what changed in eligius 4.7.0, what breaks in Eligian, and which Eligian changes are suggested. Sections 1 to 7 are about tweens, section 8 about choreographies, section 9 about animated jumps. The eligius repository delivers only this document; it changes no Eligian file.
 
 References into Eligian were taken on 2026-12-23 at commit `94bb010`. If a line moved, search for the quoted text.
 
@@ -116,3 +116,18 @@ A *choreography* is a host class whose `build` method returns a GSAP tween or ti
 4. `runChoreography` loads GSAP: include it where section 4 says `tween` (emitting `loadGsap` in an init action, and `gsap-not-installed`).
 5. `E340` now also reports `runChoreography` outside the start operations of a timeline action.
 6. Regenerate the knowledge pages. The rules a host's `build` must follow are in the eligius README, "Choreographies: GSAP timelines in host code": no side effects, only the selected elements and their descendants, every created animation is part of the returned one, callbacks never fire, and no two tweens overlapping in time on one property.
+
+## 9. Jump events and the Flip recipe
+
+Nothing here breaks Eligian, and no Eligian change is needed to take 4.7.0.
+
+- **Engine events** `jumpStart(jump)` and `jumpEnd(jump, completed)` bracket every `seek()`, `navigate()` and timeline switch. They are host code API and are not forwarded to the eventbus, so a configuration cannot react to them.
+- **Flip recipe**: `node_modules/eligius/src/recipes/gsap/flip-jumps.ts` morphs the elements marked with `data-flip-id` across navigations and timeline switches. It is a source file to copy, not an export. The eligius README, "Animated jumps with Flip", has the rules.
+- **It needs host access to the engine.** `createFlipJumps({Flip}).connect(engine)` is called by the application that creates the engine. Eligian has to offer that access before Eligian users can flip.
+- **`captureFlipState` and `playFlip` are host operations** (`flip.operations`), not built-ins. A program that uses them registers them in its host module, and the linter must get them in `customOperations`. Every operation between the two must be synchronous.
+
+**Suggested Eligian changes** (only when authors should be able to flip)
+
+1. Give a host module a way to run code with the engine after it is created, and call `connect(engine)` there, before `init()` when a deep link should morph. When tweens or choreographies measure flipped elements, also call `flip.finish()` on the eventbus event `language-change`.
+2. Register `flip.operations` through the host module like other custom operations (`packages/cli/src/dev/host-module.ts`, `packages/cli/src/bundler/runtime-bundler.ts`).
+3. Install or bundle `gsap` for such a program (`gsap/Flip` included), as for `tween` in section 4. The licence text of section 6 applies.

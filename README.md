@@ -408,6 +408,27 @@ engine.on('error', error => console.error(error.message)); // EngineActionError:
 unsubscribe();
 ```
 
+#### Jump events
+
+Two events bracket every jump of the position, so host code can compare the screen before and after it:
+
+| Event | Arguments | When |
+|---|---|---|
+| `jumpStart` | `jump` | a `seek()`, a `navigate()` or a timeline switch is about to happen; the DOM is still as it was |
+| `jumpEnd` | `jump`, `completed` | that jump is over: it reached its target (`true`) or gave up (`false`) |
+
+`jump` is a frozen `IJump`: `id`, `kind` (`'seek'`, `'navigate'` or `'switch'`), `fromTimelineUri`, `fromPosition`, `toTimelineUri`, `toPosition` and, for a navigation, `routeName`.
+
+**The guarantee:** every `jumpStart` is followed by exactly one `jumpEnd` with the same object, unless the engine is destroyed first. A jump that supersedes another one may start before the superseded one ends.
+
+- A seek, and a navigation to a route on the current timeline (also to the current route), emit `jumpStart` directly before `seekStart` and `jumpEnd` after `time`.
+- A timeline switch (`switchTimeline()`, `request-timeline-uri`, a keyboard timeline switch) and a navigation to a route on another timeline emit `jumpStart` before the current timeline is left, and `jumpEnd` once the start operations at the target have begun.
+- With `completed` `true` the end operations of the actions the jump left have finished. Start operations are not awaited, and neither are end operations that an earlier, superseded jump left running.
+
+**Not a jump:** playback, a loop wrap, `pause()`, `stop()`, a position source that moves by itself (scrolling, keyboard steps), a seek or navigation that does nothing (an invalid position or one beyond the duration, a call superseded before its turn), a switch to the current timeline, and a switch that fails before it leaves the current timeline.
+
+The two events are not forwarded to the eventbus.
+
 ### Engine Properties
 
 The engine exposes read-only properties:
@@ -1022,7 +1043,7 @@ The `tween` operation animates elements with [GSAP](https://gsap.com) and lets t
 npm install gsap
 ```
 
-GSAP is an optional peer dependency (`^3.15.1`). Eligius never bundles it and imports it with `import('gsap')` on first use, so a presentation without tweens and choreographies does not need it. With a bundler there is nothing else to do. A page that loads the ES modules without a bundler needs an import map entry:
+GSAP is an optional peer dependency (`^3.15.1`). Eligius never bundles it and imports it with `import('gsap')` on first use, so a presentation without tweens and choreographies does not need it. (The [Flip recipe](#animated-jumps-with-flip) is handed GSAP's Flip plugin by your code, so it needs `gsap` too.) With a bundler there is nothing else to do. A page that loads the ES modules without a bundler needs an import map entry:
 
 ```html
 <script type="importmap">
@@ -1219,7 +1240,7 @@ const {engine} = new EngineFactory(importer, window).createEngine(configuration)
 
   Starting at opacity 0, the element has opacity 0.75 at 1.5 seconds after playing there, and 0.5 after a seek straight to 1.5 seconds.
 
-**Values measured in `build`** (`offsetWidth`, `width: 'auto'`, a computed colour) are read when the animation is built: when the action starts, and again after a `language-change`. In the frame after that event, when the labels have their new text, every choreography and `tween` that is shown is reverted and built again for the current position. After a resize they stay as they were until the action starts again. Prefer values that follow the layout by themselves, such as `scaleX` or percentages.
+**Values measured in `build`** (`offsetWidth`, `width: 'auto'`, a computed colour) are read when the animation is built: when the action starts, and again after a `language-change`. In the frame after that event, when the labels have their new text, every choreography and `tween` that is shown is reverted and built again for the current position. After a resize they stay as they were until the action starts again. The same goes for an element whose size a [Flip](#animated-jumps-with-flip) is animating at that moment: it is measured at an intermediate size. Prefer values that follow the layout by themselves, such as `scaleX` or percentages.
 
 **Plugins** are registered on the instance that `build` receives, so there is only one copy of GSAP:
 
@@ -1248,6 +1269,89 @@ build({gsap, element}: IChoreographyContext<TGsap>) {
 - A `from` or `to` tween reads the style of the element when it is built. When that style depends on an element that another tween is animating (a child that inherits a tweened `color`, a size in `em` under a tweened `fontSize`), the picture depends on when the tween was built, so playing and seeking can differ. Give both `from` and `to`, in units that do not depend on the other element.
 - Code in end operations cannot animate out of the tweened state, which is reverted by then. Put the exit in the tween (keyframes) or in an action of its own.
 - **Iframes.** Eligius looks up selectors in the document that loaded it. Giving `EngineFactory` the window of an iframe only changes which frames and input events the engine uses, so elements inside the iframe need a host operation that selects them.
+
+## Animated jumps with Flip
+
+A menu click, a deep link, Back or Forward rebuilds the screen at once. With GSAP's [Flip plugin](https://gsap.com/docs/v3/Plugins/Flip/) the elements move and resize from where they were to where they are after the jump.
+
+This is a **recipe**, not part of the Eligius API: a source file to copy into your project and change as you like. It is published as `node_modules/eligius/src/recipes/gsap/flip-jumps.ts`. It imports nothing, you pass in Flip.
+
+```typescript
+import {gsap} from 'gsap';
+import {Flip} from 'gsap/Flip';
+import {EligiusResourceImporter, EngineFactory} from 'eligius';
+import {createFlipJumps} from './flip-jumps';
+
+gsap.registerPlugin(Flip);
+const flip = createFlipJumps({
+  Flip,
+  vars: {duration: 0.5, ease: 'power2.inOut', absolute: true},
+});
+
+const importer = new EligiusResourceImporter({operations: flip.operations});
+const {engine, eventbus} = new EngineFactory(importer, window, {
+  routeHistory: true,
+}).createEngine(configuration);
+
+const disconnect = flip.connect(engine);
+// only when tweens or choreographies measure flipped elements, see Limits
+eventbus.on('language-change', () => flip.finish());
+await engine.init();
+```
+
+`createFlipJumps` options:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Flip` | required | the registered Flip plugin |
+| `selector` | `'[data-flip-id]'` | the elements to morph, inside the engine root |
+| `kinds` | `['navigate', 'switch']` | the kinds of [jump](#jump-events) to morph; add `'seek'` to morph every `engine.seek()` too |
+| `vars` | Flip's defaults | vars for `Flip.from`, such as `duration`, `ease`, `absolute`, `scale`, `nested`, `onEnter`, `onLeave` |
+
+The function `connect` returns finishes a running flip and removes every listener. It also runs when the engine is destroyed. `flip.finish()` only finishes the flips that run at that moment, also those of [`playFlip`](#morphing-a-change-within-an-action).
+
+**`data-flip-id`.** Give each element to morph a `data-flip-id`. An element before the jump is paired with the element that has the same id after it, also when that is another element: one action removed it and another created a new one, on the same or another timeline. An element without a partner appears or disappears without an animation.
+
+**Deep links.** What a deep link does at page load depends on when you call `connect`. Connected before `engine.init()`, the layout morphs from the initial one to the route. To let it snap, connect after the first navigation has settled.
+
+**Limits**
+
+- Only jumps are morphed: never playback, a loop wrap, `stop()`, scrolling or keyboard steps.
+- A flip runs on the wall clock, not on the timeline position. It goes on while the engine is paused. A `seek()` or `stop()` during a flip does not end it: the elements first reach the places the flip was going to, and then snap to the new layout. Call `flip.finish()` before the `seek()` or `stop()` to avoid that.
+- **Flip a wrapper and tween a child.** A flip and a `tween` or choreography on the same element both write its transform, and the result is undefined.
+- **Values measured during a flip.** Without `scale`, Flip animates the `width` and `height` of the wrapper. A `tween` or choreography that is built meanwhile measures its child (`offsetWidth`, `width: 'auto'`) at the size of that moment and keeps that value after the flip. It happens when its action starts during a flip, because the engine plays on, and after a `language-change`, when everything shown is built again. For the language, call `flip.finish()` on that event, as above. For playback, set `scale: true` in `vars`, with which `offsetWidth` is the final one all the time, or animate to percentages.
+- There are no exit animations: an element that is gone after the jump just disappears. Pass `onLeave` in `vars` for one.
+- **Asynchronous operations.** The picture is taken before the end operations, and the flip starts when the start operations at the target have begun. A slow end operation can show a half-changed layout before the flip, and elements that an asynchronous start operation adds later appear without a morph.
+- **A video that must start.** The flip does not wait for the video to play. While the target video loads, the old layout stays; a video that is slow to seek delays the flip.
+- **Flex and grid layouts**, and any layout in which elements push each other away, need `absolute: true` or `scale: true` in `vars`. Without it elements can start hundreds of pixels from where they were.
+- `props` in `vars` has no effect, because the picture only holds places and sizes.
+- Flip measures places on the page: something above the elements that changes its height during a jump shifts the flip.
+- While a flip runs, it owns the transform of its elements, their `width` and `height` unless `scale` is set, and `opacity` with `fade`, `onEnter` or `onLeave`: what other code writes to those is lost. Afterwards the elements have the inline styles they would have without the flip.
+
+### Morphing a change within an action
+
+`flip.operations` holds two operations for a layout change that the configuration makes without a jump. Register them as above and put them around the operations that change the layout, in one list:
+
+```json
+[
+  {"id": "o1", "systemName": "selectElement", "operationData": {"selector": "#cards"}},
+  {"id": "o2", "systemName": "captureFlipState", "operationData": {}},
+  {"id": "o3", "systemName": "toggleClass", "operationData": {"className": "grid"}},
+  {"id": "o4", "systemName": "playFlip", "operationData": {"duration": 0.5}}
+]
+```
+
+| Operation | Operation data |
+|---|---|
+| `captureFlipState` | `selector` (default `[data-flip-id]`), looked up inside `selectedElement` |
+| `playFlip` | `duration` (seconds) and `ease`, on top of the recipe's `vars` |
+
+- **Every operation between the two must be synchronous.** Otherwise the browser shows the changed layout before the flip jumps back to the picture.
+- In the start operations of a timeline action the list also runs when a jump enters the action. During a jump of a connected engine the pair does nothing, so the change snaps or is part of the flip of that jump. This needs `flip.connect(engine)`.
+- The list does not wait for the flip. A flip that `playFlip` started is finished when the engine is destroyed, not by disconnecting.
+- They are not built-in operations: declare `captureFlipState` and `playFlip` as `customOperations` for the fluent API and the [linter](#linting-configurations-eligiuslint).
+
+GSAP's [licence](#installing-gsap) applies to Flip as well.
 
 ## Canvas rendering
 

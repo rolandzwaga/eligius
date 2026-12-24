@@ -13,6 +13,8 @@
  * - The runtime entry must work with `@types/jquery` and WITHOUT lottie-web and
  *   gsap, and must not expose the fluent API or `EligiusResourceImporter`.
  * - All entries together, with `@types/jquery`, must not conflict.
+ * - The Flip recipe (`src/recipes`, to be copied into a host project) must
+ *   compile on its own, also with the options `tsc --init` switches on.
  *
  * Each scenario runs once with `moduleResolution: NodeNext` and once with
  * `moduleResolution: Bundler`. The consumers set `types: []`, so a global type
@@ -356,6 +358,8 @@ type TScenario = {
   packages: string[];
   /** Also reports the types that a consumer that emits declarations cannot name */
   declaration?: boolean;
+  /** Options on top of `strict` */
+  compilerOptions?: Record<string, boolean>;
 };
 
 const scenarios: TScenario[] = [
@@ -396,6 +400,21 @@ const scenarios: TScenario[] = [
     source: allEntriesConsumer,
     lib: ['ES2022', 'DOM', 'DOM.Iterable'],
     packages: ['@types/jquery'],
+  },
+  {
+    name: 'Flip recipe copied into a project, no gsap',
+    source: fs.readFileSync(
+      path.join(repoRoot, 'src', 'recipes', 'gsap', 'flip-jumps.ts'),
+      'utf8'
+    ),
+    lib: ['ES2022', 'DOM', 'DOM.Iterable'],
+    packages: [],
+    compilerOptions: {
+      noUncheckedIndexedAccess: true,
+      exactOptionalPropertyTypes: true,
+      isolatedModules: true,
+      verbatimModuleSyntax: true,
+    },
   },
 ];
 
@@ -447,6 +466,7 @@ function createFixture(
           target: 'ES2022',
           lib: scenario.lib,
           strict: true,
+          ...scenario.compilerOptions,
           noEmit: true,
           declaration: scenario.declaration ?? false,
           skipLibCheck: false,

@@ -22,6 +22,16 @@
       variant=nogsap    gsap is not in the import map, as if it were not installed
       variant=choreography  a host choreography with staggers and sequential steps
       variant=language  a choreography under a button that switches the language
+      variant=flip      the Flip recipe: a menu, three layouts on one timeline, the operation pair
+      variant=fliptimelines  the Flip recipe with routes on two timelines
+      variant=flipreplace    the Flip recipe with elements that are replaced
+      variant=fliptween      a flipped wrapper with a tweened child; both=1 flips and tweens one element
+      variant=fliplanguage   a flipped card with a choreography that measures it, and a button that switches the
+                             language; finish=0 does not finish the flips when the language changes
+      variant=flipslow       the Flip recipe with an end operation that takes 1 second
+      variant=flipvideo      the Flip recipe with a route on a video: video=<url>, or pick a file
+        The flip variants load recipe/flip-jumps.js. The checklist has the command that makes it.
+        absolute=0, scale=1, nested=1 and duration=<seconds> (default 0.8) change the vars of the flips.
       load=0            no loadGsap in initActions (combine it with any variant)
   -->
   <!-- Not an importmap element: variant=nogsap has to leave gsap out before the browser reads the map -->
@@ -30,6 +40,7 @@
       "imports": {
         "eligius": "../../../dist/index.mjs",
         "gsap": "../../../node_modules/gsap/index.js",
+        "gsap/Flip": "../../../node_modules/gsap/Flip.js",
         "jquery": "../../../node_modules/jquery/dist-module/jquery.module.js",
         "hotkeys-js": "../../../node_modules/hotkeys-js/dist/hotkeys-js.js",
         "rosetta": "../../../node_modules/rosetta/dist/index.mjs",
@@ -54,6 +65,7 @@
   </script>
   <style>
     body { font-family: system-ui, sans-serif; margin: 1rem; }
+    #variants { display: flex; flex-wrap: wrap; }
     nav a { margin-right: 0.75rem; }
     nav a[aria-current] { font-weight: bold; }
     .engines { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
@@ -74,6 +86,21 @@
     .underline { height: 6px; background: #1a7f37; transform-origin: left; }
     .marker { width: 0; height: 6px; margin-top: 1rem; background: #0a58ca; }
     .badge { display: inline-block; width: 24px; height: 24px; margin-top: 0.5rem; background: #b00020; color: #fff; text-align: center; }
+    .deck { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; height: 230px; }
+    .card { box-sizing: border-box; width: 60px; height: 40px; padding: 4px; background: #0a58ca; color: #fff; }
+    .card[data-flip-id="b"] { background: #c60; }
+    .card[data-flip-id="c"] { background: #1a7f37; }
+    .card .name { display: inline-block; background: #0006; }
+    .deck.grid .card { width: 45%; height: 90px; }
+    .deck.detail .card { width: 30%; height: 60px; }
+    .deck.detail .card[data-flip-id="c"] { order: -1; width: 100%; height: 130px; translate: 0 6px; }
+    .deck.wide .card[data-flip-id="a"] { width: 95%; }
+    .card.large { width: 70%; height: 110px; }
+    .card.large .name { font-size: 2rem; }
+    .deck.end { justify-content: flex-end; align-content: flex-end; }
+    .deck.end .card { width: 120px; height: 80px; }
+    .menu ul { display: flex; gap: 1rem; margin: 0 0 0.5rem; padding: 0; list-style: none; }
+    .menu a.current-menu-item { font-weight: bold; }
     iframe { width: 100%; height: 160px; border: 2px solid #c60; }
     .controls { margin: 0.75rem 0; }
     .controls button, .controls input { margin: 0.2rem; }
@@ -82,7 +109,7 @@
     .status { white-space: pre-wrap; background: #f4f4f4; padding: 0.5rem; }
     table { border-collapse: collapse; margin: 0.5rem 0; }
     th, td { border: 1px solid #ccc; padding: 0.2rem 0.5rem; text-align: left; vertical-align: top; }
-    #verdict { font-weight: bold; padding: 0.3rem 0.5rem; }
+    #verdict { white-space: nowrap; overflow: hidden; font-weight: bold; padding: 0.3rem 0.5rem; }
     #verdict.same { background: #1a7f37; color: #fff; }
     #verdict.different { background: #b00020; color: #fff; }
     #log { max-height: 18rem; overflow-y: auto; }
@@ -99,16 +126,17 @@
   <div class="controls" id="controls" hidden></div>
   <div class="status" id="status"></div>
   <div id="verdict">not compared yet</div>
+  <div class="engines">
+    <section class="engine"><h3>The engine</h3><div id="host-main"></div></section>
+    <section class="engine"><h3>A fresh engine, sent straight to the same position</h3><div id="host-fresh"></div></section>
+  </div>
+  <!-- Below the engines: a change of its height would move the stages, and Flip measures places on the page -->
   <table>
     <thead>
       <tr><th>element</th><th>inline style</th><th>inline style, fresh engine</th><th>authored</th><th>computed</th></tr>
     </thead>
     <tbody id="styles"></tbody>
   </table>
-  <div class="engines">
-    <section class="engine"><h3>The engine</h3><div id="host-main"></div></section>
-    <section class="engine"><h3>A fresh engine, sent straight to the same position</h3><div id="host-fresh"></div></section>
-  </div>
   <h2>Log</h2>
   <ol id="log" reversed></ol>
 
@@ -170,7 +198,43 @@
       }
     }
 
+    /** Checklist item 15: moves the marker over the width that its card has when the choreography is built. */
+    class CardMarker {
+      build({gsap, element}) {
+        return gsap.to('.marker', {width: element.offsetWidth, ease: 'none', duration: 2});
+      }
+    }
+
     // ---------------------------------------------------------------- variants
+
+    /** A layout for the Flip recipe: a class on the deck while the action is active. */
+    const layoutAction = (name, start, end, className) => ({
+      name, start, end,
+      startSteps: [['selectElement', {selector: '.deck'}], ['addClass', {className}]],
+      endSteps: [['selectElement', {selector: '.deck'}], ['removeClass', {className}]],
+    });
+    const card = (id, style = '') =>
+      `<div class="card" data-flip-id="${id}" data-track="card ${id}"${style && ` style="${style}"`}>${id}</div>`;
+    // Authored inline styles that GSAP does not give back by itself
+    const cards = card('a', 'opacity: 0.8 !important') + card('b', 'rotate: 3deg; translate: 0 4px') + card('c');
+    const menu = '<nav class="menu"></nav>';
+    const flipVars = {
+      duration: Number(params.get('duration') ?? 0.8),
+      ease: 'power2.inOut',
+      // In a flex layout the elements push each other away when only their sizes animate
+      absolute: params.get('absolute') !== '0',
+      scale: params.get('scale') === '1',
+      nested: params.get('nested') === '1',
+    };
+    const replacedDeck = {
+      small:
+        '<div class="card" data-flip-id="a" data-track="card a">a <span class="name" data-flip-id="a-name" data-track="name of a">name</span></div>' +
+        card('b') + card('c'),
+      large:
+        '<section class="card large" data-flip-id="c" data-track="card c">c, a new element</section>' +
+        '<section class="card large" data-flip-id="a" data-track="card a">a, a new element ' +
+        '<span class="name" data-flip-id="a-name" data-track="name of a">name</span></section>',
+    };
 
     /**
      * Every variant lists its timelines with their tweens. `track` is the data-track value of the elements
@@ -219,6 +283,7 @@
           {name: 'title', timelineUri: 'main', action: 'Title'},
           {name: 'middle', timelineUri: 'main', position: 4.5},
         ],
+        deepLink: 'middle',
       },
       authored: {
         items: '2',
@@ -302,6 +367,171 @@
           tweens: [{name: 'Marker', start: 1, end: 9, track: 'banner', choreography: 'TitleMarker'}],
         }],
       },
+      flip: {
+        items: '11 and 14',
+        info: "Three layouts on one timeline: list 0 to 4 s, grid 4 to 8 s, detail 8 to 12 s. The operation pair makes card a wide from 6 to 7 s, during playback only.",
+        layout: `${menu}<div class="deck">${cards}</div>`,
+        timelines: [{
+          uri: 'main', duration: 12,
+          tweens: [
+            layoutAction('List', 0, 4, 'list'),
+            layoutAction('Grid', 4, 8, 'grid'),
+            {
+              name: 'Wide', start: 6, end: 7,
+              startSteps: [
+                ['selectElement', {selector: '.deck'}], ['captureFlipState', {}],
+                ['addClass', {className: 'wide'}], ['playFlip', {duration: 0.4}],
+              ],
+              endSteps: [
+                ['selectElement', {selector: '.deck'}], ['captureFlipState', {}],
+                ['removeClass', {className: 'wide'}], ['playFlip', {duration: 0.4}],
+              ],
+            },
+            layoutAction('Detail', 8, 12, 'detail'),
+          ],
+        }],
+        routes: [
+          {name: 'list', timelineUri: 'main', position: 0},
+          {name: 'grid', timelineUri: 'main', position: 4},
+          {name: 'detail', timelineUri: 'main', position: 8},
+        ],
+        deepLink: 'detail',
+        usesFlip: true,
+      },
+      fliptimelines: {
+        items: '12',
+        info: "The routes list and grid are on the timeline 'main', the route appendix is on 'other'. The cards are in the layout of both.",
+        layout: `${menu}<div class="deck">${cards}</div>`,
+        timelines: [
+          {uri: 'main', duration: 10, tweens: [layoutAction('List', 0, 5, 'list'), layoutAction('Grid', 5, 10, 'grid')]},
+          {uri: 'other', duration: 10, tweens: [layoutAction('Appendix', 0, 10, 'end')]},
+        ],
+        routes: [
+          {name: 'list', timelineUri: 'main', position: 0},
+          {name: 'grid', timelineUri: 'main', position: 5},
+          {name: 'appendix', timelineUri: 'other', position: 3},
+        ],
+        deepLink: 'appendix',
+        usesFlip: true,
+      },
+      flipreplace: {
+        items: '13',
+        info: 'The route large replaces all cards by new elements: a and c have the same data-flip-id as before, b is gone. The name inside a is flipped too.',
+        layout: `${menu}<div class="deck">${replacedDeck.small}</div>`,
+        timelines: [{
+          uri: 'main', duration: 10,
+          tweens: [{
+            name: 'Large', start: 5, end: 10,
+            startSteps: [['selectElement', {selector: '.deck'}], ['setElementContent', {template: replacedDeck.large}]],
+            endSteps: [['selectElement', {selector: '.deck'}], ['setElementContent', {template: replacedDeck.small}]],
+          }],
+        }],
+        routes: [
+          {name: 'small', timelineUri: 'main', position: 0},
+          {name: 'large', timelineUri: 'main', position: 5},
+        ],
+        usesFlip: true,
+      },
+      fliptween: {
+        items: '15',
+        info: params.get('both') === '1'
+          ? 'Card a is flipped and tweened (x and rotation) at the same time, which is not supported.'
+          : 'The cards are flipped. A tween turns, moves and fades the name inside card a, from 5 to 10 s.',
+        layout:
+          `${menu}<div class="deck"><div class="card" data-flip-id="a" data-track="card a">` +
+          `<span class="name" data-track="name of a">name</span></div>${card('b')}${card('c')}</div>`,
+        timelines: [{
+          uri: 'main', duration: 12,
+          tweens: [
+            layoutAction('List', 0, 5, 'list'),
+            {
+              ...layoutAction('End', 5, 10, 'end'),
+              startSteps: [
+                ['selectElement', {selector: '.deck'}],
+                ['addClass', {className: 'end'}],
+                ['selectElement', {selector: params.get('both') === '1' ? '[data-track="card a"]' : '[data-track="name of a"]'}],
+                ['tween', {to: {ease: 'none', x: 60, rotation: 180, opacity: 0.3}}],
+              ],
+            },
+          ],
+        }],
+        routes: [
+          {name: 'list', timelineUri: 'main', position: 0},
+          {name: 'end', timelineUri: 'main', position: 7},
+        ],
+        usesFlip: true,
+      },
+      fliplanguage: {
+        items: '15',
+        info: 'The cards are flipped. A choreography in card a measures the width of the card and gives it to the marker, from 5 to 10 s. ' +
+          (params.get('finish') === '0'
+            ? 'A language change does not finish the flips.'
+            : 'A language change finishes the flips.'),
+        layout:
+          `${menu}<div class="deck"><div class="card" data-flip-id="a" data-track="card a">` +
+          `<div data-track="track">a<div class="marker" style="margin-top: 0px;" data-track="marker"></div></div></div>${card('b')}${card('c')}</div>` +
+          '<span data-track="headline"></span>',
+        locales: {
+          'en-US': {headline: 'Sales'},
+          'nl-NL': {headline: 'Verkoopcijfers per kwartaal'},
+        },
+        timelines: [{
+          uri: 'main', duration: 12,
+          tweens: [
+            layoutAction('List', 0, 5, 'list'),
+            {
+              ...layoutAction('End', 5, 10, 'end'),
+              startSteps: [
+                ['selectElement', {selector: '.deck'}],
+                ['addClass', {className: 'end'}],
+                ['selectElement', {selector: '[data-track="track"]'}],
+                ['runChoreography', {choreography: 'CardMarker'}],
+              ],
+            },
+          ],
+        }],
+        routes: [
+          {name: 'list', timelineUri: 'main', position: 0},
+          {name: 'end', timelineUri: 'main', position: 8},
+        ],
+        usesFlip: true,
+      },
+      flipslow: {
+        items: '16',
+        info: 'The route slow ends with an operation that takes 1 second. All other operations are synchronous.',
+        layout: `${menu}<div class="deck">${cards}</div>`,
+        timelines: [{
+          uri: 'main', duration: 12,
+          tweens: [
+            layoutAction('Grid', 0, 4, 'grid'),
+            layoutAction('End', 4, 8, 'end'),
+            {
+              ...layoutAction('Slow', 8, 12, 'detail'),
+              endSteps: [['selectElement', {selector: '.deck'}], ['removeClass', {className: 'detail'}], ['wait', {milliseconds: 1000}]],
+            },
+          ],
+        }],
+        routes: [
+          {name: 'grid', timelineUri: 'main', position: 0},
+          {name: 'end', timelineUri: 'main', position: 4},
+          {name: 'slow', timelineUri: 'main', position: 8},
+        ],
+        usesFlip: true,
+      },
+      flipvideo: {
+        items: '16',
+        info: "The route clip is on a timeline that is a video. The fresh engine runs on the RAF clock.",
+        layout: `${menu}<div class="deck">${cards}</div>`,
+        timelines: [
+          {uri: 'main', duration: 10, tweens: [layoutAction('List', 0, 10, 'list')]},
+          {uri: 'clip', duration: 10, source: 'video', tweens: [layoutAction('Clip', 0, 10, 'end')]},
+        ],
+        routes: [
+          {name: 'list', timelineUri: 'main', position: 0},
+          {name: 'clip', timelineUri: 'clip', position: 3},
+        ],
+        usesFlip: true,
+      },
       nogsap: {
         items: '7',
         info: 'gsap cannot be imported. The box must keep its authored style while the timeline plays.',
@@ -315,7 +545,8 @@
     const loadsGsap = params.get('load') !== '0';
 
     for (const name of Object.keys(variants)) {
-      for (const suffix of ['', '&load=0']) {
+      const suffixes = variants[name].usesFlip ? [''] : ['', '&load=0'];
+      for (const suffix of suffixes) {
         const link = document.createElement('a');
         link.href = `?variant=${name}${suffix}`;
         link.textContent = suffix ? '(load=0)' : name;
@@ -325,6 +556,123 @@
     }
     byId('variant-info').textContent =
       `variant=${variantName} (checklist item ${variant.items}), loadGsap in initActions: ${loadsGsap ? 'yes' : 'no'}. ${variant.info}`;
+
+    // ------------------------------------------------------------- Flip recipe
+
+    /** Waits for the frame and the first task after the browser has painted it. */
+    const nextPaint = () => new Promise(resolve => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = resolve;
+      requestAnimationFrame(() => channel.port2.postMessage(null));
+    });
+
+    /** Where the elements with a data-flip-id are in the stage of the left engine. */
+    function measureCards(elements) {
+      const origin = document.querySelector('#stage-main .deck').getBoundingClientRect();
+      const boxes = new Map();
+      for (const element of elements) {
+        const {left, top, width, height} = element.getBoundingClientRect();
+        if (width || height) {
+          boxes.set(element.dataset.flipId, [left - origin.left, top - origin.top, width, height]);
+        }
+      }
+      return boxes;
+    }
+
+    /** The largest difference in px between two measurements, over the elements in both. */
+    function distance(from, to) {
+      const shared = [...from.keys()].filter(id => to.has(id));
+      return Math.max(0, ...shared.flatMap(id => from.get(id).map((value, index) => Math.abs(value - to.get(id)[index]))));
+    }
+
+    /** The recipe with GSAP's Flip, behind a wrapper that logs what every flip started from. */
+    async function createFlipCheck() {
+      const [{gsap}, {Flip}] = await Promise.all([import('gsap'), import('gsap/Flip')]);
+      gsap.registerPlugin(Flip);
+      const {createFlipJumps} = await import('./recipe/flip-jumps.js').catch(error => {
+        log('recipe/flip-jumps.js is missing. The Setup section of browser-checklist.md has the command that makes it.', true);
+        throw error;
+      });
+      /** Where the cards were, per state: the recipe also asks for states it does not flip from */
+      const pictures = new WeakMap();
+      let picture;
+      let changedPaints = 0;
+      let isWaiting = false;
+
+      const flip = createFlipJumps({
+        vars: flipVars,
+        Flip: {
+          getState(targets) {
+            const state = Flip.getState(targets);
+            picture = measureCards(targets);
+            pictures.set(state, picture);
+            return state;
+          },
+          from(state, vars) {
+            isWaiting = false;
+            const animation = Flip.from(state, vars);
+            const offset = distance(pictures.get(state), measureCards(vars.targets));
+            log(
+              `flip: ${vars.targets.length} elements, the first picture is ${offset.toFixed(1)} px off the last one before the change` +
+              `, ${changedPaints} other pictures in between`
+            );
+            changedPaints = 0;
+            return animation;
+          },
+          killFlipsOf: targets => Flip.killFlipsOf(targets),
+        },
+      });
+
+      /** Counts the pictures of a changed layout between the start of a jump and its flip (checklist item 16). */
+      async function watchJump() {
+        if (isWaiting || !picture) {
+          return;
+        }
+        isWaiting = true;
+        changedPaints = 0;
+        while (isWaiting) {
+          await nextPaint();
+          if (isWaiting && distance(picture, measureCards(document.querySelectorAll('#stage-main [data-flip-id]'))) > 1) {
+            changedPaints++;
+          }
+        }
+      }
+
+      let disconnect;
+      return {
+        operations: flip.operations,
+        finish: () => flip.finish(),
+        isRunning: () => gsap.globalTimeline.getChildren(false, false).some(({data}) => data === 'isFlip'),
+        connect(engine) {
+          disconnect = flip.connect(engine);
+        },
+        disconnect() {
+          disconnect?.();
+          disconnect = undefined;
+          isWaiting = false;
+        },
+        watch(engine) {
+          engine.on('jumpStart', ({id, kind, routeName}) => {
+            log(`jumpStart(${id}, ${kind}, ${routeName})`);
+            comparison++; // drops a comparison that runs
+            freshStyles = [];
+            showVerdict('waiting for the jump and its flip ...');
+            if (disconnect && kind !== 'seek') {
+              void watchJump();
+            }
+          });
+          engine.on('jumpEnd', ({id}, completed) => {
+            log(`jumpEnd(${id}, ${completed})`);
+            if (!completed) {
+              isWaiting = false;
+            }
+            scheduleComparison();
+          });
+        },
+      };
+    }
+
+    const flipCheck = variant.usesFlip ? await createFlipCheck() : undefined;
 
     // ----------------------------------------------------------- configuration
 
@@ -354,8 +702,20 @@
     function createConfiguration(id, timelines, videoSource) {
       const isFresh = id === 'fresh';
       let actionCount = 0;
-      const toAction = ({name, start, end, track, from, to, choreography, options}) => {
+      const toAction = ({name, start, end, track, from, to, choreography, options, startSteps, endSteps}) => {
         const actionId = `${id}-${actionCount++}`;
+        if (startSteps) {
+          const toOperations = (steps, phase) => steps.map(([systemName, operationData], index) => ({
+            id: `${actionId}-${phase}-${index}`, systemName, operationData,
+          }));
+          return {
+            id: actionId,
+            name,
+            duration: {start, end},
+            startOperations: toOperations(startSteps, 'start'),
+            endOperations: toOperations(endSteps, 'end'),
+          };
+        }
         return {
           id: actionId,
           name,
@@ -410,6 +770,20 @@
         });
       }
 
+      if (variant.usesFlip && !isFresh) {
+        initActions.push({
+          id: `${id}-menu`,
+          name: 'Menu',
+          startOperations: [
+            {id: `${id}-menu-1`, systemName: 'selectElement', operationData: {selector: '.menu'}},
+            {id: `${id}-menu-2`, systemName: 'getControllerInstance', operationData: {systemName: 'NavigationController'}},
+            {id: `${id}-menu-3`, systemName: 'addControllerToElement', operationData: {}},
+          ],
+          endOperations: [],
+        });
+      }
+
+      const configuredTimelines = timelines.map(toTimeline);
       return {
         id: `gsap-browser-check-${id}`,
         engine: {systemName: 'EligiusEngine'},
@@ -426,7 +800,7 @@
           `<div id="video-${id}" class="video-container"></div>`,
         timelineProviderSettings: {
           // The resolver rejects settings for a type that no timeline has
-          ...(!videoSource && {
+          ...(configuredTimelines.some(({type}) => type === 'animation') && {
             animation: {
               positionSource: {systemName: 'RafPositionSource', tickInterval: 100},
               container: {systemName: 'DomContainerProvider', selector: `#stage-${id}`},
@@ -441,7 +815,7 @@
         initActions,
         actions: [],
         eventActions: [],
-        timelines: timelines.map(toTimeline),
+        timelines: configuredTimelines,
         ...(variant.routes && !isFresh && {routes: variant.routes}),
       };
     }
@@ -470,7 +844,13 @@
         };
       }
 
-      const importer = new CheckPageImporter({operations, choreographies: {ChartIntro, TitleMarker}});
+      if (flipCheck) {
+        // The fresh engine shows the page without the recipe
+        const keepData = data => data;
+        Object.assign(operations, id === 'main' ? flipCheck.operations : {captureFlipState: keepData, playFlip: keepData});
+      }
+
+      const importer = new CheckPageImporter({operations, choreographies: {ChartIntro, TitleMarker, CardMarker}});
       const factory = new EngineFactory(importer, engineWindow, {
         // An iframe made from srcdoc has no URL to keep in step
         routeHistory: Boolean(variant.routes) && id === 'main',
@@ -484,7 +864,10 @@
       const root = variant.frameLayout ? engineWindow.document : byId(`root-${id}`);
       return {
         ...result,
-        elements: [...root.querySelectorAll('[data-track]')],
+        // Looked up again each time, because variant=flipreplace replaces them
+        get elements() {
+          return [...root.querySelectorAll('[data-track]')];
+        },
         async destroy() {
           await result.destroy();
           factory.destroy();
@@ -498,7 +881,7 @@
     async function waitUntilIdle(engine) {
       do {
         await nextFrame();
-      } while (engine.navigationPending);
+      } while (engine.navigationPending || flipCheck?.isRunning());
     }
 
     // -------------------------------------------------------------- comparison
@@ -526,7 +909,10 @@
     }
 
     async function compare(own) {
-      const {engine, elements} = main;
+      if (!main) {
+        return; // a deep link ended before init() resolved; the page compares then
+      }
+      const {engine} = main;
       const isOutdated = () => own !== comparison;
       if (isOutdated()) {
         return;
@@ -540,6 +926,7 @@
       }
 
       const {position, currentTimelineUri} = engine;
+      const {elements} = main;
       let expected;
       if (variantName === 'nogsap') {
         expected = main.authored;
@@ -787,12 +1174,23 @@
       for (const {name} of variant.routes ?? []) {
         addButton(`navigate('${name}')`, () => navigateAndWatch(name));
       }
-      if (variantName === 'basic') {
+      if (variant.deepLink) {
         // Reloads, so that the page opens on the route
-        addButton('open the deep link #/middle', () => {
-          history.replaceState(null, '', '#/middle');
+        addButton(`open the deep link #/${variant.deepLink}`, () => {
+          history.replaceState(null, '', `#/${variant.deepLink}`);
           location.reload();
         });
+      }
+      if (flipCheck) {
+        addButton('three quick navigations', () => Promise.all(
+          [...variant.routes, ...variant.routes].slice(0, 3).map(({name}) => engine.navigate(name))
+        ));
+        if (variant.timelines.length > 1) {
+          const {uri} = variant.timelines[1];
+          addButton(`switchTimeline('${uri}')`, () => engine.switchTimeline(uri));
+        }
+        addButton('disconnect the recipe', () => flipCheck.disconnect());
+        addButton('connect the recipe', () => flipCheck.connect(engine));
       }
       if (variant.locales) {
         addButton('switch language', () => {
@@ -848,7 +1246,7 @@
     // ------------------------------------------------------------------- start
 
     async function getVideoSource() {
-      if (variantName !== 'video') {
+      if (!variant.timelines.some(({source}) => source === 'video')) {
         return undefined;
       }
       const url = params.get('video');
@@ -873,7 +1271,13 @@
           log(`routeChange(${route?.name}, ${previous?.name}, ${cause})`)
         );
         engine.on('timelineChange', uri => log(`timelineChange(${uri})`));
-        if (opensRoute) {
+        // Before init(), so a deep link is morphed from the layout of the template
+        flipCheck?.connect(engine);
+        flipCheck?.watch(engine);
+        if (flipCheck && params.get('finish') !== '0') {
+          result.eventbus.on('language-change', () => flipCheck.finish());
+        }
+        if (opensRoute && !flipCheck) {
           reportDeepLink(result);
         }
       },

@@ -2,15 +2,21 @@
 
 The specs run tweens against the real gsap package under jsdom, but jsdom has no layout, computes no transform matrices, plays no media and renders nothing. This checklist covers that part in real browsers. The owner runs it in Chrome, Firefox and Safari **before `npm publish` of 4.7.0**, and records each item as pass or fail in the results table at the end.
 
-Items 1 to 8 are for phase 1 (tweens), items 9 and 10 for phase 2 (choreographies). Later phases add their own items, numbered as in the testing strategy of [roadmap.md](roadmap.md).
+Items 1 to 8 are for phase 1 (tweens), items 9 and 10 for phase 2 (choreographies), items 11 to 16 for phase 3 (Flip jumps). Later phases add their own items, numbered as in the testing strategy of [roadmap.md](roadmap.md).
 
 ## Setup
 
 1. `npm run build` in the repository root (the page loads `dist/index.mjs`, and gsap from `node_modules`).
-2. Serve the repository root over http (ES modules do not load from `file://`), for example `npx --yes http-server -c-1 -p 8080 .`
-3. Open `http://localhost:8080/specs/010-gsap-integration/browser-check/index.html`. Keep the tab visible: a hidden tab gets no animation frames. Keep the DevTools console open.
+2. For items 11 to 16, make the Flip recipe as JavaScript, in the gitignored folder `browser-check/recipe`. Run this in the repository root, and again after each change of the recipe:
 
-The links at the top of the page ([browser-check/index.html](browser-check/index.html)) open the variants, each with and without `loadGsap` in `initActions` (`load=0`). The page shows:
+   ```
+   npx tsc src/recipes/gsap/flip-jumps.ts --outDir specs/010-gsap-integration/browser-check/recipe --target es2022 --module esnext --skipLibCheck
+   ```
+
+3. Serve the repository root over http (ES modules do not load from `file://`), for example `npx --yes http-server -c-1 -p 8080 .`
+4. Open `http://localhost:8080/specs/010-gsap-integration/browser-check/index.html`. Keep the tab visible: a hidden tab gets no animation frames. Keep the DevTools console open.
+
+The links at the top of the page ([browser-check/index.html](browser-check/index.html)) open the variants, those for items 1 to 10 each with and without `loadGsap` in `initActions` (`load=0`). The page shows:
 
 - **Left, "The engine"**: the engine that the buttons and the position slider control.
 - **Right, "A fresh engine"**: whenever the left engine is at rest, the page creates a new engine and seeks it straight to the same position.
@@ -31,6 +37,18 @@ The links at the top of the page ([browser-check/index.html](browser-check/index
 | GSAP missing | 7 | `?variant=nogsap` |
 | Host choreography | 9 | `?variant=choreography` |
 | Language change during a choreography | 10 | `?variant=language` |
+| Flip on one timeline | 11, 14 | `?variant=flip` |
+| Flip across timelines | 12 | `?variant=fliptimelines` |
+| Flip with replaced elements | 13 | `?variant=flipreplace` |
+| Flipped wrapper, tweened child | 15 | `?variant=fliptween`, and `&both=1` for the failure |
+| Language change during a flip | 15 | `?variant=fliplanguage`, and `&finish=0` for the failure |
+| Flip after a slow end operation | 16 | `?variant=flipslow` |
+| Flip to a video route | 16 | `?variant=flipvideo`, optionally `&video=<url>` |
+
+The Flip variants also take `&duration=<seconds>` (default 0.8; use 3 to look closely), `&absolute=0` (absolute is on by default), `&scale=1` and `&nested=1`. In these variants:
+
+- **The menu** at the top of the left engine is a `NavigationController`. The right engine has no menu and does not use the recipe, so `SAME` means that the finished flips left the inline styles as they would be without the recipe. The page compares by itself after every jump, once no flip runs.
+- **The log** has one line per flip: how far the first picture of the flip is from the last one before the change, and how many other pictures the browser showed in between. Expected, unless an item says otherwise: at most 1 px, and 0 other pictures.
 
 ## Items
 
@@ -75,6 +93,36 @@ The links at the top of the page ([browser-check/index.html](browser-check/index
     - Drag past 9 s and back to 5 s. Expected: `SAME`, still with the Dutch width.
     - Click `start()`, and switch the language back and forth while it plays. Expected: no errors, no element jumps out of the picture, and after `pause()` the bar says `SAME`.
     - Drag past 9 s: every row says `[as authored]`, and the title has the current language.
+11. **Flip on one timeline.** Open `?variant=flip`.
+    - Click the menu items `grid`, `detail` and `list`, in any order. Expected: the three cards move and grow or shrink smoothly to their new places, the menu highlight follows, and the bar says `SAME` after every flip.
+    - Click the item of the current route. Expected: nothing moves, and the log has a flip.
+    - Use Back and Forward of the browser. Expected: the same morphs, and the URL follows.
+    - Click `open the deep link #/detail`. Expected: after the reload the cards move from the list to the detail layout, because the page connects the recipe before `init()`. `SAME`.
+    - Drag the position slider. Expected: the layout snaps, without a flip.
+    - Click `grid`, then `start()`, and let it play past 7 s. Expected: card a grows at 6 s and shrinks at 7 s, both as a flip (the operations `captureFlipState` and `playFlip`). At 8 s the layout snaps to detail. Drag the slider to 6.5 s: card a is wide at once.
+12. **Flip across timelines.** Open `?variant=fliptimelines`.
+    - Click `appendix` (on another timeline), `grid` and `list` in the menu, and use Back and Forward. Expected: the cards morph as in item 11, `SAME` after every flip.
+    - Click `switchTimeline('other')`. Expected: the same morph; the timeline then plays. `SAME` after `pause()`.
+13. **Replaced elements; `absolute`, `scale`, `nested`.** Open `?variant=flipreplace&nested=1`.
+    - Click `large` and `small`. Expected: the new elements a and c start at the place and size of the old ones and move from there, although their text is another. Card b disappears and appears without an animation. The name inside card a moves with its card. `SAME` after every flip.
+    - Open it with `&scale=1&nested=1` and with `&nested=1&absolute=0`, and `?variant=flip` with `&scale=1` and with `&absolute=0`. Expected: `SAME` every time. With `scale` the content of the cards is stretched while they move. In `?variant=flip&absolute=0` the cards jump at the start of some flips and the log says by how much (over 100 px): the size of one card pushes the others away. That is a limit of Flip in a flex layout, and why the recipe says to use `absolute` or `scale`.
+14. **Rapid clicks, and a jump during a running flip.** Open `?variant=flip`.
+    - Click `three quick navigations`. Expected: one flip in the log, from the first layout to the last one.
+    - Open it with `&duration=3`. Click `detail`, and click `grid` while the cards move. Expected: the cards jump to the detail layout and morph to the grid from there. `SAME`.
+    - Click `detail`, and drag the slider to about 5 s while the cards move. Expected: `SAME` at the end.
+    - Click `detail`, and `disconnect the recipe` while the cards move. Expected: the cards are in the detail layout at once, `SAME`. The menu now snaps. Click `connect the recipe`: it morphs again.
+    - Click `list`, and `destroy()` while the cards move. Expected: 3 of 3 elements have their authored style, 0 animations left.
+15. **A flipped wrapper with a tweened child.** Open `?variant=fliptween`.
+    - Click `end` and `list` in the menu. Expected: the cards flip, and the name inside card a is turned, moved and faded as at 7 s from the first picture on. `SAME`.
+    - Click `end`, and drag the slider between 5 and 9 s while the cards move. Expected: the name follows the slider, the flip goes on, `SAME` at the end.
+    - Click `end`, then `start()`, and let it play past 10 s. `pause()`: `SAME`, every row says `[as authored]`.
+    - The documented failure: open it with `&both=1&duration=3`, where card a itself is flipped and tweened. Click `end`, drag the slider past 10 s while the cards move, and wait. Expected: `DIFFERENT`, card a keeps a transform. This is why the recipe says to flip a wrapper and tween a child. The item passes when the log shows no error.
+    - Open `?variant=fliplanguage&duration=3`, where a choreography in card a measures the card. Click `end`, and `switch language` while the cards move. Expected: the cards are in their new places at once, the marker is as wide as card a inside its padding, `SAME`.
+    - The documented failure: open it with `&finish=0&duration=3` and do the same. Expected: the cards move on, and the bar says `DIFFERENT`, because the marker keeps the width that card a had when the language changed. This is why the recipe has `finish()`.
+16. **A slow end operation, and a video route.**
+    - Open `?variant=flipslow`. Click `end` and `grid` a few times. Expected: no flash, 0 other pictures in between.
+    - Click `slow`, then `end`. Expected: the cards snap to a small list for 1 second (the half-changed layout, a documented limit), then the flip starts from the layout of `slow`. The log counts the pictures of that second. `SAME`.
+    - Open `?variant=flipvideo` and pick a clip of at least 10 s. Click `clip` and `list`, and click `start()` followed by `clip`. Expected: the cards morph without waiting for the video to play, `SAME` (while it plays, after `pause()`). When the video needs time to load, the old layout stays until it has loaded.
 
 ## Results
 
@@ -96,3 +144,9 @@ Write `pass` or `fail` with a short note (for item 3 the measured times, for ite
 | 8 | Deep link with and without `loadGsap` | | | |
 | 9 | Choreography with staggers and sequential steps | | | |
 | 10 | Language change during a choreography | | | |
+| 11 | Flip on one timeline: menu, Back, Forward, deep link | | | |
+| 12 | Flip across timelines | | | |
+| 13 | Flip with replaced elements; `absolute`, `scale`, `nested` | | | |
+| 14 | Rapid clicks, and a jump during a running flip | | | |
+| 15 | Flipped wrapper with a tweened child, and the documented failure | | | |
+| 16 | Slow end operation and video route | | | |
