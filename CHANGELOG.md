@@ -1,5 +1,13 @@
 # Change Log
 
+## 4.7.1
+
+### Fixed
+
+- A `setParameter` in an action that starts where an `animateParameter` of the same parameter ends keeps its value. One display frame later the ended ramp used to write its final value over it, during playback and after a seek out of the ramp in either direction. A `setParameter` in the end operations of the ramp's own action keeps its value too. A value set while the ramp still runs is replaced as before: the ramp's final value is written when it ends.
+
+- `KeyboardStepSource` reports its position when it starts, like the other position sources. The actions at the start of a keyboard timeline now start with `engine.start()`, also after a `stop()`, and no longer wait for the first key press. Resuming after a pause starts or ends nothing again. The first key press after a start is now a step like every other: actions that start and end inside it run, where they used to be skipped. A host that seeks to `engine.position` on `start` to work around this can keep doing so: no action starts twice.
+
 ## 4.7.0
 
 ### Breaking

@@ -552,6 +552,8 @@ export interface IParameterRegistry {
    * drives holds it: the binding does not overwrite the value until the
    * position next moves (`positionDelta` not 0, or a jump) or a new binding
    * of that parameter starts, whether the engine is paused or plays at rest.
+   * A binding whose action has already ended never overwrites it, so a value
+   * set by the action that follows a ramp stays.
    *
    * @param target - The target name
    * @param parameter - The parameter name

@@ -76,6 +76,11 @@ interface IBinding {
   readonly buffer: number[] | undefined;
   /** True until the binding wrote its first value. */
   fresh: boolean;
+  /**
+   * True when a `set()` on the parameter came after the binding's run was
+   * over: that value is the newer one, so the release writes nothing.
+   */
+  superseded: boolean;
   removed: boolean;
 }
 
@@ -101,15 +106,24 @@ const noop = () => {};
  *    in this frame: action progress, then easing, then interpolation into the
  *    binding's reused buffer. The others are skipped.
  * 3. Then each released binding is dropped. When its frame belongs to the
- *    binding's timeline, no active binding claimed its parameter and no
- *    `set()` holds it, it first writes the value for the frame's position
- *    once (the newest released binding of a parameter wins).
+ *    binding's timeline, no active binding claimed its parameter, no
+ *    `set()` holds it and no `set()` came after its run was over, it first
+ *    writes the value for the frame's position once (the newest released
+ *    binding of a parameter wins).
  *
  * A `set()` on an animated parameter holds it: the set value is kept until
  * a frame moves the position (`positionDelta` not 0, or a jump), or a new
  * binding of the parameter writes its first value. The frame that `set()`
  * itself requests therefore does not undo it, whether the engine is paused
  * or plays at rest.
+ *
+ * A `set()` that comes after the run of a binding is over, and before the
+ * frame that releases it, wins for good: the `setParameter` of an action that
+ * starts where a ramp ends, or in the ramp's own end operations. The engine
+ * makes the ended actions inactive before it starts others, so the order of
+ * the calls tells the two cases apart. The positions do not: a display frame
+ * lies a little past the tick that dispatched the actions.
+ *
  * 4. An active binding whose target is not registered waits (logged once per
  *    target name); a released one is dropped without a write. A parameter the target's `parameterNames` does not list, or a
  *    `setParameter` that throws, drops the binding with one `console.error`;
@@ -209,7 +223,8 @@ export class ParameterRegistry implements IParameterRegistry {
    * value to another target) requests none, so frames never loop.
    *
    * A write to a parameter that an active binding animates holds it: the
-   * binding does not overwrite the value until the position next moves.
+   * binding does not overwrite the value until the position next moves. A
+   * binding whose run is already over never overwrites it.
    */
   set(target: string, parameter: string, value: TParameterValue): void {
     const found = this._targets.get(target);
@@ -233,6 +248,11 @@ export class ParameterRegistry implements IParameterRegistry {
       const slot = this._slots.get(`${target}\u0000${parameter}`);
       if (slot) {
         slot.held = true;
+        for (const binding of this._bindings) {
+          if (binding.slot === slot && isRunOver(binding)) {
+            binding.superseded = true;
+          }
+        }
       }
       this._options.requestFrame();
     }
@@ -290,6 +310,7 @@ export class ParameterRegistry implements IParameterRegistry {
       slot,
       buffer: isArray ? [] : undefined,
       fresh: true,
+      superseded: false,
       removed: false,
     };
     this._bindings.push(record);
@@ -375,6 +396,7 @@ export class ParameterRegistry implements IParameterRegistry {
         const binding = released[i];
         if (
           !binding.removed &&
+          !binding.superseded &&
           frame.timelineUri === binding.uri &&
           this._targets.has(binding.target) &&
           binding.slot.stamp !== stamp &&
@@ -488,16 +510,18 @@ export class ParameterRegistry implements IParameterRegistry {
 }
 
 /**
- * @returns True when the binding's run is over (its action ended or started
- * another run) or the frame belongs to another timeline than the binding
+ * @returns True when the binding's action ended or started another run
+ */
+function isRunOver({action, runId}: IBinding): boolean {
+  return action.runId !== runId || !action.active;
+}
+
+/**
+ * @returns True when the binding's run is over or the frame belongs to
+ * another timeline than the binding
  */
 function isReleased(binding: IBinding, frame: IFrameInfo): boolean {
-  const action = binding.action;
-  return (
-    action.runId !== binding.runId ||
-    !action.active ||
-    frame.timelineUri !== binding.uri
-  );
+  return isRunOver(binding) || frame.timelineUri !== binding.uri;
 }
 
 /**

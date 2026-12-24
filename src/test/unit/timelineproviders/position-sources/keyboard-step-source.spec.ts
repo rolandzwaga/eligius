@@ -1087,6 +1087,59 @@ describe('KeyboardStepSource', () => {
   // onActivated callback tests
   // ─────────────────────────────────────────────────────────────────────────
 
+  describe('position report on activation', () => {
+    beforeEach<KeyboardStepSourceTestContext>(async context => {
+      await context.source.init();
+      context.source.onPosition(context.positionCallback);
+    });
+
+    test<KeyboardStepSourceTestContext>('given an inactive source, when activated, then it reports 0 once without a key press', async ({
+      source,
+      positionCallback,
+    }) => {
+      await source.activate();
+
+      expect(positionCallback).toHaveBeenCalledExactlyOnceWith(0);
+    });
+
+    test<KeyboardStepSourceTestContext>('given a seek while inactive, when activated, then it reports the sought position', async ({
+      source,
+      positionCallback,
+    }) => {
+      await source.seek(12);
+      expect(positionCallback).not.toHaveBeenCalled();
+
+      await source.activate();
+
+      expect(positionCallback).toHaveBeenCalledExactlyOnceWith(12);
+    });
+
+    test<KeyboardStepSourceTestContext>('given a suspended source, when activated again, then it reports the kept position', async ({
+      source,
+      positionCallback,
+    }) => {
+      await source.activate();
+      mocks.simulateKeyPress('right');
+      source.suspend();
+      positionCallback.mockClear();
+
+      await source.activate();
+
+      expect(positionCallback).toHaveBeenCalledExactlyOnceWith(1);
+    });
+
+    test<KeyboardStepSourceTestContext>('given a position callback that suspends the source, when activated, then no key stays bound', async ({
+      source,
+    }) => {
+      source.onPosition(() => source.suspend());
+
+      await source.activate();
+
+      expect(source.state).toBe('suspended');
+      expect(mocks.handlerCount()).toBe(0);
+    });
+  });
+
   describe('onActivated callback', () => {
     test<KeyboardStepSourceTestContext>('should emit activated callback when transitioning to active', async ({
       source,
@@ -1395,6 +1448,7 @@ describe('KeyboardStepSource seek after destroy', () => {
     await source.init();
     await source.activate();
     source.destroy();
+    positions.length = 0; // the report of activate()
 
     const result = await source.seek(30);
 
