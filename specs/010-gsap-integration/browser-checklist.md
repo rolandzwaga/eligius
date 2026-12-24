@@ -130,6 +130,8 @@ Date and browser versions: ...
 
 2026-12-23, owner: "all tests in the browser look fine, nice and smooth". The browsers and the measured times were not noted, so the cells below are still empty.
 
+2026-12-24, owner, after phases 1 to 3 and the later fixes: "browser checks are all fine". The browsers and the measured times were not noted here either.
+
 Write `pass` or `fail` with a short note (for item 3 the measured times, for item 8 the time from the log).
 
 | # | Item | Chrome | Firefox | Safari |
