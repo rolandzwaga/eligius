@@ -3,7 +3,8 @@ name: Build
 # Reusable workflow: builds, type-checks, lints and tests on the Node version
 # pinned in .nvmrc, then uploads the publishable output (dist/ + generated
 # jsonschema/) as an artifact.
-# Called by both ci.yml (on push) and publish.yml (on release).
+# Called by both main.yml (on pull requests and pushes to main) and
+# publish.yml (on release).
 on:
   workflow_call:
     inputs:
