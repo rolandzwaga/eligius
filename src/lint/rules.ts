@@ -98,6 +98,16 @@ const DATA_TARGETS = ['scope', 'operationdata', 'globaldata'];
 /** A string the resolver replaces, possibly with an object */
 const PLACEHOLDER_PATTERN = /^(?:config|json|template):/;
 
+/**
+ * Whether the operation data as a whole is a placeholder. The resolver replaces
+ * it by an object the linter does not see, so nothing is certainly missing.
+ */
+function isDataPlaceholder(operationData: unknown): boolean {
+  return (
+    typeof operationData === 'string' && /^(?:config|json):/.test(operationData)
+  );
+}
+
 const identifierPattern = /^[A-Za-z_$][\w$]*$/;
 
 /**
@@ -148,8 +158,8 @@ class DataFlow {
     data: Record<string, unknown> | undefined,
     metadata: TMetadata | undefined
   ): void {
-    if (metadata === undefined) {
-      // A custom or unknown operation may add anything
+    if (metadata === undefined || isDataPlaceholder(operation.operationData)) {
+      // A custom or unknown operation, or data from elsewhere, may add anything
       this._unknown = true;
     }
     switch (operation.systemName) {
@@ -257,7 +267,9 @@ export function lintOperationList(
     const isCustom = context.customOperations.has(systemName);
     const hasOwnData = (key: string) =>
       data !== undefined && Object.hasOwn(data, key) && data[key] !== undefined;
-    const isAvailable = (key: string) => flow.has(key) || hasOwnData(key);
+    const hasUnknownData = isDataPlaceholder(operation.operationData);
+    const isAvailable = (key: string) =>
+      hasUnknownData || flow.has(key) || hasOwnData(key);
 
     const reportUnknownRead = (chain: string, head: string, path: string) => {
       if (flow.certain && head !== '' && !isAvailable(head)) {

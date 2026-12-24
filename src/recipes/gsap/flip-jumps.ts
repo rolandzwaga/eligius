@@ -72,6 +72,11 @@
  *   begun. Elements that an asynchronous start operation adds later appear
  *   without a morph, and a slow end operation can show a half-changed layout
  *   before the flip starts.
+ * - At the natural end of a timeline, actions that end at or before its
+ *   duration have ended before `timeline-complete`, so also before the picture
+ *   of a navigation that this event starts. To morph from the last layout into
+ *   the next chapter, leave out the end of the action that shows it: the
+ *   navigation then ends it after the picture was taken.
  * - Elements that are gone after the jump just disappear. For an exit
  *   animation pass `onLeave` in `vars`.
  * - Connect before `engine.init()` to morph a deep link from the initial
@@ -309,10 +314,16 @@ interface IFlipConnection {
   isJumping(element: Element): boolean;
 }
 
-/** The picture taken before a jump, until the frame that uses or drops it */
-interface IFlipCapture {
+/** Where the elements were at one moment */
+interface IFlipPicture {
   /** What `Flip.getState` returned */
   readonly state: object;
+  readonly elements: readonly Element[];
+}
+
+/** The picture taken before a jump, until the frame that uses or drops it */
+interface IFlipCapture {
+  readonly picture: IFlipPicture;
   /** The id of the last jump that started since the picture was taken */
   lastId: number;
   /** Whether that jump has reached its target */
@@ -321,6 +332,7 @@ interface IFlipCapture {
 
 /** Where the elements of a `flipState` were found, to look them up again */
 interface IFlipOrigin {
+  readonly picture: IFlipPicture;
   readonly roots: ArrayLike<Element>;
   readonly selector: string;
 }
@@ -439,7 +451,7 @@ function foldTransforms(Flip: IFlipLike, elements: Element[]): void {
  * GSAP folds. The jump that follows may remove the class a `translate` came
  * from, so the element must not keep it.
  */
-function takePicture(Flip: IFlipLike, elements: Element[]): object {
+function takePicture(Flip: IFlipLike, elements: Element[]): IFlipPicture {
   // First, because a running flip gives its elements their styles back
   Flip.killFlipsOf(elements);
   const authored = elements.map(element => ({
@@ -449,7 +461,7 @@ function takePicture(Flip: IFlipLike, elements: Element[]): object {
   foldTransforms(Flip, elements);
   const state = Flip.getState(elements);
   authored.forEach(({element, text}) => writeStyleText(element, text));
-  return state;
+  return {state, elements};
 }
 
 /**
@@ -462,7 +474,7 @@ function takePicture(Flip: IFlipLike, elements: Element[]): object {
  */
 function startFlip(
   Flip: IFlipLike,
-  state: object,
+  picture: IFlipPicture,
   vars: Record<string, unknown> & {targets: Element[]},
   onEnd: () => void
 ): IRunningFlip {
@@ -472,7 +484,7 @@ function startFlip(
   Flip.killFlipsOf(targets);
   const before = targets.map(element => ({element, style: readStyle(element)}));
   foldTransforms(Flip, targets);
-  const flip = Flip.from(state, vars);
+  const flip = Flip.from(picture.state, vars);
   const flipped = before.map(({element, style}) => {
     const started = readStyle(element);
     return {element, before: style, started, last: started};
@@ -506,10 +518,13 @@ function startFlip(
     flipped.forEach(item => {
       writeStyleText(item.element, item.before.text);
       applyChanges(item.element, item.started, item.last, animated);
-      // The flip holds its picture. An element that kept its last flip would
-      // keep the removed elements in there, and those their own last flip:
-      // everything that was ever flipped would stay in memory.
-      const holder = item.element as IFlippedElement;
+    });
+    // GSAP keeps the flip on its targets and on the elements of the picture
+    // they replaced. The flip holds both, and each of those its own last flip:
+    // as long as anything holds one of them, everything that was flipped
+    // before or after it would stay in memory.
+    [...targets, ...picture.elements].forEach(element => {
+      const holder = element as IFlippedElement;
       if (holder._flip === flip) {
         delete holder._flip;
       }
@@ -562,11 +577,11 @@ export function createFlipJumps(options: IFlipJumpsOptions): IFlipJumps {
   const runningFlips = new Set<IRunningFlip>();
 
   function start(
-    state: object,
+    picture: IFlipPicture,
     flipVars: Record<string, unknown> & {targets: Element[]},
     onEnd: () => void
   ): IRunningFlip {
-    const flip = startFlip(Flip, state, flipVars, () => {
+    const flip = startFlip(Flip, picture, flipVars, () => {
       runningFlips.delete(flip);
       onEnd();
     });
@@ -610,7 +625,7 @@ export function createFlipJumps(options: IFlipJumpsOptions): IFlipJumps {
       }
       const targets = query(engine.engineRoot, selector);
       if (targets.length > 0) {
-        running = start(held.state, {...vars, targets}, () => {
+        running = start(held.picture, {...vars, targets}, () => {
           running = undefined;
         });
       }
@@ -635,7 +650,7 @@ export function createFlipJumps(options: IFlipJumpsOptions): IFlipJumps {
       const elements = query(engine.engineRoot, selector);
       if (elements.length > 0) {
         capture = {
-          state: takePicture(Flip, elements),
+          picture: takePicture(Flip, elements),
           lastId: jump.id,
           completed: false,
         };
@@ -730,9 +745,9 @@ export function createFlipJumps(options: IFlipJumpsOptions): IFlipJumps {
       operationData.flipState = null;
       const elements = isJumping(roots) ? [] : query(roots, flipSelector);
       if (elements.length > 0) {
-        const state = takePicture(Flip, elements);
-        origins.set(state, {roots, selector: flipSelector});
-        operationData.flipState = state;
+        const picture = takePicture(Flip, elements);
+        origins.set(picture.state, {picture, roots, selector: flipSelector});
+        operationData.flipState = picture.state;
       }
       return operationData;
     },
@@ -761,7 +776,7 @@ export function createFlipJumps(options: IFlipJumpsOptions): IFlipJumps {
           ...(ease !== undefined && {ease}),
           targets,
         };
-        const flip = start(flipState, flipVars, () => flips.delete(flip));
+        const flip = start(origin.picture, flipVars, () => flips.delete(flip));
         flips.add(flip);
       }
       return operationData;

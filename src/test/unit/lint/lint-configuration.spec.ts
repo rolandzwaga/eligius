@@ -1284,6 +1284,16 @@ describe('lintConfiguration', () => {
       ],
       ['to.attr', {to: {attr: 5}}, 'attr must be an object'],
       [
+        'to.keyframes.x',
+        {to: {keyframes: {x: 100}}},
+        'a list of values under a property',
+      ],
+      [
+        "to.keyframes['--gap']",
+        {to: {keyframes: {'--gap': 5}}},
+        'a list of values under a property',
+      ],
+      [
         "to.keyframes['50%'].repeat",
         {to: {keyframes: {'50%': {opacity: 0, repeat: 2}}}},
         'this setting is not allowed at this place',
@@ -1401,6 +1411,23 @@ describe('lintConfiguration', () => {
               "tween: needs 'from', 'to' or both, and neither its operation data nor an operation before it in this list provides one.",
           },
         ]);
+      }
+    );
+
+    test.each(['json:fade', 'config:fade'])(
+      'given %s as the whole operation data, when linted, then nothing is reported as missing, also not after it',
+      operationData => {
+        const configuration = withTimelineAction([
+          {...op('selectElement'), operationData} as never,
+          {...op('tween'), operationData} as never,
+          op('addClass', {className: 'shown'}),
+        ]);
+
+        const codes = lintConfiguration(configuration).map(({code}) => code);
+
+        for (const code of ['E111', 'W111', 'W110', 'E342']) {
+          expect(codes).not.toContain(code);
+        }
       }
     );
 

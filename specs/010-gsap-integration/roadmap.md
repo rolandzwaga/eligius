@@ -125,7 +125,7 @@ export function importGsap(): Promise<IGsapCore> {
 }
 ```
 
-The `.then(ok, fail)` form matters: esbuild fails a build on a bare `import()` of a missing package. Eligius registers no plugin. A host that uses plugins in a choreography calls `gsap.registerPlugin` on the instance the choreography receives.
+(Changed 2026-12-24: the import is inside a `try` block, because webpack fails a build on `.then(ok, fail)` when the package is missing; esbuild accepts both.) Eligius registers no plugin. A host that uses plugins in a choreography calls `gsap.registerPlugin` on the instance the choreography receives.
 
 **Licence text for the README and the hand-off** (a reading of the text, not legal advice)
 
@@ -1067,7 +1067,7 @@ Estimate: 2.5 days for one developer with an AI assistant (5 increments, 2 of th
 | ScrollTrigger may fail the gate. | Phase 4 costs half a day; phase 5 does not start without a pass. |
 | A host bundle with two copies of gsap. | Choreographies receive the instance Eligius imported. |
 | GSAP's licence may change or be read more strictly. | Optional peer, never bundled or copied; licence text in README and hand-off. |
-| webpack and Vite with a missing optional gsap were not tested (only esbuild). | The loader handles the rejection; note in README; a check for the owner before 4.7.0. |
+| webpack and Vite with a missing optional gsap were not tested (only esbuild). | Tested 2026-12-24: webpack failed on `.then(ok, fail)`; the loader now imports inside a `try` block, and webpack 5, Vite 8 and esbuild all build. |
 
 ## Owner decisions (resolved 2026-12-23)
 

@@ -46,6 +46,24 @@ describe('the built package and the optional gsap peer', () => {
     }
   });
 
+  test('given the built files, when dist/*.mjs is scanned, then every import of an optional peer is directly inside a try block, which webpack needs to build without it', () => {
+    const source = readdirSync(distDirectory)
+      .filter(name => name.endsWith('.mjs'))
+      .map(name => readFileSync(resolve(distDirectory, name), 'utf8'))
+      .join('\n');
+
+    for (const peer of ['gsap', 'lottie-web']) {
+      const all = source.match(
+        new RegExp(`\\bimport\\(["']${peer}["']\\)`, 'g')
+      );
+      const guarded = source.match(
+        new RegExp(`\\btry\\s*\\{[^{}]*\\bimport\\(["']${peer}["']\\)`, 'g')
+      );
+      expect(all, peer).not.toBeNull();
+      expect(guarded, peer).toHaveLength(all!.length);
+    }
+  });
+
   test('given the built files, when dist/*.mjs is scanned, then no file has a static import of gsap and none contains GSAP source', () => {
     // the patterns recognise what they look for
     const require = createRequire(import.meta.url);

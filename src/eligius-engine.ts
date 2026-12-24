@@ -370,6 +370,8 @@ interface ISeekStep {
   jump: IJump;
   /** `_switchCount` when the seek ran, see `_isCutOffBySwitch` */
   switchCount: number;
+  /** Resolves when a switch begins to leave the timeline after the seek ran */
+  switchStarted: Promise<void>;
 }
 
 /**
@@ -564,6 +566,12 @@ export class EligiusEngine implements IEligiusEngine {
    * end operations are still running compares it, see `_isCutOffBySwitch`.
    */
   private _switchCount = 0;
+  /**
+   * Resolved when a switch begins to leave the timeline: ends the wait of the
+   * last seek for its end operations. One per seek, because a promise that
+   * lives as long as the engine would collect a reaction for every seek.
+   */
+  private _seekCutOff: ISignal | undefined;
   /**
    * The duration a clocked source reported at its `'end'` boundary, until it
    * loops, activates again, or a seek, stop, switch or pause follows. While
@@ -1258,7 +1266,13 @@ export class EligiusEngine implements IEligiusEngine {
    */
   private async _finishSeek(step: ISeekStep, token: number): Promise<number> {
     try {
-      await this._waitUnlessSuperseded(step.reconciled, token);
+      // A switch does not wait for the end operations of this seek. It ends
+      // the wait, or the hold would freeze the frames of the new timeline
+      // until those operations have finished.
+      await this._waitUnlessSuperseded(
+        Promise.race([step.reconciled, step.switchStarted]),
+        token
+      );
       if (!this._destroyed && this._isCutOffBySwitch(step)) {
         return this.position;
       }
@@ -1627,12 +1641,14 @@ export class EligiusEngine implements IEligiusEngine {
         this._currentTimelineUri,
         position
       );
+      this._seekCutOff = createSignal();
       step = {
         source,
         duration,
         reconciled,
         jump,
         switchCount: this._switchCount,
+        switchStarted: this._seekCutOff.promise,
       };
       return step;
     } finally {
@@ -1862,6 +1878,8 @@ export class EligiusEngine implements IEligiusEngine {
     // runs again when the new source activates.
     this._switching = true;
     this._switchCount++;
+    this._seekCutOff?.resolve();
+    this._seekCutOff = undefined;
     this._endedAt = undefined;
     // the previous source is reset: a superseded seek's position goes with it
     this._uncommittedSeek = false;

@@ -473,6 +473,16 @@ function describeKeyProblem(
   ) {
     return 'this setting is not allowed at this place';
   }
+  if (
+    context === 'keyframes' &&
+    // Refused for every element; whether another key is a property depends on
+    // the element
+    (key.startsWith('--') || GSAP_CSS_ALIASES.has(key)) &&
+    !Array.isArray(value) &&
+    typeof value !== 'string'
+  ) {
+    return KEYFRAME_LIST_MESSAGE;
+  }
   if (context === 'stagger' && key === 'from' && value === 'random') {
     return RANDOM_MESSAGE;
   }

@@ -306,6 +306,33 @@ describe('Flip recipe and inline styles', () => {
       stub.disconnect();
     });
 
+    test('given jumps that each replace an element by one with the same id, when their flips have ended, then no removed element refers to a flip', () => {
+      const stub = connect();
+      let hero = addElement('');
+      const removed: Element[] = [];
+
+      for (let i = 1; i <= 3; i++) {
+        jump(stub, () => {
+          const id = hero.getAttribute('data-flip-id')!;
+          hero.remove();
+          removed.push(hero);
+          hero = addElement('');
+          hero.setAttribute('data-flip-id', id);
+        });
+        // GSAP refers to the flip from the replaced element too
+        expect(flipOf(removed[i - 1])).toBe(flips[i - 1]);
+        flips[i - 1].time(1);
+      }
+
+      expect([...removed, hero].map(flipOf)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      ]);
+      stub.disconnect();
+    });
+
     test('given jumps that each replace an element by one with another id, when their flips have ended, then no removed element refers to a flip', () => {
       const stub = connect();
       let slide = addElement('');

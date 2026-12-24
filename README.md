@@ -1051,7 +1051,9 @@ GSAP is an optional peer dependency (`^3.15.1`). Eligius never bundles it and im
 </script>
 ```
 
-A build without GSAP installed was tried with esbuild only, not with Vite or webpack.
+A build without GSAP installed works with Vite 8, webpack 5 (which gives the warning "Can't resolve 'gsap'") and esbuild. A project that pins GSAP below 3.15.1 has to raise that pin before npm installs this version of Eligius, also when it uses none of the GSAP operations.
+
+**What a start costs.** Building an animation is work at the moment its action starts. Measured in headless Chrome and Firefox on a desktop computer: a `tween` on 100 elements took about 10 ms and a choreography with two staggered steps on 50 elements 8 to 12 ms on average; 300 elements took 30 to 54 ms and 45 to 129 ms, which is several display frames. GSAP itself is a large part of that. Animate a container, or spread the elements over actions that start at different times, when a start must stay smooth.
 
 **Licence.** This is a reading of the licence text, not legal advice.
 
@@ -1161,7 +1163,7 @@ The vars are an allowlist, so a configuration cannot call code or write HTML:
 | `paused`, `lazy`, `overwrite`, `immediateRender`, `runBackwards`, `startAt`, `inherit`, `id`, `data`, `callbackScope`, `repeatRefresh`, `reversed`, `scrollTrigger`, `modifiers`, `endArray` | throws |
 | `random(...)` strings, `stagger.from: 'random'`, negative times | throws |
 | A timing key other than `ease` inside a percentage keyframe, or other than `ease` and `easeEach` next to one | throws |
-| `keyframes` that are not a list or an object, `attr` that is not an object | throws |
+| `keyframes` that are not a list or an object, `attr` that is not an object, a property in object `keyframes` whose value is not a list | throws |
 | Any other member of the element (`remove`, `click`, `innerHTML`, `value`, ...) | throws |
 | Anything else | skipped, with one warning and a suggestion |
 | An unknown ease | throws once GSAP is loaded, else it is reported |
@@ -1320,6 +1322,7 @@ The function `connect` returns finishes a running flip and removes every listene
 - A flip runs on the wall clock, not on the timeline position. It goes on while the engine is paused. A `seek()` or `stop()` during a flip does not end it: the elements first reach the places the flip was going to, and then snap to the new layout. Call `flip.finish()` before the `seek()` or `stop()` to avoid that.
 - **Flip a wrapper and tween a child.** A flip and a `tween` or choreography on the same element both write its transform, and the result is undefined.
 - **Values measured during a flip.** Without `scale`, Flip animates the `width` and `height` of the wrapper. A `tween` or choreography that is built meanwhile measures its child (`offsetWidth`, `width: 'auto'`) at the size of that moment and keeps that value after the flip. It happens when its action starts during a flip, because the engine plays on, and after a `language-change`, when everything shown is built again. For the language, call `flip.finish()` on that event, as above. For playback, set `scale: true` in `vars`, with which `offsetWidth` is the final one all the time, or animate to percentages.
+- **Chained chapters.** At the natural end of a timeline, actions that end at or before its duration have ended before `timeline-complete`, so also before the picture of a navigation that this event starts. To morph from the last layout into the next chapter, leave out the `end` of the action that shows it: the navigation then ends it after the picture was taken.
 - There are no exit animations: an element that is gone after the jump just disappears. Pass `onLeave` in `vars` for one.
 - **Asynchronous operations.** The picture is taken before the end operations, and the flip starts when the start operations at the target have begun. A slow end operation can show a half-changed layout before the flip, and elements that an asynchronous start operation adds later appear without a morph.
 - **A video that must start.** The flip does not wait for the video to play. While the target video loads, the old layout stays; a video that is slow to seek delays the flip.

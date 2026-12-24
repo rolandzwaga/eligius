@@ -642,6 +642,59 @@ describe('EligiusEngine jump events for seeks and same-timeline navigations', ()
       expect(log).not.toContain('seekComplete(25)');
     });
 
+    test('given a seek whose end operations are still running, when switchTimeline replaces the timeline, then the seek settles and the new timeline gets its frames', async () => {
+      const main = createManualPositionSource(60);
+      const other = createManualPositionSource(60);
+      const log: string[] = [];
+      const slow = slowEndingAction(log, 'Opening', 0, 10);
+      const scheduler = createManualFrameScheduler();
+      const engine = createEngine(
+        [
+          {uri: 'main', source: main, actions: [slow.action]},
+          {uri: 'other', source: other},
+        ],
+        [],
+        undefined,
+        {frameScheduler: scheduler.scheduler}
+      );
+      await engine.init();
+      await engine.start();
+      main.report(5);
+      await flush();
+      const frames = createFrameRecorder();
+      engine.onFrame(frames.handler);
+      scheduler.flush(0);
+      frames.frames.length = 0;
+      const record = recordEvents(engine, log);
+
+      const seeking = engine.seek(25);
+      await flush();
+      await engine.switchTimeline('other', 2);
+      await seeking;
+      scheduler.flush(16);
+      other.report(3);
+      scheduler.flush(32);
+
+      expect(
+        frames.frames.map(frame => [frame.timelineUri, frame.position])
+      ).toEqual([
+        ['other', 2],
+        ['other', 3],
+      ]);
+      expect(
+        record.ended.map(({jump, completed}) => [jump.kind, completed])
+      ).toEqual([
+        ['seek', false],
+        ['switch', true],
+      ]);
+      expect(log).not.toContain('seekComplete(25)');
+
+      // the end operation that finishes later changes nothing any more
+      slow.release();
+      await flush();
+      expect(record.ended).toHaveLength(2);
+    });
+
     /**
      * A playing engine at 5 s on `main`: `Leaving` (0-10) ends when a jump
      * goes to 25 s, `Covering` (0-40) only when the timeline is left, both
@@ -681,7 +734,12 @@ describe('EligiusEngine jump events for seeks and same-timeline navigations', ()
       await flush();
       const switching = engine.switchTimeline('other', 2);
       await flush();
-      expect(log.slice(-2)).toEqual(['jumpStart(2,switch)', 'end Covering']);
+      // the switch ends the seek at once, whatever its end operations do
+      expect(log.slice(-3)).toEqual([
+        'jumpStart(2,switch)',
+        'end Covering',
+        'jumpEnd(1,false)',
+      ]);
       leaving.release();
       await seeking;
       covering.release();

@@ -119,7 +119,7 @@ A *choreography* is a host class whose `build` method returns a GSAP tween or ti
 
 ## 9. Jump events and the Flip recipe
 
-Nothing here breaks Eligian, and no Eligian change is needed to take 4.7.0.
+The jump events and the recipe break nothing in Eligian and need no change there. What Eligian must change to take 4.7.0 is in sections 2 and 8.
 
 - **Engine events** `jumpStart(jump)` and `jumpEnd(jump, completed)` bracket every `seek()`, `navigate()` and timeline switch. They are host code API and are not forwarded to the eventbus, so a configuration cannot react to them.
 - **Flip recipe**: `node_modules/eligius/src/recipes/gsap/flip-jumps.ts` morphs the elements marked with `data-flip-id` across navigations and timeline switches. It is a source file to copy, not an export. The eligius README, "Animated jumps with Flip", has the rules.

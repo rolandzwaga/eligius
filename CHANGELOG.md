@@ -6,8 +6,7 @@
 
 - `ITimelineAction` has a new required member, `addRunCleanup(runId, cleanup)`. Hand-written timeline actions (test doubles) must implement it; `TimelineAction` does.
 - `IEngineServices` has two new required members, `getPosition()` and `onDispose(callback)`. Hand-written services objects (test doubles, scopes built by hand) must implement them; `createUnavailableServices()` and `createDefaultScope()` supply throwing ones.
-- `tween` and `loadGsap` are new built-in operation names. A host operation with one of those names must be renamed or registered with `override: true`.
-- New built-in operation `runChoreography`. A host operation registered under that name with `EligiusResourceImporter` is now rejected unless `override: true` is passed. Rename it, or override the built-in on purpose.
+- `tween`, `loadGsap` and `runChoreography` are new built-in operation names. `EligiusResourceImporter` rejects everything registered under one of them (`operations`, `functions`, `controllers`, `templates`, `json`) unless `override: true` is passed, which makes the built-in operation unavailable. A renderer with one of these names must be renamed. `createImporter` has no built-ins and is not affected.
 
 ### Added
 
@@ -49,6 +48,12 @@
 - Display frames (`engine.onFrame`, `services.onFrame`) no longer freeze while a navigation waits. Frames used to be held from the call of `seek()` or `navigate()` until the command had settled. So while a route's video loaded, or its `play()` had not resolved, `animateParameter`, `CanvasController` and every other frame subscriber stopped, although the old timeline still played. Frames are now held only while the position moves: from `seekStart` until the seek has settled, and from the deactivation of the old timeline until `timelineChange`. A command that waits in the transport queue, a source that initialises and a source that activates hold nothing. The `'seek'` and `'switch'` frames are delivered before a slow activation resolves, and `'start'` follows. After a natural end, frames requested while a navigation waits keep showing the duration.
 
 Still held on purpose: a seek whose source needs time (a video until `seeked`) or whose end operations are slow, a switch once the old timeline is deactivated, and the time after a seek was superseded when its source had already moved, until the command that superseded it commits a position, stops the timeline or settles. No engine event changed its order, and `navigationPending` and `pushNavigationPending` count as before. README "Frame clock and action progress" has the table.
+
+- A webpack build no longer fails when lottie-web is not installed. The import is inside a `try` block now, which webpack takes for an optional dependency (it gives a warning). The import of GSAP is written in the same way.
+
+- A `seek()` whose end operations are still running when a timeline switch starts no longer holds the display frames of the new timeline until those operations have finished.
+
+- `eligius/lint` no longer reports a missing property (`E111`, `W111`, `W110`) for an operation whose whole `operationData` is a `json:` or `config:` placeholder.
 
 - A `seek()` that a timeline switch cuts off no longer emits `seekComplete` and `time` for the reset position. That happened when the end operations of the seek finished while the switch was still waiting for other end operations, or after a second switch had come back to the timeline.
 
