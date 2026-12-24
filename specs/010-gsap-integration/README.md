@@ -4,6 +4,8 @@ Design output of the `gsap-integration` workflow (`.claude/workflows/gsap-integr
 
 - [roadmap.md](roadmap.md): the decision and phased plan. Start here.
 - [roadmap.json](roadmap.json): the same phases, structured, with a tier per increment. Implement mode takes one phase object from it.
+- [browser-checklist.md](browser-checklist.md): what the owner checks by hand for phases 1 to 3.
+- [browser-gate.md](browser-gate.md): phase 4, the measurements and the decision about I4.
 - [critiques.md](critiques.md): three adversarial reviews of the candidate plans.
 - [plans.md](plans.md): the two candidate plans (A core-first, B complete resource pack).
 - [research.md](research.md): dossier from three code readers and a GSAP 3.15.1 spike.
