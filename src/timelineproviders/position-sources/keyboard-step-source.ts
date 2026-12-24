@@ -96,6 +96,9 @@ const toMs = (seconds: number): number => Math.round(seconds * 1000);
  * the timeline. The engine tells the source its root through
  * {@link KeyboardStepSource.setEngineRoot}.
  *
+ * Activating the source reports its current position at once, so the actions
+ * at that position start before the first key press.
+ *
  * Supports:
  * - Left/Right arrows: step by `stepSize` (default 1s)
  * - Shift+Left/Right: large step by `largeStepSize` (default 10s)
@@ -212,6 +215,10 @@ export class KeyboardStepSource
 
   protected startTicking(): void {
     this._bindKeys();
+    // Report where the timeline is, as the other sources do, so the actions
+    // at this position start without a key press. Last, because a position
+    // callback may pause or stop the source, which unbinds the keys.
+    this.setPosition(this.getPosition());
   }
 
   protected stopTicking(): void {

@@ -746,6 +746,84 @@ describe('ParameterRegistry', () => {
 
         expect(target.setParameter).toHaveBeenCalledExactlyOnceWith('p', 150);
       });
+
+      test.each([
+        {
+          name: 'playback moved on',
+          frame: {position: 10.005, positionDelta: 0.1},
+        },
+        {
+          name: 'a seek forwards',
+          frame: {position: 15, cause: 'seek', jump: true, playing: false},
+        },
+        {
+          name: 'a seek backwards',
+          frame: {position: 0, cause: 'seek', jump: true, playing: false},
+        },
+      ] as const)(
+        'given a set() after the action of the binding ended, when the next frame arrives ($name), then no release value overwrites it',
+        async ({frame}) => {
+          const target = createTarget();
+          ctx.registry.register('t', target);
+          const action = await startAction();
+          bindTo(ctx, action);
+          ctx.emitFrame({position: 9.9, positionDelta: 0.1});
+          await action.end();
+          ctx.registry.set('t', 'p', 99);
+
+          ctx.emitFrame(frame);
+
+          expect(target.setParameter).toHaveBeenLastCalledWith('p', 99);
+          expect(ctx.registry.bindingCount).toBe(0);
+        }
+      );
+
+      test('given a set() while the action of the binding runs, when a frame arrives after the action ended and the position moved, then the final value is written', async () => {
+        const target = createTarget();
+        ctx.registry.register('t', target);
+        const action = await startAction();
+        bindTo(ctx, action);
+        ctx.emitFrame({position: 5, positionDelta: 0.1});
+        ctx.registry.set('t', 'p', 99);
+        await action.end();
+        target.setParameter.mockClear();
+
+        ctx.emitFrame({position: 10.005, positionDelta: 5.005});
+
+        expect(target.setParameter).toHaveBeenCalledExactlyOnceWith('p', 10);
+      });
+
+      test('given two ramps of which one ended before a set() and the other after it, when the next frame arrives, then the ramp that ended last writes its final value', async () => {
+        const target = createTarget();
+        ctx.registry.register('t', target);
+        const long = await startAction({start: 0, end: 10});
+        const short = await startAction({start: 0, end: 9});
+        bindTo(ctx, long);
+        bindTo(ctx, short, {from: 100, to: 200});
+        ctx.emitFrame({position: 8.9, positionDelta: 0.1});
+        await short.end();
+        ctx.registry.set('t', 'p', 99);
+        await long.end();
+        target.setParameter.mockClear();
+
+        ctx.emitFrame({position: 10.005, positionDelta: 1.105});
+
+        expect(target.setParameter).toHaveBeenCalledExactlyOnceWith('p', 10);
+      });
+
+      test('given a set() on another parameter after the action ended, when the next frame arrives, then the final value is written', async () => {
+        const target = createTarget();
+        ctx.registry.register('t', target);
+        const action = await startAction();
+        bindTo(ctx, action);
+        ctx.emitFrame({position: 9.9, positionDelta: 0.1});
+        await action.end();
+        ctx.registry.set('t', 'q', 99);
+
+        ctx.emitFrame({position: 10.005, positionDelta: 0.105});
+
+        expect(target.setParameter).toHaveBeenLastCalledWith('p', 10);
+      });
     });
 
     test('given two active bindings on the same target and parameter, when a frame arrives, then setParameter is called once with the later binding value', async () => {

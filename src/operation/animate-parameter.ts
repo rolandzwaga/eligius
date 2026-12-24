@@ -55,7 +55,9 @@ export interface IAnimateParameterOperationData {
  * The binding belongs to the run of the action whose start operations made it
  * (`this.runId`, else the action's `runId`). When the action ends or starts
  * again (a loop wrap, a seek), the binding writes the value for the current
- * position once and is released, so it never leaks into a later run. A
+ * position once and is released, so it never leaks into a later run. It
+ * writes nothing when a `setParameter` set the parameter after the action
+ * ended, for example in the action that starts where this one ends. A
  * binding made late by a run that was already superseded is released at the
  * next frame, without overwriting the binding of the current run.
  * Because the binding starts when the action's start operations run, up to

@@ -501,6 +501,95 @@ describe('Declarative frame parameters (integration)', () => {
     expect(registry().bindingCount).toBe(0);
   });
 
+  describe('setParameter in an action next to the ramp', () => {
+    /** Adds a timeline action that sets the ramp's parameter when it starts. */
+    function addFixedValue(
+      configuration: IEngineConfiguration,
+      start: number,
+      end: number,
+      value: number
+    ) {
+      new ConfigurationFactory(configuration)
+        .createTimelineAction('main', `Fixed${value}`)
+        .addDuration(start, end)
+        .addStartOperation('setParameter', {
+          target: TARGET,
+          parameter: PARAMETER,
+          value,
+        });
+    }
+
+    test('given a ramp [2,6) and a setParameter from 6 on, when the engine plays through 6, then the set value stays', async () => {
+      // given
+      const {engine} = await createEngine(RAMP, configuration =>
+        addFixedValue(configuration, 6, RAMP.duration, 99)
+      );
+      await engine.start();
+      await advanceTicks(59);
+      flushFrame();
+      expect(writes.at(-1)).toBeCloseTo(rampValue(5.9), 9);
+
+      // when: the tick at 6 ends the ramp; its frame comes a little later
+      await advance(TICK);
+      expect(writes.at(-1)).toBe(99);
+      await advance(TICK / 5);
+      flushFrame();
+      await advanceTicks(3);
+      flushFrame();
+
+      // then
+      expect(writes.at(-1)).toBe(99);
+      expect(registry().bindingCount).toBe(0);
+    });
+
+    test('given a paused engine inside the ramp, when it seeks forwards into the setParameter action, then the set value stays', async () => {
+      const {engine} = await createEngine(RAMP, configuration =>
+        addFixedValue(configuration, 6, RAMP.duration, 99)
+      );
+      await engine.seek(4);
+      await settle();
+      flushFrame();
+      expect(writes.at(-1)).toBeCloseTo(rampValue(4), 9);
+
+      await engine.seek(7);
+      await settle();
+      flushFrame();
+
+      expect(writes.at(-1)).toBe(99);
+      expect(registry().bindingCount).toBe(0);
+    });
+
+    test('given a paused engine inside the ramp, when it seeks backwards into an earlier setParameter action, then the set value stays', async () => {
+      const {engine} = await createEngine(RAMP, configuration =>
+        addFixedValue(configuration, 0, 2, 55)
+      );
+      await engine.seek(4);
+      await settle();
+      flushFrame();
+      expect(writes.at(-1)).toBeCloseTo(rampValue(4), 9);
+
+      await engine.seek(1);
+      await settle();
+      flushFrame();
+
+      expect(writes.at(-1)).toBe(55);
+      expect(registry().bindingCount).toBe(0);
+    });
+
+    test('given a ramp that nothing follows, when the engine plays past its end, then the final value is written', async () => {
+      const {engine} = await createEngine();
+      await engine.start();
+      await advanceTicks(59);
+      flushFrame();
+      await advance(TICK);
+      await advance(TICK / 5);
+      flushFrame();
+
+      expect(writes.at(-1)).toBe(RAMP.to);
+      expect(registry().bindingCount).toBe(0);
+    });
+  });
+
   test('given destroy(), then later frame callbacks write nothing', async () => {
     // given
     const {engine} = await createEngine();

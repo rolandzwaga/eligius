@@ -52,9 +52,10 @@ import type {IEligiusEngine, IEngineFactoryResult} from '@/types.ts';
  *   scrolls. Every user scroll across a route is `'playback'`, so it
  *   replaces the history entry.
  * - KeyboardStepSource: navigate only stores the position (nothing moves).
- *   After `start()` the first key press is reconciled like a seek: actions
- *   that start and end inside that one step are skipped, not run. Key steps
- *   across a route are `'playback'` (replace), not navigation (push).
+ *   `start()` reports that position, and every key press after it, also the
+ *   first, is dispatched as a step from there: actions that start and end
+ *   inside one step run. Key steps across a route are `'playback'`
+ *   (replace), not navigation (push).
  */
 const raf = vi.hoisted(() => ({
   callback: null as ((elapsed: number) => void) | null,
@@ -643,10 +644,91 @@ describe('Route navigation on the built-in position sources (integration)', () =
       press('ArrowRight');
       await flush();
 
-      // then: the first press after start is reconciled like a seek, so
-      // Blip (inside the step) is skipped
+      // then: the source reported 5 when it started, so the first press is
+      // dispatched like any other step and Blip (inside the step) runs
       expect(engine.position).toBe(6);
-      expect(takeProbes()).toEqual(['AtFive-end', 'Six-start']);
+      expect(takeProbes()).toEqual([
+        'AtFive-end',
+        'Blip-start',
+        'Blip-end',
+        'Six-start',
+      ]);
+    });
+
+    test('given a keyboard timeline with an action at 0, when the engine starts, then the action has started once without a key press', async () => {
+      const {engine} = create(keyboardConfig([]));
+      await engine.init();
+      expect(takeProbes()).toEqual([]);
+
+      await engine.start();
+      await flush();
+
+      expect(engine.position).toBe(0);
+      expect(takeProbes()).toEqual(['Before-start']);
+    });
+
+    test('given a started keyboard timeline, when it stops and starts again, then the action at 0 ends and starts once more', async () => {
+      const {engine} = create(keyboardConfig([]));
+      await engine.init();
+      await engine.start();
+      press('ArrowRight');
+      await flush();
+      takeProbes();
+
+      await engine.stop();
+      await flush();
+      expect(takeProbes()).toEqual(['Before-end']);
+      await engine.start();
+      await flush();
+
+      expect(engine.position).toBe(0);
+      expect(takeProbes()).toEqual(['Before-start']);
+    });
+
+    test('given a paused keyboard timeline, when it resumes, then no action starts or ends again', async () => {
+      const {engine} = create(keyboardConfig([]));
+      await engine.init();
+      await engine.start();
+      press('ArrowRight');
+      engine.pause();
+      await flush();
+      takeProbes();
+
+      await engine.start();
+      await flush();
+
+      expect(engine.position).toBe(1);
+      expect(takeProbes()).toEqual([]);
+    });
+
+    test('given a host that seeks to engine.position on start (the workaround of older Eligian bundles), when the engine starts, resumes and restarts, then every action still starts once', async () => {
+      const {engine} = create(
+        keyboardConfig([{name: 'start', timelineUri: 'steps', position: 0}])
+      );
+      await engine.init();
+      const log = recordEvents(engine);
+      engine.on('start', () => {
+        void engine.seek(engine.position);
+      });
+
+      await engine.start();
+      await flush();
+      expect(takeProbes()).toEqual(['Before-start']);
+
+      press('ArrowRight');
+      engine.pause();
+      await engine.start();
+      await flush();
+      expect(engine.position).toBe(1);
+      expect(takeProbes()).toEqual([]);
+
+      await engine.stop();
+      await engine.start();
+      await flush();
+      expect(engine.position).toBe(0);
+      expect(takeProbes()).toEqual(['Before-end', 'Before-start']);
+      // the seeks ran, and moved no route
+      expect(log).toEqual(['seekStart', 'seekStart', 'seekStart']);
     });
 
     test("given a keyboard timeline in route a at 4 with route b at 5, when the right arrow is pressed, then routeChange(b, a, 'playback', 'replace') fires", async () => {
