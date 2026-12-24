@@ -1,5 +1,5 @@
 import {TimelineAction} from '@action/index.ts';
-import type {IResolvedOperation} from '@configuration/types.ts';
+import type {IResolvedOperation, IResolvedRoute} from '@configuration/types.ts';
 import {Eventbus} from '@eventbus/index.ts';
 import type {ILocaleManager} from '@locale/types.ts';
 import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
@@ -36,6 +36,14 @@ type FrameSource = IPositionSource & {
   seek?: ISeekable['seek'];
   /** Lets every seek that waits because of `holdSeeks` finish */
   releaseSeeks(): void;
+  /** Lets an init() that waits because of `holdInit` resolve */
+  releaseInit(): void;
+  /** Makes an init() that waits because of `holdInit` reject */
+  rejectInit(error: Error): void;
+  /** From now on activate() only activates once releaseActivations() is called */
+  holdActivations(): void;
+  /** Lets every waiting activate() finish, and later ones run at once */
+  releaseActivations(): void;
   /** Emits a boundary to the registered listeners, in any state */
   emitBoundary(boundary: TBoundary): void;
   /**
@@ -58,6 +66,8 @@ interface IFrameSourceOptions {
   seekable?: boolean;
   /** seek() only moves the position once releaseSeeks() is called */
   holdSeeks?: boolean;
+  /** init() only settles once releaseInit() or rejectInit() is called */
+  holdInit?: boolean;
 }
 
 /**
@@ -73,9 +83,16 @@ function createFrameSource(options: IFrameSourceOptions = {}): FrameSource {
     rejectActivation,
     seekable = false,
     holdSeeks = false,
+    holdInit = false,
   } = options;
   const positionCallbacks: Array<(position: number) => void> = [];
   let heldSeeks: Array<() => void> = [];
+  let heldActivations: Array<() => void> = [];
+  let holdingActivations = false;
+  let settleInit = {resolve: () => {}, reject: (_error: Error) => {}};
+  const initialized = new Promise<void>((resolve, reject) => {
+    settleInit = {resolve, reject};
+  });
   const activatedCallbacks: Array<() => void> = [];
   const boundaryCallbacks: Array<(boundary: TBoundary) => void> = [];
   let state: TSourceState = 'inactive';
@@ -88,13 +105,16 @@ function createFrameSource(options: IFrameSourceOptions = {}): FrameSource {
       return state;
     },
     loop: false,
-    init: vi.fn().mockResolvedValue(undefined),
+    init: vi.fn(() => (holdInit ? initialized : Promise.resolve())),
     destroy: vi.fn(() => {
       state = 'inactive';
     }),
     activate: vi.fn(async () => {
       if (rejectActivation) {
         throw rejectActivation;
+      }
+      if (holdingActivations) {
+        await new Promise<void>(resolve => heldActivations.push(resolve));
       }
       if (state === 'active') {
         return;
@@ -138,6 +158,21 @@ function createFrameSource(options: IFrameSourceOptions = {}): FrameSource {
     releaseSeeks() {
       const held = heldSeeks;
       heldSeeks = [];
+      held.forEach(release => release());
+    },
+    releaseInit() {
+      settleInit.resolve();
+    },
+    rejectInit(error: Error) {
+      settleInit.reject(error);
+    },
+    holdActivations() {
+      holdingActivations = true;
+    },
+    releaseActivations() {
+      holdingActivations = false;
+      const held = heldActivations;
+      heldActivations = [];
       held.forEach(release => release());
     },
     emitBoundary(boundary: TBoundary) {
@@ -186,7 +221,8 @@ interface ITimelineSetup {
  */
 function createTimelinesEngine(
   timelines: ITimelineSetup[],
-  options: IEligiusEngineOptions = {}
+  options: IEligiusEngineOptions = {},
+  routes: IResolvedRoute[] = []
 ) {
   const configuration: any = {
     containerSelector: '.frame-root',
@@ -200,6 +236,7 @@ function createTimelinesEngine(
       loop: false,
       timelineActions: timeline.actions ?? [],
     })),
+    routes,
   };
   const byUri: Record<string, ITimelineProviderInfo> = {};
   timelines.forEach(timeline => {
@@ -223,6 +260,14 @@ function createEngine(
   actions: TimelineAction[] = []
 ) {
   return createTimelinesEngine([{uri: 'main', source, actions}], options);
+}
+
+function route(
+  name: string,
+  timelineUri: string,
+  position: number
+): IResolvedRoute {
+  return Object.freeze({name, timelineUri, position, menu: true});
 }
 
 function op(id: string, instance: (data: any) => any): IResolvedOperation {
@@ -938,6 +983,540 @@ describe('EligiusEngine frames', () => {
         playing: true,
       });
       expect(recorder.frames.every(f => f.timelineUri === 'b')).toBe(true);
+    });
+  });
+
+  describe('frames while a command waits', () => {
+    /**
+     * A playing engine on 'a' at position 1 with a subscriber. Both sources
+     * can seek. Routes: 'a-five' at 5 on 'a', 'b-two' at 2 on 'b' and
+     * 'b-far' at 20 on 'b', beyond its duration of 10.
+     */
+    async function createNavigationEngine(
+      aOptions: IFrameSourceOptions = {},
+      bOptions: IFrameSourceOptions = {},
+      actions: TimelineAction[] = []
+    ) {
+      const a = createFrameSource({seekable: true, ...aOptions});
+      const b = createFrameSource({seekable: true, ...bOptions});
+      const engine = createTimelinesEngine(
+        [
+          {uri: 'a', source: a, actions},
+          {uri: 'b', source: b},
+        ],
+        {frameScheduler: manual.scheduler},
+        [
+          route('a-five', 'a', 5),
+          route('b-two', 'b', 2),
+          route('b-far', 'b', 20),
+        ]
+      );
+      await engine.init();
+      const recorder = createFrameRecorder();
+      engine.onFrame(recorder.handler);
+      await engine.start();
+      a.report(1);
+      manual.flush(1000);
+      return {a, b, engine, recorder, before: recorder.frames.length};
+    }
+
+    test("given a playing timeline and a navigate() to a route whose source has not finished init(), when frames are flushed, then 'frame' frames of the old timeline keep arriving with advancing positions", async () => {
+      // given
+      const {a, b, engine, recorder, before} = await createNavigationEngine(
+        {},
+        {holdInit: true}
+      );
+
+      // when
+      const navigating = engine.navigate('b-two');
+      await settle();
+      a.report(1.5);
+      manual.flush(1016);
+      a.report(2);
+      manual.flush(1033);
+
+      // then
+      expect(engine.currentTimelineUri).toBe('a');
+      expect(recorder.frames.slice(before)).toMatchObject([
+        {cause: 'frame', timelineUri: 'a', position: 1.5, playing: true},
+        {cause: 'frame', timelineUri: 'a', position: 2, playing: true},
+      ]);
+
+      b.releaseInit();
+      await navigating;
+    });
+
+    test("given that source then initialises, when the switch runs, then no frame arrives between the old source's deactivation and timelineChange and the next frame has cause 'switch' at the route", async () => {
+      // given: the new source seeks slowly and its activation waits
+      const {a, b, engine, recorder} = await createNavigationEngine(
+        {},
+        {holdInit: true, holdSeeks: true}
+      );
+      b.holdActivations();
+      const timelineChange = vi.fn();
+      engine.on('timelineChange', timelineChange);
+      const navigating = engine.navigate('b-two');
+      await settle();
+      a.report(1.5);
+      manual.flush(1016);
+      const before = recorder.frames.length;
+      expect(a.deactivate).not.toHaveBeenCalled();
+
+      // when: the source initialises, so the switch deactivates 'a'
+      b.releaseInit();
+      await settle();
+      manual.flush(1033);
+      manual.flush(1050);
+
+      // then
+      expect(a.deactivate).toHaveBeenCalled();
+      expect(timelineChange).not.toHaveBeenCalled();
+      expect(recorder.frames).toHaveLength(before);
+
+      // when: the new source reaches the route
+      b.releaseSeeks();
+      await settle();
+      manual.flush(1066);
+      manual.flush(1083);
+
+      // then
+      expect(timelineChange).toHaveBeenCalledWith('b');
+      const after = recorder.frames.slice(before);
+      expect(after).toHaveLength(1);
+      expect(after[0]).toMatchObject({
+        cause: 'switch',
+        timelineUri: 'b',
+        position: 2,
+        jump: true,
+        playing: false,
+      });
+
+      b.releaseActivations();
+      await navigating;
+    });
+
+    test("given a navigate() on a playing engine whose new source's activate() does not resolve yet, when frames are flushed, then one 'switch' frame at the route has been delivered before the activation resolves", async () => {
+      // given
+      const {b, engine, recorder, before} = await createNavigationEngine();
+      b.holdActivations();
+      let settled = false;
+
+      // when
+      const navigating = engine.navigate('b-two').then(() => {
+        settled = true;
+      });
+      await settle();
+      manual.flush(1016);
+      manual.flush(1033);
+
+      // then
+      expect(settled).toBe(false);
+      const after = recorder.frames.slice(before);
+      expect(after).toHaveLength(1);
+      expect(after[0]).toMatchObject({
+        cause: 'switch',
+        timelineUri: 'b',
+        position: 2,
+        jump: true,
+        playing: false,
+      });
+
+      // when
+      b.releaseActivations();
+      await navigating;
+      manual.flush(1050);
+
+      // then
+      expect(recorder.frames.slice(before).map(f => f.cause)).toEqual([
+        'switch',
+        'start',
+      ]);
+      expect(recorder.frames.at(-1)).toMatchObject({
+        timelineUri: 'b',
+        playing: true,
+      });
+    });
+
+    test("given a same-timeline navigate() with play from a paused engine whose activate() does not resolve yet, then the 'seek' frame at the route has been delivered", async () => {
+      // given
+      const {a, engine, recorder} = await createNavigationEngine();
+      engine.pause();
+      manual.flush(1016);
+      const before = recorder.frames.length;
+      a.holdActivations();
+      let settled = false;
+
+      // when
+      const navigating = engine.navigate('a-five', {play: true}).then(() => {
+        settled = true;
+      });
+      await settle();
+      manual.flush(1033);
+      manual.flush(1050);
+
+      // then
+      expect(settled).toBe(false);
+      const after = recorder.frames.slice(before);
+      expect(after).toHaveLength(1);
+      expect(after[0]).toMatchObject({
+        cause: 'seek',
+        timelineUri: 'a',
+        position: 5,
+        jump: true,
+        playing: false,
+      });
+
+      // when
+      a.releaseActivations();
+      await navigating;
+      manual.flush(1066);
+
+      // then
+      expect(recorder.frames.at(-1)).toMatchObject({
+        cause: 'start',
+        position: 5,
+        playing: true,
+      });
+    });
+
+    test('given a seek() queued behind a slow transport command, when frames are flushed before its seekStart, then they are delivered', async () => {
+      // given
+      const {a, b, engine, recorder, before} = await createNavigationEngine(
+        {},
+        {holdInit: true}
+      );
+      const seekStart = vi.fn();
+      engine.on('seekStart', seekStart);
+
+      // when: the switch waits for the source of 'b', the seek for the switch
+      const switching = engine.switchTimeline('b');
+      const seeking = engine.seek(5);
+      await settle();
+      a.report(1.5);
+      manual.flush(1016);
+      a.report(2);
+      manual.flush(1033);
+
+      // then
+      expect(seekStart).not.toHaveBeenCalled();
+      expect(recorder.frames.slice(before)).toMatchObject([
+        {cause: 'frame', timelineUri: 'a', position: 1.5},
+        {cause: 'frame', timelineUri: 'a', position: 2},
+      ]);
+
+      b.releaseInit();
+      await Promise.all([switching, seeking]);
+    });
+
+    test("given a playing engine and a same-timeline navigate() that ends an action with an asynchronous end operation, when frames are flushed, then none is delivered until 'seekComplete' and the first one after it has cause 'seek'", async () => {
+      // given
+      const {action, release} = slowEndingAction('Slow', 0.5, 3);
+      const {engine, recorder, before} = await createNavigationEngine({}, {}, [
+        action,
+      ]);
+      const seekComplete = vi.fn();
+      engine.on('seekComplete', seekComplete);
+
+      // when
+      const navigating = engine.navigate('a-five');
+      await settle();
+      manual.flush(1016);
+      manual.flush(1033);
+
+      // then
+      expect(seekComplete).not.toHaveBeenCalled();
+      expect(recorder.frames).toHaveLength(before);
+
+      // when
+      release();
+      await navigating;
+      manual.flush(1050);
+
+      // then
+      expect(seekComplete).toHaveBeenCalledTimes(1);
+      expect(recorder.frames.slice(before)).toMatchObject([
+        {cause: 'seek', position: 5, jump: true, playing: true},
+      ]);
+    });
+
+    describe('after a natural end', () => {
+      /**
+       * An engine on a clocked source 'a' that ended on its own (the
+       * 'complete' frame at its duration of 10 was delivered), with a second
+       * timeline 'b' whose source has not finished init().
+       */
+      async function createEndedEngine() {
+        const a = createFrameSource({
+          seekable: true,
+          framePosition: time => time / 1000,
+        });
+        const b = createFrameSource({seekable: true, holdInit: true});
+        const engine = createTimelinesEngine(
+          [
+            {uri: 'a', source: a},
+            {uri: 'b', source: b},
+          ],
+          {frameScheduler: manual.scheduler},
+          [route('b-two', 'b', 2)]
+        );
+        await engine.init();
+        const recorder = createFrameRecorder();
+        engine.onFrame(recorder.handler);
+        await engine.start();
+        manual.flush(1000);
+        a.finish(false);
+        manual.flush(1016);
+        expect(recorder.frames.at(-1)).toMatchObject({
+          cause: 'complete',
+          position: 10,
+        });
+        return {a, b, engine, recorder, before: recorder.frames.length};
+      }
+
+      test('given a source that ended naturally, when navigate() waits for a slow source and requestFrame() is called, then the frame shows the duration, not 0', async () => {
+        // given
+        const {b, engine, recorder, before} = await createEndedEngine();
+
+        // when
+        const navigating = engine.navigate('b-two');
+        await settle();
+        engine.requestFrame();
+        manual.flush(1033);
+
+        // then
+        const after = recorder.frames.slice(before);
+        expect(after).toHaveLength(1);
+        expect(after[0]).toMatchObject({
+          cause: 'invalidate',
+          timelineUri: 'a',
+          position: 10,
+          playing: false,
+        });
+
+        // when: the source initialises and the switch runs
+        b.releaseInit();
+        await navigating;
+        manual.flush(1050);
+
+        // then
+        expect(recorder.frames.at(-1)).toMatchObject({
+          cause: 'switch',
+          timelineUri: 'b',
+          position: 2,
+        });
+      });
+
+      test("given a source that ended naturally, when seek(3) completes, then the 'seek' frame shows 3, not the duration", async () => {
+        // given
+        const {engine, recorder, before} = await createEndedEngine();
+
+        // when
+        await engine.seek(3);
+        manual.flush(1033);
+
+        // then
+        expect(recorder.frames.slice(before)).toMatchObject([
+          {cause: 'seek', timelineUri: 'a', position: 3, playing: false},
+        ]);
+      });
+    });
+
+    describe('a seek superseded after its source moved', () => {
+      /**
+       * A playing engine on 'a' at 1 whose seek(5) moved the source to 5 and
+       * was then found superseded by `navigate(routeName)`, so nothing was
+       * reconciled for 5.
+       */
+      async function createSupersededSeek(
+        routeName: string,
+        bOptions: IFrameSourceOptions = {}
+      ) {
+        const context = await createNavigationEngine(
+          {holdSeeks: true},
+          bOptions
+        );
+        const {a, engine} = context;
+        const seeking = engine.seek(5);
+        const navigating = engine.navigate(routeName);
+        // handled here; the tests await or assert it later
+        navigating.catch(() => {});
+        a.releaseSeeks();
+        await seeking;
+        expect(a.getPosition()).toBe(5);
+        return {...context, navigating};
+      }
+
+      test('given a seek superseded after its source moved, by a navigation that waits for a slow source, when frames are flushed, then none shows the uncommitted position', async () => {
+        // given
+        const {b, engine, recorder, before, navigating} =
+          await createSupersededSeek('b-two', {holdInit: true});
+        await settle();
+
+        // when
+        manual.flush(1016);
+        engine.requestFrame();
+        manual.flush(1033);
+
+        // then
+        expect(engine.position).toBe(5);
+        expect(recorder.frames).toHaveLength(before);
+
+        // when: the source initialises and the switch commits its position
+        b.releaseInit();
+        await navigating;
+        manual.flush(1050);
+        manual.flush(1066);
+
+        // then
+        const after = recorder.frames.slice(before);
+        expect(after.length).toBeGreaterThan(0);
+        expect(after.every(f => f.timelineUri === 'b')).toBe(true);
+        expect(after[0]).toMatchObject({position: 2, jump: true});
+      });
+
+      test('given that superseding navigation rejects, when it has settled, then frames are delivered again', async () => {
+        // given
+        const {a, b, recorder, before, navigating} = await createSupersededSeek(
+          'b-two',
+          {holdInit: true}
+        );
+        await settle();
+        manual.flush(1016);
+        expect(recorder.frames).toHaveLength(before);
+
+        // when
+        b.rejectInit(new Error('load failed'));
+        await expect(navigating).rejects.toThrow('load failed');
+        a.report(5.5);
+        manual.flush(1033);
+        a.report(6);
+        manual.flush(1050);
+
+        // then
+        expect(recorder.frames.slice(before)).toMatchObject([
+          {cause: 'frame', timelineUri: 'a', position: 5.5, playing: true},
+          {cause: 'frame', timelineUri: 'a', position: 6, playing: true},
+        ]);
+      });
+
+      test('given that superseding navigation names a route beyond the duration, when it has rejected, then frames are delivered again', async () => {
+        // given
+        const {a, recorder, before, navigating} =
+          await createSupersededSeek('b-far');
+
+        // when
+        await expect(navigating).rejects.toThrow(
+          'beyond the timeline duration'
+        );
+        a.report(5.5);
+        manual.flush(1016);
+
+        // then
+        expect(recorder.frames.slice(before)).toMatchObject([
+          {cause: 'frame', timelineUri: 'a', position: 5.5},
+        ]);
+      });
+
+      test("given a paused engine and a frame requested during that hold, when the superseding navigation rejects, then the 'invalidate' frame is delivered without another request", async () => {
+        // given
+        const context = await createNavigationEngine(
+          {holdSeeks: true},
+          {holdInit: true}
+        );
+        const {a, b, engine, recorder} = context;
+        engine.pause();
+        manual.flush(1016);
+        const before = recorder.frames.length;
+        const seeking = engine.seek(5);
+        const navigating = engine.navigate('b-two');
+        navigating.catch(() => {});
+        a.releaseSeeks();
+        await seeking;
+        await settle();
+        engine.requestFrame();
+        manual.flush(1033);
+        expect(recorder.frames).toHaveLength(before);
+        expect(manual.pending()).toBe(0);
+
+        // when
+        b.rejectInit(new Error('load failed'));
+        await expect(navigating).rejects.toThrow('load failed');
+        manual.flush(1050);
+
+        // then
+        expect(recorder.frames.slice(before)).toMatchObject([
+          {cause: 'invalidate', timelineUri: 'a', playing: false},
+        ]);
+        expect(manual.pending()).toBe(0);
+      });
+    });
+
+    describe('destroy during a hold', () => {
+      type TNavigationContext = Awaited<
+        ReturnType<typeof createNavigationEngine>
+      >;
+
+      interface IHoldScenario {
+        name: string;
+        a?: IFrameSourceOptions;
+        b?: IFrameSourceOptions;
+        /** Starts the commands that leave the engine holding frames */
+        hold(context: TNavigationContext): Promise<unknown>[];
+      }
+
+      const scenarios: IHoldScenario[] = [
+        {
+          name: 'a seek whose source has not reached the target',
+          a: {holdSeeks: true},
+          hold: ({engine}) => [engine.seek(5)],
+        },
+        {
+          name: 'a navigation whose switch waits for the new source to seek',
+          b: {holdSeeks: true},
+          hold: ({engine}) => [engine.navigate('b-two')],
+        },
+        {
+          name: 'a seek superseded after its source moved, by a navigation that waits for a slow source',
+          a: {holdSeeks: true},
+          b: {holdInit: true},
+          hold: ({a, engine}) => {
+            const commands = [engine.seek(5), engine.navigate('b-two')];
+            a.releaseSeeks();
+            return commands;
+          },
+        },
+      ];
+
+      test.each(scenarios)(
+        'given destroy() during $name, when the commands settle and frames are flushed, then no handler runs afterwards',
+        async scenario => {
+          // given
+          const context = await createNavigationEngine(scenario.a, scenario.b);
+          const {a, b, engine, recorder, before} = context;
+          const commands = scenario
+            .hold(context)
+            .map(command => command.catch(() => {}));
+          await settle();
+          engine.requestFrame();
+          manual.flush(1016);
+          expect(recorder.frames).toHaveLength(before);
+
+          // when
+          await engine.destroy();
+          a.releaseSeeks();
+          b.releaseSeeks();
+          b.releaseInit();
+          await Promise.all(commands);
+          await settle();
+          manual.flush(1033);
+          engine.requestFrame();
+          manual.flush(1050);
+
+          // then
+          expect(recorder.frames).toHaveLength(before);
+          expect(manual.pending()).toBe(0);
+        }
+      );
     });
   });
 

@@ -1,0 +1,1544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ScrollTrigger gate: is a ScrollTrigger position source worth building?</title>
+  <link rel="icon" href="data:,">
+  <!--
+    Gate page for phase 4 of spec 010. It does not use Eligius. See ../browser-gate.md for the questions,
+    the steps for a person, the decision rules and the results.
+
+    Serve the REPOSITORY ROOT over http (ES modules do not load from file://). No build is needed:
+      npx --yes http-server -c-1 -p 8080 .
+    and open http://localhost:8080/specs/010-gsap-integration/browser-check/scroll-gate.html
+
+    Query parameters:
+      auto=1          run the automatic checks after loading
+      only=a,d        limit the automatic checks to these questions
+      child=...       used by the page itself for the iframe of question (g)
+
+    The result of the automatic checks is window.scrollGate.results; window.scrollGate.done is true at the end.
+  -->
+  <script>
+    // Question (h) needs to know which listeners exist, so this has to run before gsap is loaded
+    {
+      const listeners = new WeakMap();
+      const {addEventListener, removeEventListener} = EventTarget.prototype;
+      const keyOf = (type, options) => `${type}${(typeof options === 'object' ? options?.capture : options) ? ' (capture)' : ''}`;
+      EventTarget.prototype.addEventListener = function (type, listener, options) {
+        const target = this ?? window;
+        const known = listeners.get(target) ?? [];
+        const key = keyOf(type, options);
+        if (listener && !known.some(item => item.key === key && item.listener === listener)) {
+          known.push({key, listener});
+        }
+        listeners.set(target, known);
+        return addEventListener.call(target, type, listener, options);
+      };
+      EventTarget.prototype.removeEventListener = function (type, listener, options) {
+        const target = this ?? window;
+        const key = keyOf(type, options);
+        listeners.set(target, (listeners.get(target) ?? []).filter(item => item.key !== key || item.listener !== listener));
+        return removeEventListener.call(target, type, listener, options);
+      };
+      window.listenersOf = target => (listeners.get(target) ?? []).map(item => item.key).sort();
+
+      const original = window.requestAnimationFrame.bind(window);
+      window.frameRequests = 0;
+      window.requestAnimationFrame = callback => {
+        window.frameRequests++;
+        return original(callback);
+      };
+      window.uncountedFrame = original;
+    }
+  </script>
+  <script type="importmap">
+    {
+      "imports": {
+        "gsap": "../../../node_modules/gsap/index.js",
+        "gsap/ScrollTrigger": "../../../node_modules/gsap/ScrollTrigger.js"
+      }
+    }
+  </script>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 1rem; }
+    body.child { margin: 0; }
+    body.child > :not(#child) { display: none; }
+    .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .column { min-width: 0; }
+    .column h2 { font-size: 1.1rem; margin: 0.25rem 0; }
+    .frame { border: 1px solid #999; }
+    /* overflow-x: ScrollTrigger rounds the width of its pin-spacer up to whole pixels, and a horizontal scrollbar
+       that appears because of that changes the scroll range after the trigger has measured it */
+    .scroller { height: 360px; overflow-x: hidden; overflow-y: scroll; background: #fff; }
+    .story { position: relative; }
+    .stage { height: 360px; box-sizing: border-box; padding: 0.75rem; background: #dce8f8; overflow: hidden; }
+    .stage.sticky { position: sticky; top: 0; }
+    .stage .scene { font-size: 1.4rem; font-weight: bold; }
+    .stage .track { position: relative; height: 40px; margin-top: 1rem; background: #fff; }
+    .stage .ball { position: absolute; left: 0; width: 40px; height: 40px; border-radius: 50%; background: #0a58ca; }
+    .chapter { position: absolute; right: 0.5rem; width: 55%; box-sizing: border-box; padding: 0.5rem; background: #ffffffd0; border: 1px solid #c60; }
+    .snap-point { position: absolute; left: 0; width: 1px; height: 0; }
+    .controls { margin: 0.75rem 0; }
+    .controls > * { margin: 0.2rem; }
+    .controls input[type="number"] { width: 4rem; }
+    .status, table, #log { font-family: ui-monospace, monospace; font-size: 0.8rem; }
+    .status { white-space: pre-wrap; background: #f4f4f4; padding: 0.5rem; min-height: 6.5em; }
+    table { border-collapse: collapse; margin: 0.5rem 0; width: 100%; }
+    th, td { border: 1px solid #ccc; padding: 0.3rem 0.5rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+    td ul { margin: 0; padding-left: 1.1rem; }
+    .pass { background: #1a7f37; color: #fff; white-space: nowrap; }
+    .fail { background: #b00020; color: #fff; white-space: nowrap; }
+    .person { background: #8a5a00; color: #fff; white-space: nowrap; }
+    #log { max-height: 16rem; overflow-y: auto; }
+    #log .problem { color: #b00020; }
+    #bench iframe { width: 100%; height: 420px; border: 1px solid #999; }
+  </style>
+</head>
+<body>
+  <script>
+    // The iframe of question (g) has its content while the page loads, so that the browser can restore the offset
+    {
+      const child = new URLSearchParams(location.search).get('child');
+      if (child) {
+        document.body.className = 'child';
+        const content = '<div style="height: 6000px; background: linear-gradient(#dce8f8, #c60)"></div>';
+        const root = document.createElement('div');
+        root.id = 'child';
+        root.innerHTML = child === 'element' ? `<div class="scroller">${content}</div>` : child === 'page' ? content : '';
+        document.body.append(root);
+      }
+    }
+  </script>
+  <h1>ScrollTrigger gate</h1>
+  <p>
+    Both columns tell the same scroll story of 10 seconds, with snap points at 0, 2.2, 4.7, 7.9 and 10 s.
+    The buttons work on both columns.
+  </p>
+  <div class="controls" id="actions"></div>
+  <div class="controls" id="settings">
+    Left:
+    <label>scroll-snap-type
+      <select id="css-snap"><option>mandatory</option><option>proximity</option><option>none</option></select></label>
+    | Right:
+    <label><input type="checkbox" id="snap" checked> snap</label>
+    <label><input type="checkbox" id="pin" checked> pin</label>
+    <label>pinSpacing <select id="spacing"><option value="none">false</option><option value="padding">padding</option></select></label>
+    <label>smoothing <input type="number" id="smoothing" min="0" max="3" step="0.1" value="0"> s</label>
+    <label><input type="checkbox" id="workaround"> workaround for (a)</label>
+  </div>
+  <div class="columns">
+    <section class="column">
+      <h2>Left: what Eligius has today</h2>
+      <p>The offset as <code>ScrollPositionSource</code> maps it, <code>position: sticky</code>, CSS <code>scroll-snap</code>.</p>
+      <div class="frame" id="left"></div>
+      <div class="status" id="left-status"></div>
+    </section>
+    <section class="column">
+      <h2>Right: ScrollTrigger</h2>
+      <p><code>pin</code>, a <code>snapTo</code> function, and a paused proxy tween with <code>scrub</code> for smoothing.</p>
+      <div class="frame" id="right"></div>
+      <div class="status" id="right-status"></div>
+    </section>
+  </div>
+
+  <h2>Automatic checks</h2>
+  <p>
+    <button type="button" id="run">run the automatic checks</button>
+    <span id="progress">Takes about four minutes. Keep this tab visible and do not touch the page while it runs.</span>
+  </p>
+  <p id="environment" class="status" style="min-height: 0"></p>
+  <table>
+    <thead><tr><th>#</th><th>question</th><th>result</th><th>measured</th></tr></thead>
+    <tbody id="results"></tbody>
+  </table>
+  <h3>The left column, for comparison</h3>
+  <ul id="comparison"></ul>
+  <div id="bench"></div>
+  <h2>Log</h2>
+  <ol id="log" reversed></ol>
+
+  <script type="module">
+    const byId = id => document.getElementById(id);
+    const params = new URLSearchParams(location.search);
+    const child = params.get('child');
+
+    const PASS = 'PASS';
+    const FAIL = 'FAIL';
+    const PERSON = 'NEEDS A PERSON';
+
+    const gate = {results: [], comparison: [], errors: [], environment: null, running: false, done: false};
+    window.scrollGate = gate;
+
+    function log(message, isProblem = false) {
+      const item = document.createElement('li');
+      item.textContent = `${new Date().toISOString().slice(11, 23)} ${message}`;
+      item.classList.toggle('problem', isProblem);
+      byId('log').prepend(item);
+    }
+    for (const level of ['error', 'warn']) {
+      const original = console[level].bind(console);
+      console[level] = (...args) => {
+        original(...args);
+        gate.errors.push(`console.${level}: ${args.map(String).join(' ')}`);
+        log(gate.errors.at(-1), true);
+      };
+    }
+    window.addEventListener('error', event => {
+      gate.errors.push(`UNCAUGHT ${event.message}`);
+      log(gate.errors.at(-1), true);
+    });
+    window.addEventListener('unhandledrejection', event => {
+      gate.errors.push(`UNHANDLED REJECTION ${event.reason}`);
+      log(gate.errors.at(-1), true);
+    });
+
+    // -------------------------------------------------------------- the story
+
+    const DURATION = 10;
+    const ROUTES = [
+      {name: 'one', position: 0},
+      {name: 'two', position: 2.2},
+      {name: 'three', position: 4.7},
+      {name: 'four', position: 7.9},
+    ];
+    const SNAP_POSITIONS = [...ROUTES.map(route => route.position), DURATION];
+    /** The scroll distance in px. Not a round number, so that the snap points are not on whole pixels. */
+    const RANGE = 2347;
+    const VIEW = 360;
+
+    const nearest = (values, value) =>
+      values.reduce((best, item) => (Math.abs(item - value) < Math.abs(best - value) ? item : best));
+
+    /** What both columns share: the story, and the position as ScrollPositionSource computes it. */
+    class Column {
+      constructor(slot, {range = RANGE, sticky = false, chapters = true} = {}) {
+        this.state = 'active';
+        this.position = 0;
+        this.programmatic = null;
+        slot.innerHTML =
+          `<div class="scroller" tabindex="0"><div class="story"><div class="stage${sticky ? ' sticky' : ''}">` +
+          '<div class="scene"></div><div class="track"><div class="ball"></div></div></div></div></div>';
+        this.scroller = slot.querySelector('.scroller');
+        this.story = slot.querySelector('.story');
+        this.stage = slot.querySelector('.stage');
+        this.chapters = chapters
+          ? ROUTES.map(({name}) => {
+              const chapter = document.createElement('section');
+              chapter.className = 'chapter';
+              chapter.textContent = `Chapter ${name}. This text scrolls over the picture, which stays where it is.`;
+              this.story.append(chapter);
+              return chapter;
+            })
+          : [];
+        this.setRange(range);
+      }
+
+      setRange(range) {
+        this.story.style.height = `${range + VIEW}px`;
+        this.chapters.forEach((chapter, index) => {
+          chapter.style.top = `${(ROUTES[index].position / DURATION) * range + 180}px`;
+        });
+      }
+
+      get range() {
+        return this.scroller.scrollHeight - this.scroller.clientHeight;
+      }
+
+      get atProgrammaticOffset() {
+        return this.programmatic?.scrollTop === this.scroller.scrollTop;
+      }
+
+      offsetOf(position) {
+        return (position / DURATION) * this.range;
+      }
+
+      /** ScrollPositionSource._calculatePosition */
+      positionOf(offset) {
+        const {range} = this;
+        if (range <= 0) {
+          return 0;
+        }
+        return range - offset < 1 ? DURATION : Math.max(0, Math.min((offset / range) * DURATION, DURATION));
+      }
+
+      /** ScrollPositionSource.seek: an instant scroll, and the exact position while the offset stays there. */
+      seek(position) {
+        this.scroller.scrollTo({top: this.offsetOf(position), behavior: 'instant'});
+        this.programmatic = {scrollTop: this.scroller.scrollTop, position};
+        this.position = position;
+      }
+
+      report() {
+        if (this.state !== 'active') {
+          return;
+        }
+        if (this.atProgrammaticOffset) {
+          this.position = this.programmatic.position;
+        } else {
+          this.programmatic = null;
+          this.position = this.currentPosition;
+        }
+      }
+
+      get currentPosition() {
+        return this.positionOf(this.scroller.scrollTop);
+      }
+
+      render() {
+        const route = ROUTES.findLast(({position}) => position <= this.position);
+        this.stage.querySelector('.scene').textContent = `Scene ${route.name}, ${this.position.toFixed(2)} s`;
+        this.stage.querySelector('.ball').style.left = `calc(${this.position / DURATION} * (100% - 40px))`;
+      }
+
+      describe() {
+        const offset = this.scroller.scrollTop;
+        return [
+          `state     ${this.state}`,
+          `offset    ${offset.toFixed(2)} of ${this.range} px`,
+          `progress  ${(this.range ? offset / this.range : 0).toFixed(5)}`,
+          `position  ${this.position.toFixed(5)} s${SNAP_POSITIONS.includes(this.position) ? '  (exactly a snap point)' : ''}`,
+        ].join('\n');
+      }
+    }
+
+    /** What Eligius has today: ScrollPositionSource with position: sticky and CSS scroll-snap. */
+    class CssColumn extends Column {
+      constructor(slot, {snapType = 'mandatory', ...options} = {}) {
+        super(slot, {...options, sticky: true});
+        this.points = SNAP_POSITIONS.map(() => {
+          const point = document.createElement('div');
+          point.className = 'snap-point';
+          point.style.scrollSnapAlign = snapType === 'none' ? 'none' : 'start';
+          this.story.append(point);
+          return point;
+        });
+        this.setRange(options.range ?? RANGE);
+        this.scroller.style.scrollSnapType = snapType === 'none' ? 'none' : `y ${snapType}`;
+        this.onScroll = () => this.report();
+        this.start();
+      }
+
+      setRange(range) {
+        super.setRange(range);
+        this.points?.forEach((point, index) => {
+          point.style.top = `${(SNAP_POSITIONS[index] / DURATION) * range}px`;
+        });
+      }
+
+      changeRange(range) {
+        this.setRange(range);
+      }
+
+      pause() {
+        this.state = 'paused';
+      }
+
+      resume() {
+        this.state = 'active';
+        this.report();
+      }
+
+      start() {
+        this.scroller.addEventListener('scroll', this.onScroll, {passive: true});
+        this.resume();
+      }
+
+      stop() {
+        this.scroller.removeEventListener('scroll', this.onScroll);
+        this.state = 'stopped';
+        this.position = 0;
+      }
+
+      destroy() {
+        this.stop();
+        this.state = 'destroyed';
+      }
+    }
+
+    let gsap;
+    let ScrollTrigger;
+
+    /**
+     * The ScrollTrigger source that phase 5 would build: one trigger over the whole scroll range.
+     *
+     * With `spacing: 'none'` (pinSpacing: false) the story has its own height, as in the left column. With
+     * 'padding' (the default of ScrollTrigger) the padding of the pin-spacer makes the scroll distance.
+     *
+     * One difference: the smoothing here is ScrollTrigger's own scrub, as the gate questions ask. Phase 5 would
+     * smooth with a tween of its own, so its trigger would have no animation.
+     */
+    class TriggerColumn extends Column {
+      constructor(
+        slot,
+        {pin = true, spacing = 'none', snap = true, smoothing = 0, workaround = false, ending = 'context', ...options} = {}
+      ) {
+        super(slot, {...options, chapters: spacing === 'none'});
+        this.smoothing = smoothing;
+        this.padding = pin && spacing === 'padding';
+        this.workaround = workaround;
+        this.proxy = {p: 0};
+        /** One entry per snap that ScrollTrigger started. */
+        this.snaps = [];
+        this.lastSnapPosition = undefined;
+        this.padded = options.range ?? RANGE;
+        if (this.padding) {
+          this.story.style.height = '';
+        }
+
+        const vars = {
+          scroller: this.scroller,
+          trigger: this.stage,
+          start: 0,
+          // Not 'max': that is scrollHeight - offsetHeight, which is wrong for a scroller with a border
+          end: () => (this.padding ? this.padded : this.range),
+          onUpdate: () => this.report(),
+        };
+        if (pin) {
+          vars.pin = this.stage;
+          vars.pinSpacing = this.padding;
+        }
+        if (snap) {
+          vars.snap = {
+            snapTo: value => this.snapTo(value),
+            duration: {min: 0.2, max: 0.6},
+            // Without this the value that snapTo gets is not the progress of the scroller, but where its
+            // velocity would take it; with scrub that is the velocity of the animation
+            ...(workaround ? {inertia: false} : {}),
+            onStart: () => {
+              if (ending === 'context') {
+                this.forgetSnapTween();
+              }
+              this.snaps.push({position: this.lastSnapPosition, completed: false});
+            },
+            onComplete: () => {
+              this.snaps.at(-1).completed = true;
+            },
+          };
+        }
+        const create = () => {
+          if (smoothing) {
+            vars.animation = gsap.fromTo(
+              this.proxy,
+              {p: 0},
+              {p: 1, ease: 'none', duration: 1, paused: true, onUpdate: () => this.report()}
+            );
+            vars.scrub = smoothing;
+          }
+          this.trigger = ScrollTrigger.create(vars);
+        };
+        this.ending = ending;
+        // kill(true) alone leaves inline styles, and the delayed call of the snap when it has not fired yet
+        if (ending === 'kill') {
+          create();
+        } else {
+          this.context = gsap.context(create);
+        }
+        this.report();
+      }
+
+      /**
+       * ScrollTrigger snaps to whole pixels only, so it moves a scroller that rests on a fraction of a pixel.
+       * The workaround treats an offset within 1 px of the programmatic one as unchanged.
+       */
+      get atProgrammaticOffset() {
+        return this.workaround && this.programmatic
+          ? Math.abs(this.programmatic.scrollTop - this.scroller.scrollTop) < 1
+          : super.atProgrammaticOffset;
+      }
+
+      /** The rule of the roadmap: the given progress while a program put the scroller where it is. */
+      snapTo(value) {
+        if (this.state !== 'active' || this.atProgrammaticOffset) {
+          this.lastSnapPosition = undefined;
+          return value;
+        }
+        this.lastSnapPosition = nearest(SNAP_POSITIONS, value * DURATION);
+        return this.lastSnapPosition / DURATION;
+      }
+
+      /** Within 1 px of a snap point the position is the snap point: offsets are rounded to whole pixels. */
+      positionOf(offset) {
+        const point = SNAP_POSITIONS.find(position => Math.abs(this.offsetOf(position) - offset) < 1);
+        return point ?? super.positionOf(offset);
+      }
+
+      get currentPosition() {
+        return this.positionOf(this.smoothing ? this.proxy.p * this.range : this.scroller.scrollTop);
+      }
+
+      get snapTween() {
+        return this.trigger.getTween(true) || undefined;
+      }
+
+      /**
+       * The context also records the tween of every snap, because the call that starts it was made in the
+       * context. Its revert() would scroll back to where the first snap began.
+       */
+      forgetSnapTween() {
+        const index = this.context.data.indexOf(this.snapTween);
+        if (index >= 0) {
+          this.context.data.splice(index, 1);
+        }
+      }
+
+      /**
+       * Stops a snap and the smoothing. Not getTween(true).kill(): ScrollTrigger keeps the killed tween and
+       * never snaps again. disable() also forgets it.
+       */
+      stopTweens() {
+        this.trigger.disable(false);
+        this.trigger.enable(false, false);
+      }
+
+      seek(position) {
+        this.stopTweens();
+        super.seek(position);
+      }
+
+      changeRange(range) {
+        if (this.padding) {
+          this.padded = range;
+        } else {
+          this.setRange(range);
+        }
+        this.trigger.refresh();
+        this.report();
+      }
+
+      pause() {
+        this.state = 'paused';
+        this.stopTweens();
+      }
+
+      resume() {
+        this.skipSmoothing();
+        this.state = 'active';
+        this.report();
+      }
+
+      /** A stopped scrub stays where it is until the next scroll, so an activation has to catch up itself. */
+      skipSmoothing() {
+        if (this.smoothing) {
+          this.stopTweens();
+          this.trigger.animation.progress(this.range ? this.scroller.scrollTop / this.range : 0);
+        }
+      }
+
+      stop() {
+        this.trigger.disable(true);
+        this.state = 'stopped';
+        this.position = 0;
+      }
+
+      start() {
+        this.trigger.enable();
+        this.resume();
+      }
+
+      destroy() {
+        if (this.state === 'destroyed') {
+          return;
+        }
+        this.state = 'destroyed';
+        this.position = 0;
+        if (this.ending === 'context') {
+          // First, because a snap that is killed during the revert starts the delayed call again
+          this.stopTweens();
+        }
+        if (this.context) {
+          this.context.revert();
+        } else {
+          this.trigger.kill(true);
+        }
+      }
+
+      describe() {
+        const lines = [super.describe()];
+        if (this.state !== 'destroyed') {
+          lines.push(
+            `trigger   progress ${this.trigger.progress.toFixed(5)}, range ${this.trigger.start} to ${this.trigger.end}, ` +
+              `${this.snaps.length} snaps${this.snapTween ? ', snapping' : ''}`
+          );
+          if (this.smoothing) {
+            lines.push(`smoothed  ${(this.proxy.p * DURATION).toFixed(5)} s`);
+          }
+        }
+        return lines.join('\n');
+      }
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const nextFrame = () => new Promise(resolve => window.uncountedFrame(resolve));
+    const px = value => `${Number(value.toFixed(2))} px`;
+    const seconds = value => `${Number(value.toFixed(5))} s`;
+    const elementOf = scroller => (scroller === window ? document.scrollingElement : scroller);
+
+    /** Scrolls in small steps, one per frame, as a wheel or a scrollbar does. Not a real gesture. */
+    async function glide(scroller, distance, frames = 15) {
+      const from = scroller.scrollTop;
+      for (let frame = 1; frame <= frames; frame++) {
+        await nextFrame();
+        scroller.scrollTop = from + (distance * frame) / frames;
+      }
+    }
+
+    /** The greatest distance from `offset`, in any frame of the next `ms`. */
+    async function distanceFrom(scroller, offset, ms) {
+      let distance = 0;
+      const end = performance.now() + ms;
+      while (performance.now() < end) {
+        await nextFrame();
+        distance = Math.max(distance, Math.abs(scroller.scrollTop - offset));
+      }
+      return distance;
+    }
+
+    async function until(condition, ms) {
+      const end = performance.now() + ms;
+      while (performance.now() < end) {
+        if (condition()) {
+          return true;
+        }
+        await nextFrame();
+      }
+      return false;
+    }
+
+    /**
+     * The last snap to a snap point after the first `before` snaps. The others stay where a program put the
+     * scroller: in Firefox a seek can start one of less than 1 px, which the scroll that follows interrupts.
+     */
+    const userSnap = (column, before) => column.snaps.slice(before).findLast(({position}) => position !== undefined);
+
+    /** A scripted "user" scroll of `duration` story seconds, and the snap that follows it. */
+    async function glideAndSnap(column, duration) {
+      const before = column.snaps.length;
+      await glide(column.scroller, column.offsetOf(duration));
+      await until(() => userSnap(column, before)?.completed, 4000);
+      return userSnap(column, before);
+    }
+
+    /** Scrolls until ScrollTrigger starts a snap, and returns while it runs. */
+    async function runningSnap(column) {
+      const before = column.snaps.length;
+      await glide(column.scroller, column.offsetOf(1));
+      const started = await until(() => userSnap(column, before), 4000);
+      await wait(60);
+      return started && Boolean(column.snapTween) && !userSnap(column, before).completed;
+    }
+
+    /** A part of a question. Parts with counts: false are only information. */
+    const part = (ok, text, counts = true) => ({ok, text, counts});
+
+    /** Builds the right column, gives it to `run`, and ends its trigger, also when `run` throws. */
+    async function withColumn(options, run) {
+      const column = new TriggerColumn(byId('right'), options);
+      try {
+        await wait(300);
+        return await run(column);
+      } finally {
+        column.destroy();
+      }
+    }
+
+    // ----------------------------------------------------------------- checks
+
+    /** Seeks, and counts those after which the scroller moved or ScrollTrigger started a snap. */
+    const seeksHold = options =>
+      withColumn(options, async column => {
+        let furthest = 0;
+        let moved = 0;
+        let started = 0;
+        let wrong = 0;
+        let caught = true;
+        const targets = [1.5, 6.1, 3.5, 9.3, 0.4, 3, 6.1];
+        for (const [index, target] of targets.entries()) {
+          // The last two come straight after a scroll of the user, and during a snap, as a click in a menu can
+          if (index === targets.length - 2) {
+            await glide(column.scroller, column.offsetOf(2));
+          } else if (index === targets.length - 1) {
+            caught = await runningSnap(column);
+          }
+          const before = column.snaps.length;
+          column.seek(target);
+          const distance = await distanceFrom(column.scroller, column.scroller.scrollTop, 1800);
+          furthest = Math.max(furthest, distance);
+          moved += distance > 0 ? 1 : 0;
+          started += column.snaps.length > before ? 1 : 0;
+          wrong += column.position === target ? 0 : 1;
+        }
+        return {
+          ok: caught && moved === 0 && started === 0 && wrong === 0,
+          text:
+            `${targets.length} seeks between snap points, watched for 1.8 s each: a snap started after ${started}, ` +
+            `the offset moved after ${moved} (at most ${px(furthest)}), the position was no longer exact after ${wrong}` +
+            (caught ? '' : '. No running snap was caught, so the seek during a snap was NOT measured: run it again'),
+        };
+      });
+
+    /** Creates a trigger with every option, ends it at a moment, and tells what is left of it. */
+    async function teardown(ending, moment) {
+      const slot = byId('right');
+      const styles = ({scroller, stage}) => [stage, scroller].map(element => element.getAttribute('style') ?? '');
+      // The plain column has the same elements without a trigger
+      const authored = styles(new Column(slot));
+      const before = new Set(globalChildren());
+      const column = new TriggerColumn(slot, {smoothing: 0.4, ending});
+      let offset;
+      try {
+        await moment(column);
+      } finally {
+        offset = column.scroller.scrollTop;
+        column.destroy();
+      }
+      await wait(1000);
+      const {scroller} = column;
+      const triggers = ScrollTrigger.getAll().filter(trigger => trigger.scroller === scroller).length;
+      const tweens = globalChildren().filter(tween => !before.has(tween)).length;
+      const spacers = scroller.querySelectorAll('.pin-spacer').length;
+      const left = styles(column);
+      const distance = Math.abs(scroller.scrollTop - offset);
+      return {
+        scroller,
+        ok: triggers + tweens + spacers === 0 && distance === 0 && left.every((style, index) => style === authored[index]),
+        text:
+          `${triggers} triggers, ${tweens} tweens or delayed calls and ${spacers} pin-spacers left, the offset moved ${px(distance)}; ` +
+          `inline style of the pinned stage "${left[0]}" (authored "${authored[0]}"), of the scroller "${left[1]}" (authored "${authored[1]}")`,
+      };
+    }
+
+    const globalChildren = () => gsap.globalTimeline.getChildren(true, true, true);
+
+    const checks = {
+      a: {
+        question: 'An instant programmatic scroll does not start a snap',
+        async run(parts) {
+          for (const workaround of [false, true]) {
+            for (const smoothing of [0, 0.4]) {
+              const {ok, text} = await seeksHold({smoothing, workaround});
+              const name = `${smoothing ? 'snap with scrub 0.4 (phase 5 does not use scrub)' : 'snap only'}${workaround ? ', with the workaround (inertia: false, 1 px tolerance)' : ''}`;
+              // The source of phase 5 smooths with a tween of its own, so its trigger has no animation: that is
+              // 'snap only'. With scrub, snapTo gets the velocity of the animation, which the source never has.
+              parts.push(part(ok, `${name}: ${text}`, !workaround && !smoothing));
+            }
+          }
+        },
+      },
+      b: {
+        question: 'A user scroll snaps, touch momentum included',
+        person: 'Not measured: a wheel, a trackpad, the scrollbar, the keyboard, a finger with momentum.',
+        async run(parts) {
+          for (const workaround of [false, true]) {
+            await withColumn({workaround}, async column => {
+              const landed = [];
+              for (const distance of [1.4, 1.9, -1.2, 3.1, -2.6]) {
+                const snap = await glideAndSnap(column, distance);
+                landed.push(Boolean(snap?.completed) && SNAP_POSITIONS.includes(column.position));
+              }
+              const count = landed.filter(Boolean).length;
+              parts.push(
+                part(
+                  count === landed.length,
+                  `scrolled by a script, one step per frame${workaround ? ', with the workaround for (a)' : ''}: ${count} of ${landed.length} scrolls ended on a snap point`,
+                  !workaround
+                )
+              );
+            });
+          }
+        },
+      },
+      c: {
+        question: 'The position at a snapped offset equals the snap point at five scroll heights, after the 1 px correction',
+        async run(parts) {
+          for (const range of [1000, 1777, 2347, 4999, 12345]) {
+            await withColumn({range}, async column => {
+              const missed = [];
+              let uncorrected = 0;
+              let short = 0;
+              let deviation = 0;
+              const points = SNAP_POSITIONS.slice(1);
+              for (const point of points) {
+                column.seek(point - 1);
+                await wait(300);
+                const snap = await glideAndSnap(column, 0.7);
+                const offset = column.scroller.scrollTop;
+                const raw = (offset / column.range) * DURATION;
+                if (!snap?.completed || snap.position !== point || column.position !== point) {
+                  missed.push(`${point} s gave ${seconds(column.position)}, ${px(offset - column.offsetOf(point))} away, snap ${snap ? `to ${snap.position} s ${snap.completed ? 'completed' : 'not completed'}` : 'not started'}`);
+                }
+                uncorrected += raw === point ? 1 : 0;
+                short += raw < point ? 1 : 0;
+                deviation = Math.max(deviation, Math.abs(offset - column.offsetOf(point)));
+              }
+              parts.push(
+                part(
+                  missed.length === 0,
+                  `${range} px: ${points.length - missed.length} of ${points.length} exact${missed.length ? ` (${missed.join('; ')})` : ''}. Without the correction ${uncorrected} exact and ${short} before the snap point, at most ${px(deviation)} away`
+                )
+              );
+            });
+          }
+        },
+      },
+      d: {
+        question: 'Killing a running snap or scrub tween holds the offset',
+        async run(parts) {
+          const ways = [
+            ['getTween(true).kill()', column => column.snapTween.kill()],
+            ['disable(false) and enable(false, false)', column => column.stopTweens()],
+          ];
+          for (const [name, stop] of ways) {
+            await withColumn({}, async column => {
+              const running = await runningSnap(column);
+              if (!running) {
+                parts.push(part(false, `${name}: no running snap to kill`));
+                return;
+              }
+              stop(column);
+              const distance = await distanceFrom(column.scroller, column.scroller.scrollTop, 1800);
+              parts.push(part(distance === 0, `snap, ${name}: the offset moved ${px(distance)} in 1.8 s`));
+              const later = await glideAndSnap(column, 0.6);
+              parts.push(
+                part(Boolean(later?.completed), `snap, ${name}: the next scroll ${later?.completed ? 'snaps' : 'does NOT snap'}`, false)
+              );
+            });
+          }
+
+          ways[0] = ['getTween().kill()', column => column.trigger.getTween().kill()];
+          for (const [name, stop] of ways) {
+            await withColumn({snap: false, smoothing: 1}, async column => {
+              await glide(column.scroller, column.offsetOf(4));
+              await wait(100);
+              const {scrollTop} = column.scroller;
+              const active = column.trigger.getTween().isActive();
+              stop(column);
+              const held = column.proxy.p;
+              const offsetMoved = await distanceFrom(column.scroller, scrollTop, 1500);
+              const proxyMoved = Math.abs(column.proxy.p - held);
+              parts.push(
+                part(
+                  active && offsetMoved === 0 && proxyMoved === 0,
+                  `scrub, ${name} with the smoothed position at ${seconds(held * DURATION)} on its way to 4 s: ` +
+                    `the offset moved ${px(offsetMoved)}, the smoothed position ${seconds(proxyMoved * DURATION)}`
+                )
+              );
+              await glide(column.scroller, column.offsetOf(2));
+              await wait(1500);
+              const follows = Math.abs(column.proxy.p - column.scroller.scrollTop / column.range) < 0.001;
+              parts.push(part(follows, `scrub, ${name}: the smoothing ${follows ? 'follows' : 'does NOT follow'} the next scroll`, false));
+            });
+          }
+        },
+      },
+      e: {
+        question: 'disable(true) then enable() restores pin and spacer without moving the offset',
+        async run(parts) {
+          for (const [spacing, snap] of [['none', false], ['padding', false], ['none', true]]) {
+            await withColumn({spacing, snap}, async column => {
+              column.seek(6.1);
+              await wait(500);
+              const top = () => column.stage.getBoundingClientRect().top - column.scroller.getBoundingClientRect().top;
+              const spacer = () => column.scroller.querySelector('.pin-spacer')?.getBoundingClientRect().height ?? 0;
+              const before = {offset: column.scroller.scrollTop, top: top(), spacer: spacer()};
+              column.stop();
+              await wait(300);
+              const between = {offset: column.scroller.scrollTop, spacer: spacer()};
+              column.start();
+              await wait(800);
+              const after = {offset: column.scroller.scrollTop, top: top(), spacer: spacer()};
+              const ok =
+                before.spacer > 0 &&
+                between.spacer === 0 &&
+                Math.abs(after.spacer - before.spacer) < 1 &&
+                Math.abs(after.top - before.top) < 1 &&
+                after.offset === before.offset;
+              parts.push(
+                part(
+                  ok,
+                  `pinSpacing ${spacing === 'none' ? 'false' : 'padding'}, ${snap ? 'with' : 'without'} snap: offset ${px(before.offset)}, disabled ${px(between.offset)}, enabled ${px(after.offset)}; ` +
+                    `spacer ${px(before.spacer)}, ${px(between.spacer)}, ${px(after.spacer)}; top of the pinned stage ${px(before.top)}, then ${px(after.top)}`,
+                  !snap
+                )
+              );
+            });
+          }
+        },
+      },
+      f: {
+        question: 'A content height change followed by refresh() keeps the position',
+        async run(parts) {
+          for (const [name, place] of [
+            ['at a snapped offset', async column => {
+              await glideAndSnap(column, 4.5);
+            }],
+            ['after a seek between two snap points', async column => {
+              column.seek(6.1);
+              await wait(1500);
+            }],
+          ]) {
+            await withColumn({}, async column => {
+              await place(column);
+              const before = {position: column.position, offset: column.scroller.scrollTop, end: column.trigger.end};
+              column.setRange(RANGE * 2);
+              await wait(600);
+              const stale = column.trigger.end;
+              column.changeRange(RANGE * 2);
+              const raw = {
+                position: (column.scroller.scrollTop / column.range) * DURATION,
+                offset: column.scroller.scrollTop,
+                end: column.trigger.end,
+              };
+              await wait(2000);
+              const settled = (column.scroller.scrollTop / column.range) * DURATION;
+              parts.push(
+                part(
+                  Math.abs(raw.position - before.position) < 0.01 && Math.abs(settled - before.position) < 0.01,
+                  `${name}, height doubled: the range of the trigger was ${before.end}, still ${stale} before refresh(), then ${raw.end}. ` +
+                    `Offset ${px(before.offset)}, then ${px(raw.offset)}; position ${seconds(before.position)}, then ${seconds(raw.position)}, after 2 s ${seconds(settled)}`
+                )
+              );
+              column.changeRange(RANGE);
+              column.seek(before.position);
+              await wait(500);
+              column.changeRange(RANGE * 2);
+              column.seek(before.position);
+              const distance = await distanceFrom(column.scroller, column.scroller.scrollTop, 1800);
+              parts.push(
+                part(
+                  distance === 0 && column.position === before.position,
+                  `${name}, refresh() and then a seek to the old position: position ${seconds(column.position)}, the offset moved ${px(distance)} in 1.8 s`,
+                  false
+                )
+              );
+            });
+          }
+
+          for (const workaround of [false, true]) {
+            await withColumn({snap: false, workaround}, async column => {
+              column.seek(6.1);
+              await wait(300);
+              const {scrollTop} = column.scroller;
+              // What ScrollTrigger does by itself when the window is resized
+              ScrollTrigger.refresh();
+              const distance = await distanceFrom(column.scroller, scrollTop, 600);
+              parts.push(
+                part(
+                  column.position === 6.1,
+                  `ScrollTrigger refreshes everything, as after a resize of the window, with the same content, after seek(6.1)${workaround ? ', with the workaround for (a)' : ''}: the offset moved ${px(distance)}, position ${seconds(column.position)}`,
+                  false
+                )
+              );
+            });
+          }
+        },
+      },
+      g: {
+        question: 'Back with browser scroll restoration does not move the page after a programmatic scroll',
+        async run(parts) {
+          // Without snap, so that a failure of (a) does not show up here
+          await withColumn({snap: false}, async column => {
+            parts.push(await backInThisDocument('a scroller element', column.scroller));
+          });
+
+          const filler = document.createElement('div');
+          filler.style.height = '6000px';
+          document.body.append(filler);
+          const pageOffset = window.scrollY;
+          const {scrollRestoration} = history;
+          let trigger;
+          try {
+            const withoutTrigger = await backInThisDocument('the page itself, without any trigger', window);
+            trigger = ScrollTrigger.create({start: 0, end: 'max'});
+            await wait(300);
+            parts.push(await backInThisDocument('the page itself', window));
+            parts.push({...withoutTrigger, counts: false});
+            // Every full refresh (a resize of the window, a new pinned trigger) writes back the value that
+            // ScrollTrigger remembers, so a plain assignment does not last
+            for (const [name, setManual] of [
+              ["history.scrollRestoration = 'manual'", () => { history.scrollRestoration = 'manual'; }],
+              ["ScrollTrigger.clearScrollMemory('manual')", () => ScrollTrigger.clearScrollMemory('manual')],
+            ]) {
+              for (const refresh of [false, true]) {
+                setManual();
+                if (refresh) {
+                  // ScrollTrigger puts a refresh off while the page scrolls
+                  await wait(600);
+                  ScrollTrigger.refresh();
+                  await wait(300);
+                }
+                const manual = await backInThisDocument(`the page itself, after ${name}${refresh ? ' and then ScrollTrigger.refresh()' : ''}`, window);
+                parts.push({...manual, counts: false});
+              }
+            }
+          } finally {
+            trigger?.kill(true);
+            ScrollTrigger.clearScrollMemory(scrollRestoration);
+            filler.remove();
+            window.scrollTo({top: pageOffset, behavior: 'instant'});
+          }
+
+          for (const kind of ['page', 'element']) {
+            for (const way of ['reload', 'back']) {
+              const restored = await visitAgain(kind, way, 'watch');
+              const sought = await visitAgain(kind, way, 'seek');
+              const name = `${way === 'reload' ? 'Reload' : 'Back from another page'}, ${kind === 'page' ? 'the page itself' : 'a scroller element'} (in an iframe)`;
+              parts.push(
+                part(
+                  Boolean(sought) && sought.distance === 0,
+                  sought && restored
+                    ? `${name}: the offset moved ${px(sought.distance)} in 2 s after the programmatic scroll to ${px(sought.target)}. ` +
+                        `Left at ${px(sought.left)}; without a trigger and a programmatic scroll the browser ${restored.offset ? `restores ${px(restored.offset)}` : 'restores nothing'}. ` +
+                        `history.scrollRestoration is ${sought.restoration} afterwards`
+                    : `${name}: the page in the iframe did not answer`
+                )
+              );
+            }
+          }
+        },
+      },
+      h: {
+        question: 'After kill() nothing of this trigger is left on the page',
+        async run(parts) {
+          const pageBefore = pageListeners();
+          const moments = [
+            ['directly after create', async () => {}],
+            ['during a scroll', async column => {
+              await wait(600);
+              await glide(column.scroller, column.offsetOf(1), 5);
+              await wait(60);
+            }],
+            ['during a snap', async column => {
+              await wait(300);
+              if (!(await runningSnap(column))) {
+                throw new Error('no running snap to end the trigger in');
+              }
+            }],
+            ['at rest after two snaps', async column => {
+              await wait(300);
+              await glideAndSnap(column, 2);
+              await glideAndSnap(column, 2);
+            }],
+          ];
+          // The last way is how an integrator would do it: revert() calls kill(true) on the trigger, and also
+          // undoes what ScrollTrigger made with gsap.set and gsap.delayedCall
+          for (const [ending, way] of [
+            ['kill', 'kill(true) alone'],
+            ['plain context', 'revert() of a gsap.context()'],
+            ['context', 'revert() of a gsap.context() without the snap tweens'],
+          ]) {
+            const context = ending === 'context';
+            let scroller;
+            for (const [name, moment] of moments) {
+              const {ok, text, ...left} = await teardown(ending, moment);
+              ({scroller} = left);
+              parts.push(part(ok, `${way}, ${name}: ${text}`, context));
+            }
+            const listeners = window.listenersOf(scroller);
+            parts.push(part(listeners.length === 0, `${way}: listeners on the scroller: ${listeners.join(', ') || 'none'}`, context));
+            const kept = ScrollTrigger.core._scrollers.includes(scroller);
+            parts.push(part(!kept, `${way}: ScrollTrigger ${kept ? 'keeps a reference to the scroller element, so it is never garbage collected' : 'has forgotten the scroller'}`, context));
+
+            const before = new Set(globalChildren());
+            const sizeBefore = ScrollTrigger.core._scrollers.length;
+            for (let round = 0; round < 10; round++) {
+              const create = () => ScrollTrigger.create({scroller, start: 0, end: 1000, snap: 0.5});
+              if (ending === 'kill') {
+                create().kill(true);
+              } else {
+                gsap.context(create).revert();
+              }
+            }
+            await wait(1000);
+            const added = globalChildren().filter(tween => !before.has(tween)).length;
+            const listenersNow = window.listenersOf(scroller).length;
+            const references = ScrollTrigger.core._scrollers.length - sizeBefore;
+            parts.push(
+              part(
+                added === 0 && listenersNow === listeners.length && references === 0,
+                `${way}, 10 more triggers on the same scroller: ${added} more tweens or delayed calls, ${listenersNow} listeners (was ${listeners.length}), ${references} more references`,
+                context
+              )
+            );
+          }
+          const pageAfter = pageListeners();
+          parts.push(part(pageAfter.length === pageBefore.length, `listeners on window, document and body: ${pageAfter.length} (was ${pageBefore.length} before these triggers)`));
+          // GSAP's own ticker goes to sleep after some seconds without an animation
+          await wait(4000);
+          window.frameRequests = 0;
+          for (let frame = 0; frame < 60; frame++) {
+            await nextFrame();
+          }
+          const perFrame = Number((window.frameRequests / 60).toFixed(1));
+          parts.push(
+            part(true, `what ScrollTrigger keeps for the whole page, 4 s after the last trigger ended: ${perFrame} requestAnimationFrame calls per frame, and ${libraryListeners.length} listeners on window, document and body (${[...new Set(libraryListeners)].join(', ')})`, false)
+          );
+        },
+      },
+    };
+
+    const pageListeners = () => [window, document, document.body].flatMap(target => window.listenersOf(target));
+
+    /** Two entries in the history; Back, and a programmatic scroll to a third place in the popstate handler. */
+    async function backInThisDocument(name, scroller) {
+      const element = elementOf(scroller);
+      const range = element.scrollHeight - element.clientHeight;
+      const {href} = location;
+      const go = fraction => {
+        scroller.scrollTo({top: range * fraction, behavior: 'instant'});
+        return element.scrollTop;
+      };
+      history.replaceState(null, '', '#/gate-a');
+      const left = go(0.2);
+      await wait(400);
+      history.pushState(null, '', '#/gate-b');
+      go(0.7);
+      await wait(400);
+      let target;
+      const onPopState = () => {
+        target = go(0.4);
+      };
+      window.addEventListener('popstate', onPopState, {once: true});
+      history.back();
+      const arrived = await until(() => target !== undefined, 3000);
+      const distance = arrived ? await distanceFrom(element, target, 2000) : Number.NaN;
+      window.removeEventListener('popstate', onPopState);
+      history.replaceState(null, '', href);
+      return part(
+        distance === 0,
+        arrived
+          ? `Back between two hashes, ${name}: the offset moved ${px(distance)} in 2 s after the programmatic scroll to ${px(target)} ` +
+              `(it was ${px(left)} when that entry was left); history.scrollRestoration is ${history.scrollRestoration}`
+          : `Back between two hashes, ${name}: no popstate`
+      );
+    }
+
+    /** Opens this page in an iframe, scrolls there, leaves and comes back; the page in the iframe reports. */
+    async function visitAgain(kind, way, mode) {
+      const messages = [];
+      const onMessage = event => {
+        if (event.data?.scrollGate) {
+          messages.push(event.data);
+        }
+      };
+      const answer = async type => {
+        await until(() => messages.some(message => message.scrollGate === type), 8000);
+        const index = messages.findIndex(message => message.scrollGate === type);
+        return index < 0 ? undefined : messages.splice(index, 1)[0];
+      };
+      window.addEventListener('message', onMessage);
+      const url = `${location.pathname}?child=${kind}`;
+      sessionStorage.setItem('scroll-gate', 'first');
+      const iframe = document.createElement('iframe');
+      iframe.src = url;
+      byId('bench').replaceChildren(iframe);
+      try {
+        if (!(await answer('ready'))) {
+          return undefined;
+        }
+        const view = iframe.contentWindow;
+        const element = kind === 'page' ? view.document.scrollingElement : view.document.querySelector('.scroller');
+        element.scrollTop = 1500;
+        const left = element.scrollTop;
+        await wait(600);
+        sessionStorage.setItem('scroll-gate', mode);
+        if (way === 'reload') {
+          view.location.reload();
+        } else {
+          view.location.href = `${location.pathname}?child=blank`;
+          await answer('blank');
+          await wait(300);
+          iframe.contentWindow.history.back();
+        }
+        const result = await answer('result');
+        return result && {...result, left};
+      } finally {
+        window.removeEventListener('message', onMessage);
+        sessionStorage.removeItem('scroll-gate');
+        iframe.remove();
+      }
+    }
+
+    /** What CSS scroll-snap does in the left column, so that the owner can compare. */
+    async function compareLeft() {
+      const lines = [];
+      for (const snapType of ['mandatory', 'proximity']) {
+        const column = new CssColumn(byId('left'), {snapType});
+        await wait(300);
+        const results = [];
+        for (const target of [1.5, 3.5, 6.1]) {
+          column.seek(target);
+          await wait(800);
+          results.push(
+            `seek(${target}) gives position ${seconds(column.position)} at offset ${px(column.scroller.scrollTop)} (asked for ${px(column.offsetOf(target))})`
+          );
+        }
+        lines.push(`${snapType}: ${results.join('; ')}`);
+        let short = 0;
+        let exact = 0;
+        const points = SNAP_POSITIONS.slice(1, -1);
+        for (const point of points) {
+          // A scripted scroll to a place near the snap point, without the memory of seek()
+          column.programmatic = null;
+          column.scroller.scrollTop = column.offsetOf(point) - 20;
+          await wait(500);
+          short += column.position < point ? 1 : 0;
+          exact += column.position === point ? 1 : 0;
+          results.push(`${point} s is ${seconds(column.position)}`);
+        }
+        lines.push(
+          `${snapType}: scrolled by a script to 20 px before ${points.length} snap points: ${results.splice(3).join(', ')}; ${exact} exact, ${short} before the snap point`
+        );
+        column.seek(4.7);
+        await wait(300);
+        const before = column.scroller.scrollTop;
+        column.changeRange(RANGE * 2);
+        await wait(800);
+        const raw = (column.scroller.scrollTop / column.range) * DURATION;
+        lines.push(
+          `${snapType}: at the snap point 4.7 s, height doubled: offset ${px(before)}, then ${px(column.scroller.scrollTop)}; position ${seconds(column.position)}, by the offset alone ${seconds(raw)}`
+        );
+        column.destroy();
+      }
+      return lines;
+    }
+
+    function showResult({id, question, status, parts, person}) {
+      const row = document.createElement('tr');
+      const cell = (text, className = '') => {
+        const element = document.createElement('td');
+        element.textContent = text;
+        element.className = className;
+        row.append(element);
+        return element;
+      };
+      cell(id);
+      cell(question);
+      cell(status, {[PASS]: 'pass', [FAIL]: 'fail', [PERSON]: 'person'}[status]);
+      const list = document.createElement('ul');
+      for (const {ok, text, counts} of parts) {
+        const item = document.createElement('li');
+        item.textContent = `${counts ? (ok ? 'ok' : 'NOT OK') : 'also measured'}: ${text}`;
+        list.append(item);
+      }
+      if (person) {
+        const item = document.createElement('li');
+        item.textContent = person;
+        list.append(item);
+      }
+      cell('').append(list);
+      byId('results').append(row);
+    }
+
+    async function runChecks() {
+      if (gate.running) {
+        return gate.results;
+      }
+      Object.assign(gate, {results: [], comparison: [], running: true, done: false});
+      byId('run').disabled = true;
+      byId('results').replaceChildren();
+      byId('comparison').replaceChildren();
+      showEnvironment();
+      left?.destroy();
+      right?.destroy();
+      left = right = undefined;
+      // ScrollTrigger ignores snaps and scrubs in its first half second
+      await wait(1000);
+
+      const only = params.get('only')?.split(',');
+      let hidden = document.hidden;
+      const onVisibility = () => {
+        hidden ||= document.hidden;
+      };
+      document.addEventListener('visibilitychange', onVisibility);
+      for (const [id, {question, person, run}] of Object.entries(checks)) {
+        if (only && !only.includes(id)) {
+          continue;
+        }
+        byId('progress').textContent = `Question (${id}) is running...`;
+        hidden = document.hidden;
+        const errorsBefore = gate.errors.length;
+        const parts = [];
+        try {
+          await run(parts);
+        } catch (error) {
+          parts.push(part(false, `the check failed: ${error}`));
+        }
+        if (gate.errors.length > errorsBefore) {
+          parts.push(part(false, `${gate.errors.length - errorsBefore} errors or warnings in the console: ${gate.errors.slice(errorsBefore).join('; ')}`));
+        }
+        // A hidden tab gets no frames, so nothing that was measured in it means anything
+        const failed = parts.some(({ok, counts}) => counts && !ok);
+        const status = hidden ? PERSON : failed ? FAIL : person ? PERSON : PASS;
+        const note = hidden ? 'The tab was hidden during this check. Run it again.' : person;
+        const measured = parts.map(({ok, text, counts}) => `${counts ? (ok ? 'ok' : 'NOT OK') : 'also measured'}: ${text}`);
+        const result = {id, question, status, measured, parts, person: note};
+        gate.results.push(result);
+        showResult(result);
+      }
+      if (!only) {
+        gate.comparison = await compareLeft();
+        for (const line of gate.comparison) {
+          const item = document.createElement('li');
+          item.textContent = line;
+          byId('comparison').append(item);
+        }
+      }
+      document.removeEventListener('visibilitychange', onVisibility);
+      byId('bench').replaceChildren();
+      build();
+      byId('run').disabled = false;
+      byId('progress').textContent = 'Finished. The results are in window.scrollGate.results.';
+      Object.assign(gate, {running: false, done: true});
+      return gate.results;
+    }
+    gate.run = runChecks;
+
+    // --------------------------------------------------------------- the page
+
+    let left;
+    let right;
+    let doubled = false;
+    // For the console and for scripts
+    Object.defineProperties(gate, {left: {get: () => left}, right: {get: () => right}});
+
+    function showEnvironment() {
+      gate.environment = {
+        date: new Date().toISOString(),
+        userAgent: navigator.userAgent,
+        gsap: gsap.version,
+        scrollTrigger: ScrollTrigger.version,
+        devicePixelRatio: window.devicePixelRatio,
+        isTouch: ScrollTrigger.isTouch,
+      };
+      byId('environment').textContent = Object.entries(gate.environment)
+        .map(([key, value]) => `${key}: ${value}`)
+        .join('\n');
+    }
+
+    /** Says where a scroll by a real person ended, for question (b). */
+    function watchGestures(name, slot, current) {
+      let input;
+      let timer;
+      /** The column that scrolled since the last line in the log. */
+      let scrolled;
+      /** A finger is on the glass, or a mouse button is down: no scroll events come, but it is not over yet. */
+      let held = false;
+      const waitForRest = () => {
+        clearTimeout(timer);
+        if (held || !scrolled) {
+          return;
+        }
+        timer = setTimeout(() => {
+          const column = scrolled;
+          if (column === current() && column.state !== 'destroyed') {
+            const offset = column.scroller.scrollTop;
+            const point = SNAP_POSITIONS.find(position => Math.abs(column.offsetOf(position) - offset) < 1);
+            log(
+              `${name}: ${input}, at rest at ${px(offset)}: ${point === undefined ? 'NOT on a snap point' : `on the snap point ${point} s`} (${column.state}, position ${seconds(column.position)})`
+            );
+          }
+          input = scrolled = undefined;
+        }, 1500);
+      };
+      const setHeld = value => {
+        if (held !== value) {
+          held = value;
+          waitForRest();
+        }
+      };
+      // On the frame around the scroller, so that the list of listeners of the scroller stays clean
+      const listen = (type, handler, target = slot) => target.addEventListener(type, handler, {passive: true, capture: true});
+      for (const type of ['wheel', 'touchmove', 'keydown', 'pointerdown']) {
+        listen(type, event => {
+          input = type === 'pointerdown' ? `pointer (${event.pointerType})` : type;
+        });
+      }
+      // Fingers by touch events: the pointer of a finger is cancelled as soon as the browser scrolls with it
+      listen('touchstart', () => setHeld(true));
+      for (const type of ['touchend', 'touchcancel']) {
+        listen(type, event => setHeld(held && event.touches.length > 0), window);
+      }
+      listen('pointerdown', event => event.pointerType === 'mouse' && setHeld(true));
+      // The button can be released outside the column, and a browser can keep the release of a scrollbar to itself
+      for (const type of ['pointerup', 'pointercancel', 'pointermove']) {
+        listen(type, event => event.pointerType === 'mouse' && event.buttons === 0 && setHeld(false), window);
+      }
+      listen('scroll', () => {
+        if (input && !gate.running) {
+          scrolled = current();
+          waitForRest();
+        }
+      });
+    }
+
+    function build() {
+      doubled = false;
+      left?.destroy();
+      right?.destroy();
+      left = new CssColumn(byId('left'), {snapType: byId('css-snap').value});
+      right = new TriggerColumn(byId('right'), {
+        snap: byId('snap').checked,
+        pin: byId('pin').checked,
+        spacing: byId('spacing').value,
+        smoothing: Number(byId('smoothing').value),
+        workaround: byId('workaround').checked,
+      });
+    }
+
+    function renderLoop() {
+      for (const [name, column] of [['left', left], ['right', right]]) {
+        if (column) {
+          column.render();
+          byId(`${name}-status`).textContent = column.describe();
+        }
+      }
+      window.uncountedFrame(renderLoop);
+    }
+
+    function addActions() {
+      const both = action => () => {
+        if (left && right) {
+          for (const column of [left, right]) {
+            if (column.state !== 'destroyed') {
+              action(column);
+            }
+          }
+        }
+      };
+      const seek = position => both(column => {
+        if (column.state !== 'stopped') {
+          const name = column === left ? 'Left' : 'Right';
+          column.seek(position);
+          setTimeout(() => {
+            if ((column !== left && column !== right) || column.state === 'destroyed') {
+              // The settings were changed, or the column was destroyed
+              return;
+            }
+            if (column.programmatic && column.programmatic.position !== position) {
+              // Another seek came after this one
+              return;
+            }
+            const asked = column.offsetOf(position);
+            log(`${name}: 2 s after seek(${position}): position ${seconds(column.position)}, offset ${px(column.scroller.scrollTop)} (asked for ${px(asked)})`);
+          }, 2000);
+        }
+      });
+      const actions = [
+        ['seek to the snap point 4.7 s', seek(4.7)],
+        ['seek between two snap points (3.5 s)', seek(3.5)],
+        ['pause / resume', both(column => {
+          if (column.state !== 'stopped') {
+            column.state === 'paused' ? column.resume() : column.pause();
+          }
+        })],
+        ['change the content height', () => {
+          doubled = !doubled;
+          both(column => {
+            const before = column.position;
+            column.changeRange(doubled ? RANGE * 2 : RANGE);
+            const raw = (column.scroller.scrollTop / column.range) * DURATION;
+            log(`${column === left ? 'Left' : 'Right, after refresh()'}: position ${seconds(before)}, by the offset now ${seconds(raw)}`);
+          })();
+        }],
+        ['stop / start', both(column => (column.state === 'stopped' ? column.start() : column.stop()))],
+        ['destroy', both(column => {
+          column.destroy();
+          if (column === right) {
+            log(`Right destroyed. Stage style "${column.stage.getAttribute('style') ?? ''}", listeners on the scroller: ${window.listenersOf(column.scroller).join(', ') || 'none'}`);
+          }
+        })],
+        ['create again', build],
+        ['prepare Back', () => {
+          history.replaceState(null, '', '#/by-hand-a');
+          seek(1.5)();
+          // The browser remembers the offset with the entry that is left
+          setTimeout(() => {
+            history.pushState(null, '', '#/by-hand-b');
+            seek(6.1)();
+            log('Ready: now press the Back button of the browser. Both columns then seek to 3.5 s.');
+          }, 500);
+        }],
+      ];
+      for (const [label, action] of actions) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.addEventListener('click', () => {
+          if (!gate.running) {
+            action();
+          }
+        });
+        byId('actions').append(button);
+      }
+      window.addEventListener('popstate', () => {
+        if (!gate.running && location.hash === '#/by-hand-a') {
+          seek(3.5)();
+        }
+      });
+      byId('settings').addEventListener('change', () => {
+        if (!gate.running) {
+          build();
+        }
+      });
+      byId('run').addEventListener('click', () => void runChecks());
+      watchGestures('Left', byId('left'), () => left);
+      watchGestures('Right', byId('right'), () => right);
+    }
+
+    /** The page in the iframe of question (g). */
+    async function runChild() {
+      const send = message => parent.postMessage(message, location.origin);
+      if (child === 'blank') {
+        send({scrollGate: 'blank'});
+        return;
+      }
+      const mode = sessionStorage.getItem('scroll-gate');
+      const scroller = child === 'element' ? document.querySelector('.scroller') : window;
+      const element = elementOf(scroller);
+      if (mode === 'watch') {
+        await wait(2000);
+        send({scrollGate: 'result', offset: element.scrollTop});
+        return;
+      }
+      // Without snap, so that a failure of (a) does not show up here
+      ScrollTrigger.create({scroller, start: 0, end: 'max'});
+      scroller.scrollTo({top: 700.4, behavior: 'instant'});
+      const target = element.scrollTop;
+      if (mode === 'first') {
+        await wait(800);
+        send({scrollGate: 'ready'});
+        return;
+      }
+      const distance = await distanceFrom(element, target, 2000);
+      send({scrollGate: 'result', distance, target, restoration: history.scrollRestoration});
+    }
+
+    // The page adds its own listeners before and after this
+    const libraryListeners = pageListeners();
+    const ownListeners = libraryListeners.splice(0);
+    ({gsap} = await import('gsap'));
+    ({ScrollTrigger} = await import('gsap/ScrollTrigger'));
+    gsap.registerPlugin(ScrollTrigger);
+    libraryListeners.push(...pageListeners());
+    for (const type of ownListeners) {
+      libraryListeners.splice(libraryListeners.indexOf(type), 1);
+    }
+
+    if (child) {
+      await runChild();
+    } else {
+      showEnvironment();
+      addActions();
+      build();
+      renderLoop();
+      if (params.get('auto') === '1') {
+        void runChecks();
+      }
+    }
+  </script>
+</body>
+</html>

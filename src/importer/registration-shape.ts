@@ -10,9 +10,7 @@ import type {TRegisteredResourceKind} from '../types.ts';
  * engine and timeline provider classes that only `createImporter` takes.
  */
 export type TImporterResourceKind =
-  | TRegisteredResourceKind
-  | 'engine'
-  | 'provider';
+  TRegisteredResourceKind | 'engine' | 'provider';
 
 /**
  * Returns why `value` cannot be provided as a `kind`, or `undefined` when it
@@ -55,6 +53,15 @@ export function checkShape(
         if (typeof value.prototype?.[method] !== 'function') {
           return `must implement IRenderer: it has no '${method}' method.`;
         }
+      }
+      return undefined;
+    case 'choreography':
+      if (typeof value !== 'function' || !isClass(value)) {
+        return `must be a choreography class, got ${describeKind(value)}.`;
+      }
+      // The prototype, as for a renderer
+      if (typeof value.prototype?.build !== 'function') {
+        return "must implement IChoreography: it has no 'build' method.";
       }
       return undefined;
     case 'engine':

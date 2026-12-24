@@ -970,6 +970,103 @@ describe('ScrollPositionSource programmatic scrolling', () => {
     expect(source.getPosition()).toBe(50);
   });
 
+  describe('route positions', () => {
+    // 100 s over 800 px: 1 px is 0.125 s, and the route at 22.2 s is at
+    // 177.6 px
+    const ROUTE = 22.2;
+
+    async function scrolledSource(routePositions: number[]) {
+      const source = new ScrollPositionSource({
+        selector: '#scroll-container',
+        duration: 100,
+      });
+      await source.init();
+      source.setRoutePositions(routePositions);
+      await source.activate();
+      return source;
+    }
+
+    function userScrollsTo(scrollTop: number) {
+      setScrollTop(scrollTop);
+      mocks.getScrollHandler()?.(new Event('scroll'));
+    }
+
+    test.each([177, 178, 176.7, 178.5])(
+      'given a route at 177.6 px, when the user scrolls to %d px, then exactly the route position is reported',
+      async scrollTop => {
+        const source = await scrolledSource([0, ROUTE, 60]);
+
+        userScrollsTo(scrollTop);
+
+        expect(source.getPosition()).toBe(ROUTE);
+      }
+    );
+
+    test.each([176, 179])(
+      'given a route at 177.6 px, when the user scrolls to %d px, then the position follows the offset',
+      async scrollTop => {
+        const source = await scrolledSource([0, ROUTE, 60]);
+
+        userScrollsTo(scrollTop);
+
+        expect(source.getPosition()).toBe(scrollTop / 8);
+      }
+    );
+
+    test('given no route positions, when the user scrolls to 177 px, then the position follows the offset', async () => {
+      const source = await scrolledSource([]);
+
+      userScrollsTo(177);
+
+      expect(source.getPosition()).toBe(22.125);
+    });
+
+    test('given two routes less than 1 px apart, when the user scrolls near them, then the nearest one is reported', async () => {
+      // 177.6 px and 178.4 px
+      const source = await scrolledSource([22.2, 22.3]);
+
+      userScrollsTo(177.8);
+      expect(source.getPosition()).toBe(22.2);
+
+      userScrollsTo(178.2);
+      expect(source.getPosition()).toBe(22.3);
+    });
+
+    test('given a device pixel of 1.5 CSS pixels (a browser zoom of 67%), when the offset is 1.2 px before the route, then exactly the route position is reported', async () => {
+      vi.stubGlobal('devicePixelRatio', 1 / 1.5);
+      const source = await scrolledSource([ROUTE]);
+
+      userScrollsTo(176.4);
+
+      expect(source.getPosition()).toBe(ROUTE);
+    });
+
+    test('given an offset just before a route, when the source is activated, then the first position is exactly the route', async () => {
+      const source = new ScrollPositionSource({
+        selector: '#scroll-container',
+        duration: 100,
+      });
+      const positions: number[] = [];
+      source.onPosition(position => positions.push(position));
+      await source.init();
+      source.setRoutePositions([ROUTE]);
+      setScrollTop(177);
+
+      await source.activate();
+
+      expect(positions).toEqual([ROUTE]);
+    });
+
+    test('given a seek to less than 1 px from a route, when its scroll event arrives, then the sought position is kept', async () => {
+      const source = await scrolledSource([ROUTE]);
+
+      await source.seek(22.15);
+      flushScrollEvents();
+
+      expect(source.getPosition()).toBe(22.15);
+    });
+  });
+
   test('given a destroyed source, when seek is called, then it does not scroll', async () => {
     const source = new ScrollPositionSource({
       selector: '#scroll-container',

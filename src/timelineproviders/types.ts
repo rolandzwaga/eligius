@@ -117,7 +117,8 @@ export interface IPositionSource {
    * Deactivate the position source and reset to initial state.
    *
    * Transitions state to `inactive`.
-   * Position is reset (typically to 0).
+   * Position is reset (typically to 0), also when the source is inactive
+   * already: a seek can have moved it since.
    */
   deactivate(): void;
 
@@ -138,6 +139,21 @@ export interface IPositionSource {
    * @returns Duration in seconds (or source-specific units), or `Infinity` for unbounded sources
    */
   getDuration(): number;
+
+  /**
+   * Tells the source where the routes of its timeline are.
+   *
+   * Optional, for sources that cannot hit every position exactly: a scroll
+   * offset that rests on a route is rounded to a whole pixel, so the position
+   * calculated from it can lie just before the route. `ScrollPositionSource`
+   * uses this to report exactly the route's position there. The engine calls
+   * it each time a timeline becomes the current one, before the source is
+   * sought or activated.
+   *
+   * @param positions - Route positions in seconds, ascending; empty for a
+   * timeline without routes
+   */
+  setRoutePositions?(positions: readonly number[]): void;
 
   // ───────────────────────────────────────────────────────────────────────────
   // EVENTS

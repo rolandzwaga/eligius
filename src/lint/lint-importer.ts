@@ -38,6 +38,10 @@ class StubRenderer {
   dispose(): void {}
 }
 
+class StubChoreography {
+  build(): void {}
+}
+
 /**
  * Creates the importer the linter runs the real `ConfigurationResolver` with.
  * It serves a stand-in for every built-in and declared name, so the resolver
@@ -65,11 +69,13 @@ export function createLintImporter(
   ];
   const functions = [...(options.customFunctions ?? [])];
   const renderers = [...(options.customRenderers ?? [])];
+  const choreographies = [...(options.customChoreographies ?? [])];
   const operationSet = new Set(operations);
   const controllerSet = new Set(controllers);
   const providerSet = new Set(providers);
   const functionSet = new Set(functions);
   const rendererSet = new Set(renderers);
+  const choreographySet = new Set(choreographies);
 
   const placeholderValue = (
     kind: 'templates' | 'json',
@@ -101,6 +107,7 @@ export function createLintImporter(
     getProviderNames: () => [...providers],
     getFunctionNames: () => [...functions],
     getRendererNames: () => [...renderers],
+    getChoreographyNames: () => [...choreographies],
     import(name: string): Record<string, unknown> {
       if (operationSet.has(name)) {
         return {[name]: stubOperation};
@@ -117,6 +124,9 @@ export function createLintImporter(
       if (rendererSet.has(name)) {
         return {[name]: StubRenderer};
       }
+      if (choreographySet.has(name)) {
+        return {[name]: StubChoreography};
+      }
       if (placeholders.templates.has(name)) {
         return {[name]: placeholderValue('templates', name, '')};
       }
@@ -130,6 +140,7 @@ export function createLintImporter(
           ...providers,
           ...functions,
           ...renderers,
+          ...choreographies,
         ])
       );
       throw new Error(

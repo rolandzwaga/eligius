@@ -13,6 +13,7 @@ import type {
   IPositionSource,
 } from '@timelineproviders/types.ts';
 import type {TEasingName} from '@util/easing.ts';
+import type {TChoreographyClass} from '@util/gsap/types.ts';
 import type {IEngineServices} from './engine-services.ts';
 import type {ILocaleManager, TLanguageCode} from './locale/types.ts';
 
@@ -103,7 +104,115 @@ export type EngineEvents = {
     cause: TRouteChangeCause,
     history: TRouteHistoryMode,
   ];
+
+  /**
+   * A jump is about to move the position: a `seek()`, a `navigate()`, or a
+   * timeline switch (`switchTimeline()`, the `request-timeline-uri` event, a
+   * keyboard timeline switch). Emitted when nothing has changed yet: the
+   * current timeline's position source still stands at `jump.fromPosition`
+   * and no action was ended or started, so the DOM is as it was before the
+   * jump. Host code can take a picture of the layout here and animate from
+   * it in {@link EngineEvents.jumpEnd | jumpEnd}.
+   *
+   * A seek and a navigation to a route on the current timeline emit it
+   * directly before `seekStart`. A timeline switch and a navigation to a
+   * route on another timeline emit it once the new timeline's source has
+   * initialised and the route is known to be reachable, directly before the
+   * current timeline's source is deactivated and its actions are ended.
+   *
+   * Every `jumpStart` is followed by exactly one `jumpEnd` with the same
+   * {@link IJump} object, unless the engine is destroyed first. A jump that
+   * supersedes another one may start before the superseded one ends.
+   *
+   * Not a jump, so not announced: a seek or navigation that does nothing (an
+   * invalid position, a position beyond the duration, a call superseded
+   * before its turn came), a switch to the current timeline, a switch or
+   * navigation that fails before it leaves the current timeline (the new
+   * timeline's source fails to initialise, the route cannot be reached),
+   * playback, `pause()`, `stop()`, a loop wrap, and a position source that
+   * moves by itself (scroll, keyboard steps).
+   *
+   * Not forwarded to the eventbus.
+   */
+  jumpStart: [jump: IJump];
+
+  /**
+   * The jump that {@link EngineEvents.jumpStart | jumpStart} announced is
+   * over. `completed` is `true` when the jump reached its target: the actions
+   * it left have finished their end operations and the start operations of
+   * the actions at the target have begun (they are not awaited). End
+   * operations that an earlier, superseded jump left running are not waited
+   * for.
+   *
+   * On the current timeline (a seek, a navigation to one of its routes)
+   * `seekComplete` and `time` were emitted, in that order, before this event,
+   * and a display frame with cause `seek` follows. `completed` is `false`
+   * when a later `seek()`, `navigate()` or `stop()` superseded the jump, a
+   * timeline switch began to leave its timeline, or its position source
+   * failed to seek.
+   *
+   * For a timeline switch (also a navigation to a route on another timeline)
+   * `timelineChange` and, when the route changed, `routeChange` were emitted
+   * before this event; the new timeline's source is activated after it, when
+   * the engine plays, and a display frame with cause `switch` or `start`
+   * follows. Later commands do not supersede a switch that has started, so
+   * `completed` is `false` only when a `seek()`, `navigate()` or `stop()`
+   * was called while the old timeline's end operations were still running
+   * (the switch goes on without waiting for them), or when the new
+   * timeline's source failed to seek.
+   *
+   * Nothing can be said about the DOM after a jump that did not complete.
+   *
+   * Emitted exactly once for every `jumpStart`, with the same {@link IJump}
+   * object, and never after `destroy()`. Not forwarded to the eventbus.
+   */
+  jumpEnd: [jump: IJump, completed: boolean];
 };
+
+/**
+ * One jump of the engine position, as the engine events `jumpStart` and
+ * `jumpEnd` report it. The object is frozen, and both events of a jump carry
+ * the same object, so it can be compared by identity or by `id`.
+ *
+ * @example
+ * ```ts
+ * engine.on('jumpStart', jump => {
+ *   if (jump.kind === 'navigate') {
+ *     console.log(`to ${jump.routeName} at ${jump.toPosition}s`);
+ *   }
+ * });
+ * engine.on('jumpEnd', (jump, completed) => {
+ *   console.log(`jump ${jump.id} ${completed ? 'arrived' : 'gave up'}`);
+ * });
+ * ```
+ */
+export interface IJump {
+  /** Counts the jumps of one engine, starting at 1 */
+  readonly id: number;
+  /**
+   * What moved the position: `'seek'` for `seek()`, `'navigate'` for
+   * `navigate()` (to a route on the current timeline, also the current
+   * route, or on another timeline), `'switch'` for a timeline switch that is
+   * not a navigation (`switchTimeline()`, the `request-timeline-uri` event,
+   * a keyboard timeline switch).
+   */
+  readonly kind: 'seek' | 'navigate' | 'switch';
+  /** The timeline the engine was on when the jump started */
+  readonly fromTimelineUri: string;
+  /** The position of that timeline's source when the jump started */
+  readonly fromPosition: number;
+  /** The timeline the jump goes to; the same one for a seek */
+  readonly toTimelineUri: string;
+  /**
+   * The position the jump goes to, in seconds. For kind `'switch'` it is
+   * the position that was asked for (0 when none was): the switch clamps it
+   * to the new timeline's duration, and a source that cannot seek starts
+   * where it stands.
+   */
+  readonly toPosition: number;
+  /** The name of the route navigated to; only for kind `'navigate'` */
+  readonly routeName?: string;
+}
 
 /**
  * Why the current route changed (see the `routeChange` engine event):
@@ -116,12 +225,7 @@ export type EngineEvents = {
  * - `'stop'`: `stop()` reset the position to 0.
  */
 export type TRouteChangeCause =
-  | 'init'
-  | 'navigate'
-  | 'playback'
-  | 'seek'
-  | 'switch'
-  | 'stop';
+  'init' | 'navigate' | 'playback' | 'seek' | 'switch' | 'stop';
 
 /**
  * What a URL integration should do with a route change (see the
@@ -839,8 +943,11 @@ export interface IEligiusEngine {
    * frame (see {@link TFrameCause}): `start` after the timeline activates,
    * `pause` at the exact paused position, `stop` at 0, `seek` at the target
    * once a seek completes and `switch` for the new timeline after
-   * `timelineChange`. No frame is delivered while a seek has not settled or
-   * a timeline switch is in progress. A clocked source (RAF, video) that
+   * `timelineChange`. No frame is delivered while a seek moves the position
+   * (from `seekStart` until it has settled) or between the deactivation of
+   * the previous timeline and `timelineChange`. A command that only waits
+   * (in the transport queue, for a source that initialises or for one that
+   * activates) holds no frames. A clocked source (RAF, video) that
    * wraps delivers a `loop` frame near 0, and one that ends without looping
    * a final `complete` frame at the duration with `playing: false` (while
    * `position` is 0); frames before the wrap never pass the duration. Other
@@ -1020,7 +1127,7 @@ export interface IEligiusEngine {
  *
  * Most hosts do not implement it. `EligiusResourceImporter` provides all of
  * Eligius' own resources, and its constructor accepts custom operations,
- * functions, controllers, templates, JSON and renderers (see
+ * functions, controllers, templates, JSON, renderers and choreographies (see
  * {@link IEligiusResourceRegistrations}). Implement this interface only for
  * resources that cannot be registered that way, such as a custom position
  * source, and delegate the other names to an `EligiusResourceImporter`.
@@ -1080,6 +1187,14 @@ export interface IResourceImporter extends ISimpleResourceImporter {
    * @returns The system names of the renderers the importer provides
    */
   getRendererNames?(): string[];
+  /**
+   * Optional. When present, the configuration resolver rejects these names as
+   * an operation `systemName` and as a timeline provider `systemName`, and
+   * points to the `choreography` property of the `runChoreography` operation.
+   *
+   * @returns The system names of the choreographies the importer provides
+   */
+  getChoreographyNames?(): string[];
 }
 
 /**
@@ -1141,7 +1256,8 @@ export type TRendererClass = new (eventbus: IEventbus) => IRenderer<any>;
  * Every name has to be unique across all the maps. A name that is already
  * provided by Eligius itself (an operation, controller, timeline provider,
  * eventbus export or `EligiusEngine`) is rejected, unless `override` is `true`.
- * A renderer under a built-in name is rejected even with `override`.
+ * A renderer or choreography under a built-in name is rejected even with
+ * `override`.
  *
  * @example
  * ```ts
@@ -1152,6 +1268,7 @@ export type TRendererClass = new (eventbus: IEventbus) => IRenderer<any>;
  *   templates: {intro: '<div class="intro"></div>'},
  *   json: {chartData: {labels: ['a', 'b'], values: [1, 2]}},
  *   renderers: {Globe: GlobeRenderer},
+ *   choreographies: {ChartIntro},
  * });
  * ```
  */
@@ -1193,10 +1310,18 @@ export interface IEligiusResourceRegistrations {
    */
   renderers?: Readonly<Record<string, TRendererClass>>;
   /**
+   * GSAP animations for the `choreography` property of the `runChoreography`
+   * operation. Each value must be a class whose prototype has a `build` method
+   * (see `IChoreography`). Names are unique across all the maps, and
+   * `override` does not apply: a choreography can never replace a built-in
+   * resource.
+   */
+  choreographies?: Readonly<Record<string, TChoreographyClass>>;
+  /**
    * When `true`, a registered name may replace a resource that Eligius itself
    * provides, for example a custom `selectElement` operation. Defaults to
    * `false`, so a clash with a built-in name throws. It does not apply to
-   * `renderers`.
+   * `renderers` and `choreographies`.
    */
   override?: boolean;
 }
@@ -1258,7 +1383,8 @@ export type TRegisteredResourceKind =
   | 'controller'
   | 'template'
   | 'json'
-  | 'renderer';
+  | 'renderer'
+  | 'choreography';
 
 /**
  * A configuration problem that does not stop the resolver, reported through

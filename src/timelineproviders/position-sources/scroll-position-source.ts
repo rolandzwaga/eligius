@@ -70,6 +70,7 @@ export class ScrollPositionSource
    */
   private _programmaticScroll: {scrollTop: number; position: number} | null =
     null;
+  private _routePositions: readonly number[] = [];
 
   // ─────────────────────────────────────────────────────────────────────────
   // Constructor
@@ -174,6 +175,25 @@ export class ScrollPositionSource
   }
 
   // ─────────────────────────────────────────────────────────────────────────
+  // IPositionSource - Routes
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Set the positions of the timeline's routes.
+   *
+   * The browser rounds the offset of a scroll snap to whole pixels, so an
+   * offset that rests on a route can lie just before it. The route would then
+   * not be current and an action that starts there would not have started.
+   * Within one pixel of a route the source therefore reports exactly the
+   * route's position.
+   *
+   * @param positions - Route positions in seconds
+   */
+  setRoutePositions(positions: readonly number[]): void {
+    this._routePositions = [...positions];
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
   // Private Methods
   // ─────────────────────────────────────────────────────────────────────────
 
@@ -262,7 +282,8 @@ export class ScrollPositionSource
    *
    * scrollTop is fractional under browser zoom or high-DPI scaling and can
    * stop just short of the integer maximum, so anything within 1px of the
-   * bottom counts as the end.
+   * bottom counts as the end. An offset within a pixel of a route counts as
+   * the route, see {@link setRoutePositions}.
    */
   private _calculatePosition(): number {
     if (!this._element) {
@@ -282,7 +303,33 @@ export class ScrollPositionSource
     }
 
     const position = (scrollTop / scrollableHeight) * duration;
-    return Math.max(0, Math.min(position, duration));
+    return (
+      this._routeWithinPixel(position, duration / scrollableHeight) ??
+      Math.max(0, Math.min(position, duration))
+    );
+  }
+
+  /**
+   * The nearest route less than one pixel away from a position. A pixel is a
+   * CSS pixel, or a device pixel when that is larger (browser zoom below
+   * 100%).
+   */
+  private _routeWithinPixel(
+    position: number,
+    secondsPerPixel: number
+  ): number | undefined {
+    const pixelRatio =
+      this._element?.ownerDocument.defaultView?.devicePixelRatio || 1;
+    let distance = secondsPerPixel * Math.max(1, 1 / pixelRatio);
+    let nearest: number | undefined;
+    for (const route of this._routePositions) {
+      const routeDistance = Math.abs(route - position);
+      if (routeDistance < distance) {
+        distance = routeDistance;
+        nearest = route;
+      }
+    }
+    return nearest;
   }
 
   /**

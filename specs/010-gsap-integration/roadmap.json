@@ -1,0 +1,775 @@
+{
+  "go_no_go": "go with conditions: I1 and I2 are supported by measurements and go ahead as engine code, I5 goes ahead as two engine events plus a tested host recipe, and I4 is built only if a browser gate passes; the owner must first confirm the changes to the I1 sketch listed under open decisions.",
+  "per_idea_verdict": "**I1, position-bound tweens: engine code (phase 1).** A built-in `tween` operation for the start operations of a timeline action, plus `loadGsap` for init actions. Not a `GsapController` driven by `animateParameter`.\n- GSAP side holds: `totalTime()` on a paused timeline is exact, synchronous and needs no ticker (spike U1), callbacks stay silent with `suppressEvents` true (U2), 100 elements with 4 properties cost 0.69 ms per call in jsdom.\n- H2 is overturned: the parameter registry releases a binding in the frame after the action ended and then writes once more (`src/util/parameter-registry.ts:369-387`), which undoes a revert. The lifetime is therefore a new run cleanup that runs inside `TimelineAction.end()` (`src/action/timeline-action.ts:124-125`).\n- The controller route also starts at time 0 and waits for a frame the engine may hold (`src/eligius-engine.ts:988-990`); `tween` renders at the engine position when it binds.\n- JSON vars need an allowlist: `{\"remove\": 1}` removed the element from the document (re-run today against gsap 3.15.1).\n- Two tweens on one property of one element are never built together; the tween of the action that starts first is shown.\n\n**I2, host-registered timelines: engine code (phase 2).** An importer map `choreographies` in the mould of `renderers` (class with a `build` method, own name getter, resolver rejection, lint option and code E321) and the operation `runChoreography`, on the same registry as `tween`.\n- `gsap.registerEffect` is page-global and silently replaces a name.\n- The `functions` map was rejected: the resolver would tell authors to call the factory with `customFunction` (`src/configuration/configuration-resolver.ts:663-665`), and Eligian filters E320 (`eligian/packages/language/src/compiler/eligius-lint.ts:32`).\n- Limit, measured today: two tweens inside one choreography that overlap in time on one property are path dependent in GSAP itself (0.75 after playback, 0.5 after a direct jump; 0.3125 forwards, 0.875 backwards). Sequential and staggered steps are exact. The contract says so; no priming step is built, because it does not fix this.\n\n**I5, Flip-animated jumps: two engine events as engine code, Flip as a documented and tested recipe (phase 3).** H7 is false as stated: `seekComplete` fires when starts have begun, not settled; a cross-timeline jump emits nothing before the old DOM is torn down (`src/eligius-engine.ts:1624-1635`); a navigation to the current route emits no `routeChange` (`:2562-2566`). New events `jumpStart` and `jumpEnd(jump, completed)` bracket seeks, navigations and switches. The recipe (`src/recipes/gsap/flip-jumps.ts`, shipped in the npm package) captures at `jumpStart` and runs `Flip.from` in the first `overlay` frame after `jumpEnd(true)`. The operation pair is part of the recipe as host operations. No built-in `FlipController` yet: Flip geometry cannot be proven in jsdom and a built-in name is permanent.\n\n**I4, ScrollTrigger position source: browser gate first (phase 4), then a documented recipe (phase 5), or dropped.** Not engine code. In jsdom a snap pulled a programmatic scroll from 350 to 300, snap targets are rounded to whole pixels (41% of sampled heights rest before the route), the scroll range goes stale when content grows, ScrollTrigger keeps page-wide listeners and is bound to the global window. Sources get only their options and the duration (`src/engine-factory.ts:481-492`). `ScrollPositionSource` with CSS `position: sticky` already pins with exact seeks. If snapping and smoothing both fail the gate, I4 is dropped.",
+  "decision_summary": "**Packaging:** built-in names in the core, GSAP as an optional peer loaded with `import()` on first use. Both plans and all three critics agree; a separate entry or package loses the generated metadata, schema, lint and Eligian's `eligius/runtime` bundler for almost no bundle gain.\n\n**Taken from plan B:** the `tween` operation with a clock in timeline seconds, a render at the engine position when it binds, a run cleanup as lifetime, the vars allowlist shared with lint, the `choreographies` registration kind, new lint codes, a matched jump bracket, the browser gate before any ScrollTrigger code.\n\n**Taken from plan A:** restraint. No overlap groups, forced writes, handles or writers; Flip and ScrollTrigger outside the engine as recipes; hand-off, CHANGELOG and version bump in every releasing phase.\n\n**Changed by the critics:**\n- Denylist replaced by an allowlist plus a check on element members (`remove`, `click`).\n- The cleanup runs inside `end()` before the end operations, so superseded seeks and slow starts cannot leave a tween behind.\n- Conflicting tweens are never built together; the outcome is ordered by action start, not by path.\n- Loading GSAP never blocks an operation list, a seek or `destroy()`; a missing peer is not fatal.\n- Jump events are per command with an id, closed when that command settles.\n- `GsapController`, `revertTweens`, plugin keys in JSON, `FlipController` and a built-in ScrollTrigger source are cut.\n- Both flagship examples are replaced (a `from` on a visible element blinks).\n\n**New evidence from the synthesis:** priming does not make overlapping children exact (backward render gives another value), so it is not built and the choreography contract forbids such overlaps.\n\n**Open:** the owner's agreement to the changed I1 sketch, the resting state, the non-fatal missing peer, the peer range, names that become permanent, the held-frame window of `navigate()`, the licence reading for standalone Eligian bundles, and the I4 gate result.",
+  "phases": [
+    {
+      "number": 1,
+      "name": "Position-bound tweens",
+      "goal": "A `tween` in the start operations of a timeline action shows the picture that belongs to the timeline position under playback, pause, seek, loop, stop, switch and deep link, and is reverted the moment the action ends. Releasable on its own as 4.7.0, with the Eligian hand-off.",
+      "estimate": "5.5 days for one developer with an AI assistant (14 increments, 5 of them hard), plus one owner browser session of about one hour",
+      "increments": [
+        {
+          "id": "1.0",
+          "name": "Hold frames only while the position moves",
+          "idea": "shared",
+          "tier": "hard",
+          "description": "Owner decision 9 (2026-12-23): fix the freeze instead of documenting it. Today seek() and navigate() raise _pendingSeeks when they are CALLED and lower it when they settle (src/eligius-engine.ts:1161, :1304), and _isHoldingFrames (:988-990) holds every display frame meanwhile. So while a navigation waits for a route's slow source to initialise (_prepareProvider in _switchTimeline), or for a video play() after the route was reached, the timeline on screen keeps its picture frozen: tweens, animateParameter and CanvasController stop although the old timeline still plays.\nNew rule: frames are held only while the position the source reports does not match the actions that were dispatched or reconciled for it.\n1. The hold of a seek (or same-timeline navigation) starts when its task starts moving the position, directly before seekStart in _seekSourceAndReconcile, not at the call. A command that is still queued, or that returns before seekStart, holds nothing.\n2. It ends when _finishSeek has settled, before a navigation activates the source (step.source.activate() in _navigate). In a cross-timeline navigation only _switching holds: from the deactivation of the old source to timelineChange, exactly as the public switchTimeline does, so neither _prepareProvider nor source.activate() holds frames. The 'seek' and 'switch' frames are still delivered once, before 'start'.\n3. A seek that is superseded after it moved the source but before it committed the position (the _isSuperseded return after _seekSource) leaves the source at a position nothing was reconciled for. Keep holding until the superseding command has committed a position, stopped the source or settled. The hold must always end: also when that command rejects (unreachable route, a source that fails to initialise), when it was a stop(), and on destroy.\n4. _endedAt must no longer be cleared at the call in seek() and navigate(), but when the hold starts. Otherwise a navigation called after a natural end shows position 0 (or an 'invalidate' frame at 0) while the next source loads, instead of the duration.\n5. A hold that ends must call _releaseFrameHold(), so an idle clock delivers a cause kept pending.\nDo not change the order of any engine event, the position token, _cancelPendingStarts, navigationPending or pushNavigationPending (RouteHistoryAdapter depends on them), the transport queue, or the public API. Still held on purpose: a seek within one timeline whose source needs time to seek (a video until 'seeked') or whose end operations are slow, and a switch after the old source was deactivated, because no correct picture exists then.\nUpdate the TypeDoc of seek(), navigate(), _pendingSeeks and _isHoldingFrames, the seek and switch rows of the frame table in README 'Frame clock and action progress' (add a row for a navigation to another timeline), the frame paragraph in CLAUDE.md, and add a '### Fixed' entry to CHANGELOG.md under the unreleased 4.7.0.",
+          "files": [
+            "src/eligius-engine.ts",
+            "src/test/unit/eligius-engine-frame.spec.ts",
+            "src/test/integration/frame-parameters.spec.ts",
+            "README.md",
+            "CLAUDE.md",
+            "CHANGELOG.md"
+          ],
+          "tests": [
+            "src/test/unit/eligius-engine-frame.spec.ts: given a playing timeline and a navigate() to a route whose source has not finished init(), when frames are flushed, then 'frame' frames of the old timeline keep arriving with advancing positions",
+            "given that source then initialises, when the switch runs, then no frame arrives between the old source's deactivation and timelineChange and the next frame has cause 'switch' at the route",
+            "given a navigate() on a playing engine whose new source's activate() does not resolve yet, when frames are flushed, then one 'switch' frame at the route has been delivered before the activation resolves",
+            "given a same-timeline navigate() with play from a paused engine whose activate() does not resolve yet, then the 'seek' frame at the route has been delivered",
+            "given a seek() queued behind a slow transport command, when frames are flushed before its seekStart, then they are delivered",
+            "given a source that ended naturally, when navigate() waits for a slow source and requestFrame() is called, then the frame shows the duration, not 0",
+            "given a seek superseded after its source moved, by a navigation that waits for a slow source, when frames are flushed, then none shows the uncommitted position",
+            "given that superseding navigation rejects, when it has settled, then frames are delivered again",
+            "given destroy() during any of these holds, then no handler runs afterwards",
+            "src/test/integration/frame-parameters.spec.ts: given an animateParameter binding on the old timeline, when a navigation waits for a slow source, then the target keeps receiving new values"
+          ],
+          "exit_criteria": "The new tests fail before the change and pass after it. All existing engine, frame, navigate, route and route-history specs are green without edits to existing tests; an existing test that asserts the old call-time hold may change only if it contradicts the new rule, and then the deviation names it. All gates green."
+        },
+        {
+          "id": "1.1",
+          "name": "GSAP as optional peer, with leak guards",
+          "idea": "shared",
+          "tier": "mechanical",
+          "description": "Add gsap to package.json: devDependencies '3.15.1' (exact), peerDependencies '^3.15.1' (or the exact pin, see open decision 4), peerDependenciesMeta {gsap: {optional: true}}; update package-lock.json with the pinned npm (npm.cmd install). The peer entry is required: tsdown bundles an imported package that is only a devDependency. In tsdown.config.ts change `external` to ['lottie-web', 'jquery', 'gsap', /^gsap\\//] wherever it is set. In .github/dependabot.yml add gsap next to jquery and lottie-web (major updates by hand). In the four DOM-free specs add one vi.mock per specifier ('gsap', 'gsap/Flip', 'gsap/ScrollTrigger') whose factory throws, copying the lottie-web mock next to it. Add a published spec that mocks the same three to throw, imports every package entry and scans dist/*.mjs. Do not add a gsap mock to src/test/setup.ts: later specs use the real package. No source file imports gsap yet.",
+          "files": [
+            "package.json",
+            "package-lock.json",
+            "tsdown.config.ts",
+            ".github/dependabot.yml",
+            "src/test/unit/lint/node-environment.spec.ts",
+            "src/test/published/lint-entry.spec.ts",
+            "src/test/unit/configuration/api/node-environment.spec.ts",
+            "src/test/unit/configuration-api.spec.ts",
+            "src/test/published/optional-gsap.spec.ts"
+          ],
+          "tests": [
+            "src/test/published/optional-gsap.spec.ts: given gsap, gsap/Flip and gsap/ScrollTrigger throw on import, when eligius, eligius/runtime, eligius/metadata, eligius/lint and eligius/configuration-api are imported, then all load",
+            "src/test/published/optional-gsap.spec.ts: given the built files, when dist/*.mjs is scanned, then no file has a static import of gsap and none contains GSAP source",
+            "src/test/unit/lint/node-environment.spec.ts: given gsap throws on import, when a valid configuration is linted, then the diagnostics are unchanged"
+          ],
+          "exit_criteria": "npm run typecheck, npm run lint, npm test -- --run, npm run test:published and npm run check:types are green; npm.cmd ls gsap shows 3.15.1."
+        },
+        {
+          "id": "1.2",
+          "name": "Structural GSAP types and loader",
+          "idea": "I1",
+          "tier": "standard",
+          "description": "Create src/util/gsap/types.ts (internal in this phase, no gsap import): IGsapAnimation {totalTime(value: number, suppressEvents?: boolean): unknown; totalDuration(): number; paused(value: boolean): unknown; revert(): unknown; kill(): unknown}, IGsapTimeline (IGsapAnimation plus to, from, fromTo and add), IGsapContext {add, revert}, IGsapCore {timeline(vars?), context(func, scope?), parseEase(ease)}. Take every signature from node_modules/gsap/types, never from memory. Create src/util/gsap/gsap-loader.ts (internal) exactly as the Loader snippet in the roadmap: importGsap() caches the promise, uses the .then(ok, fail) form of loadLottie in src/controllers/lottie-controller.ts, clears the cache on failure and throws the install hint with the cause; getImportedGsap() returns the instance synchronously once a load resolved. This is the only file that may contain import('gsap'). Add a mirror spec in the mould of src/test/unit/controllers/lottie-structural-types.spec.ts: the real typeof gsap, Tween and Timeline types are assignable to the structural ones (one direction; the copies are subsets). Add a smoke spec against the real package. The missing-peer cases use vi.mock('gsap') with a throwing factory in their own spec file.",
+          "files": [
+            "src/util/gsap/types.ts",
+            "src/util/gsap/gsap-loader.ts",
+            "src/test/unit/util/gsap/gsap-loader.spec.ts",
+            "src/test/unit/util/gsap/gsap-loader-missing.spec.ts",
+            "src/test/unit/util/gsap/gsap-structural-types.spec.ts"
+          ],
+          "tests": [
+            "src/test/unit/util/gsap/gsap-loader.spec.ts: given gsap is installed, when importGsap resolves, then getImportedGsap returns the same instance synchronously",
+            "gsap-loader.spec.ts: given two calls, when both resolve, then gsap was imported once",
+            "gsap-loader.spec.ts: given a paused timeline on a jsdom element inside the vmThreads pool, when totalTime is set forwards and backwards, then the inline style is exact without a ticker frame",
+            "src/test/unit/util/gsap/gsap-loader-missing.spec.ts: given the import fails, when importGsap is called, then it rejects with the install hint and the cause",
+            "gsap-loader-missing.spec.ts: given a failed load, when importGsap is called again, then it tries again",
+            "src/test/unit/util/gsap/gsap-structural-types.spec.ts: given the real gsap types, when assigned to the structural types, then typecheck passes"
+          ],
+          "exit_criteria": "All gates green; npm run build then npm run check:types green with no gsap in the type consumers; import('gsap') occurs in gsap-loader.ts only."
+        },
+        {
+          "id": "1.3",
+          "name": "Run cleanup on timeline actions",
+          "idea": "I1",
+          "tier": "hard",
+          "description": "Add to ITimelineAction (src/action/types.ts, required member) and TimelineAction: addRunCleanup(runId: number, cleanup: () => void): () => void. The cleanups of a run are called synchronously, once, in reverse registration order, inside end() directly after `this._active = false` and before the end operations are sequenced (src/action/timeline-action.ts:124-125), so they have run before end() returns, whatever the end operations do and also when the end is queued behind running start operations. When `runId !== this.runId || !this.active` at registration, the cleanup runs at once and a no-op remover is returned. The returned remover drops a cleanup that has not run. A throwing cleanup is logged with console.error and the others still run. Keep the list undefined until the first registration, so an action without cleanups allocates nothing and the order of start and end operations is untouched. Give createMockTimelineAction the same rules. TypeDoc on the interface member.",
+          "files": [
+            "src/action/types.ts",
+            "src/action/timeline-action.ts",
+            "src/test/fixtures/action-factory.ts",
+            "src/test/unit/action/timeline-action.spec.ts",
+            "src/test/unit/fixtures/action-factory.spec.ts"
+          ],
+          "tests": [
+            "src/test/unit/action/timeline-action.spec.ts: given a cleanup for the current run, when end() is called, then it ran before end() returned and before the first end operation",
+            "given asynchronous start operations still running, when end() is called, then the cleanup runs at once and the end operations still wait for the start operations",
+            "given two cleanups, when the action ends, then they run in reverse registration order, once",
+            "given a run that is over or a stale runId, when a cleanup is added, then it runs at once",
+            "given a removed cleanup, when the action ends, then it does not run",
+            "given one cleanup throws, when the action ends, then the others run and the error is logged",
+            "given an end and a restart in one tick, when the new run registers a cleanup, then the old run's cleanup has run and the new one has not",
+            "given an action without cleanups, when it starts and ends, then the order of operations is unchanged",
+            "src/test/unit/fixtures/action-factory.spec.ts: given createMockTimelineAction, when end() is called, then registered cleanups follow the same rules"
+          ],
+          "exit_criteria": "All action, engine and integration specs green without edits to existing tests."
+        },
+        {
+          "id": "1.4",
+          "name": "Engine services: position and dispose hook",
+          "idea": "I1",
+          "tier": "standard",
+          "description": "Add two required members to IEngineServices (src/engine-services.ts): getPosition(): number returns engine.position at call time (add 'position' to TServicesEngine), and onDispose(callback: () => void): () => void registers a callback that dispose() runs once, after `_disposed` is set and before the parameter registry is disposed; each callback in its own try/catch with console.error; the returned function removes it; calling either member after dispose throws like every other lookup. Add throwing versions to createUnavailableServices. In createMockServices add the option `position` (default 0), make emitFrame update it from the frame's position, and add a helper dispose() that runs the onDispose callbacks. TypeDoc with @example on both members.",
+          "files": [
+            "src/engine-services.ts",
+            "src/test/fixtures/engine-services-factory.ts",
+            "src/test/unit/engine-services.spec.ts",
+            "src/test/unit/fixtures/engine-services-factory.spec.ts"
+          ],
+          "tests": [
+            "src/test/unit/engine-services.spec.ts: given an engine at 3.5 s, when getPosition is called, then it returns 3.5",
+            "given onDispose callbacks, when the services are disposed, then each runs once and a throwing one does not stop the others",
+            "given a removed callback, when the services are disposed, then it does not run",
+            "given disposed services, when getPosition or onDispose is called, then it throws",
+            "src/test/unit/fixtures/engine-services-factory.spec.ts: given createMockServices({position: 2}), when emitFrame({position: 4}) runs, then getPosition returns 4"
+          ],
+          "exit_criteria": "All gates green; the linter's node-environment spec still passes (createUnavailableServices is complete)."
+        },
+        {
+          "id": "1.5",
+          "name": "Tween vars: allowlist, copy and property groups",
+          "idea": "I1",
+          "tier": "standard",
+          "description": "Create src/util/gsap/tween-vars.ts: DOM-free, no gsap, jquery or operation import (the linter imports it in 1.11). Implement the table 'Tween vars' of the roadmap. (a) findTweenVarsProblems(vars, path): {path, message}[] reports what is refused whatever the element is: the Unsafe, Control and Not reproducible rows, the forbidden attr keys, and a duration, delay, repeatDelay or stagger number that is not finite or is negative. It recurses into keyframes (array form and percentage-object form), stagger and attr, and builds paths such as to.keyframes[1].onComplete. (b) assertTweenVars(vars, elements, path) throws the first problem of (a), then classifies every remaining top-level and keyframe key: timing keys, GSAP CSS aliases (take the list from node_modules/gsap/CSSPlugin.js:33 and :1592 and types/css-plugin.d.ts), keys starting with --, attr, and keys for which typeof element.style[key] === 'string' on every element are allowed; a key that is a member of an element (`key in element`) throws with the message that tween vars animate CSS properties, CSS variables and attributes only; any other key is dropped with one console.warn and a did-you-mean from the allowed names. It returns a fresh deep copy without the dropped keys. (c) getTweenPropertyGroups(from, to): Set<string>: every transform alias plus transform, translate, rotate and scale map to 'transform'; autoAlpha to 'opacity' and 'visibility'; alpha to 'opacity'; attr keys to 'attr:<name>'; other keys to themselves; keyframes contribute their keys; timing keys contribute nothing.",
+          "files": [
+            "src/util/gsap/tween-vars.ts",
+            "src/test/unit/util/gsap/tween-vars.spec.ts"
+          ],
+          "tests": [
+            "src/test/unit/util/gsap/tween-vars.spec.ts: given {remove: 1}, {click: 1}, {replaceChildren: 'x'} or {innerHTML: '<b>'}, when asserted against an element, then it throws and names the key path",
+            "given the same keys and the real gsap, when the checked path is used, then assertTweenVars has thrown first and the element is still in the document",
+            "given cssText, a key starting with on, or a function value, when checked, then a problem is returned",
+            "given __proto__, constructor or prototype at depth two, when checked, then a problem with the full path is returned",
+            "given attr.onclick, attr.href or attr.style, when checked, then it is refused; given attr.cx, then it passes",
+            "given a random( string or stagger.from 'random', when checked, then it is refused with the reason",
+            "given paused, overwrite, scrollTrigger or startAt, when checked, then it is refused",
+            "given an unknown key such as opactiy, when asserted, then it is dropped with one warning that suggests opacity and the rest is returned",
+            "given transforms, colours, CSS variables, staggers and both keyframe forms, when asserted, then they pass and the result shares no object with the input",
+            "given frozen vars, when asserted, then the copy is writable",
+            "given {x: 1, rotation: 2} and {scale: 2}, when grouped, then both give 'transform'; given autoAlpha, then 'opacity' and 'visibility'"
+          ],
+          "exit_criteria": "Spec green; the module has no import with a DOM, gsap or jquery dependency."
+        },
+        {
+          "id": "1.6",
+          "name": "Tween registry: bind, render, release",
+          "idea": "I1",
+          "tier": "hard",
+          "description": "Create src/util/gsap/tween-registry.ts (internal, imports no gsap) with ITweenLayer, ITweenClaim and ITweenBinding as in the roadmap. getTweenRegistry(services) keeps one TweenRegistry per IEngineServices in a WeakMap and registers registry.dispose with services.onDispose on creation. bind(binding) returns an idempotent remover and does this, in order: when `!action.active || action.runId !== runId` it returns a no-op remover without building; it builds the layer (a throwing build goes to onError and nothing is kept); it renders at once at clamp(services.getPosition() - action.duration.start, 0, length), where length is end - start, or Infinity when end < 0; it registers the remover with action.addRunCleanup(runId, remover); it subscribes one handler with services.onFrame(handler, {phase: 'update'}) when it is the first binding. The frame handler renders every bound layer when `frame.cause !== 'frame' || frame.positionDelta !== 0` and action.timelineUri equals frame.timelineUri (a binding whose action has no timelineUri renders on every such frame), at clamp(frame.position - start, 0, length). It never reverts in a frame: release is the run cleanup. A layer whose render throws is reverted, removed and passed to onError once. The remover reverts the layer; removing the last binding unsubscribes. dispose() reverts everything, unsubscribes, and makes later bind calls return a no-op. A steady frame allocates nothing (a plain loop over an array, as in src/util/parameter-registry.ts:339-367). Claims are stored but not compared yet. Add createRecordingTweenLayer() to src/test/fixtures/gsap-factory.ts and use it in the spec.",
+          "files": [
+            "src/util/gsap/tween-registry.ts",
+            "src/test/fixtures/gsap-factory.ts",
+            "src/test/unit/util/gsap/tween-registry.spec.ts"
+          ],
+          "tests": [
+            "src/test/unit/util/gsap/tween-registry.spec.ts: given a position inside the action, when bound, then the layer is rendered at position minus start before bind returns, without a frame",
+            "given a run that is already over, when bound, then nothing is built",
+            "given a bound layer, when a frame moves past the action end before the end is dispatched, then the time is clamped to the action length",
+            "given a plain frame at an unchanged position, when delivered, then nothing is rendered; given a seek frame at an unchanged position, then the layer is rendered",
+            "given a frame of another timeline, when delivered, then nothing is rendered",
+            "given the action ends, when end() returns, then the layer is reverted and no frame was needed",
+            "given the last binding is removed, when frames follow, then the registry is unsubscribed",
+            "given a render that throws, when a frame is delivered, then the layer is reverted, dropped and reported once",
+            "given bound layers, when the services are disposed, then every layer is reverted and a later bind does nothing",
+            "given an open-ended action, when a frame is far past its start, then the time is not clamped"
+          ],
+          "exit_criteria": "Spec green with recording layers; no gsap import in the registry."
+        },
+        {
+          "id": "1.7",
+          "name": "Tween registry: one writer per property",
+          "idea": "I1",
+          "tier": "hard",
+          "description": "Extend TweenRegistry with the conflict rule. Two bindings conflict when a claim of one and a claim of the other meet on an element (the same element, or one element inside the other when that claim has subtree: true, checked with Node.contains) and their property sets intersect ('all' intersects everything). Priority: action.duration.start ascending, then action.name, then action.id (string comparison), then bind order. Conflicting bindings are never built at the same time. On bind: when the new binding conflicts with a built binding of higher priority it is kept as waiting (not built); when it has the higher priority, the conflicting built bindings are reverted and become waiting, then the new one is built. When a binding is removed, the waiting bindings are tried again in priority order, and each is built and rendered at the current position once nothing built conflicts with it. Every conflicting pair is reported once through onError of the lower-priority binding, with a message that names both actions, the property group and the three fixes (one tween with keyframes, a choreography, a wrapper element). A waiting binding is removed by its run cleanup like a built one. Bindings that do not conflict are never reverted or rebuilt. No group rebuild and no forced render.",
+          "files": [
+            "src/util/gsap/tween-registry.ts",
+            "src/test/unit/util/gsap/tween-registry-conflicts.spec.ts"
+          ],
+          "tests": [
+            "src/test/unit/util/gsap/tween-registry-conflicts.spec.ts: given A [0,5] and B [3,8] claim 'opacity' of one element, when playback binds A then B, then only A is built and the pair is reported once",
+            "given the same actions, when a seek binds B before A, then B is reverted, A is built, and the built set equals the playback case",
+            "given A ends, when its cleanup runs, then B is built and rendered at the current position",
+            "given claims on 'opacity' and 'transform' of one element, when both are bound, then both are built",
+            "given a subtree claim on a parent and a tween on its child, when both are bound, then they conflict",
+            "given equal start positions, when bound in either order, then the action whose name sorts first is built",
+            "given a waiting binding whose action ends, when its cleanup runs, then it is dropped without ever being built",
+            "given bindings on different elements, when one is removed, then no other layer is reverted or rebuilt"
+          ],
+          "exit_criteria": "Both registry specs green; for every test the built set depends only on the active actions, not on bind order."
+        },
+        {
+          "id": "1.8",
+          "name": "Tween layer and the tween operation",
+          "idea": "I1",
+          "tier": "standard",
+          "description": "Create src/util/gsap/tween-layer.ts: createTweenLayer(gsap, {targets, from, to, fillDuration, scope}): ITweenLayer. Inside gsap.context(fn, scope) create gsap.timeline({paused: true}) and add one tween to it: to only is timeline.to, from only is timeline.from, both is timeline.fromTo; the vars are a fresh deep copy per build with overwrite: false and lazy: false, and duration: fillDuration when the vars have none. Then flush pending renders with totalTime(1e-6, true) and totalTime(0, true). render(time) ignores a non-finite time and calls totalTime(time, true). revert() drops the timeline reference first and then calls context.revert(); later render calls do nothing. Create src/operation/tween.ts (@category Animation) with ITweenOperationData as in the roadmap, `from` before `to`. Steps: erase from and to; throw 'tween: only works in the start operations of a timeline action' when this.action is not a timeline action (the check of src/operation/animate-parameter.ts:137-149); return when the run is over (`!action.active || action.runId !== (this.runId ?? action.runId)`); throw when both are missing, and when both are given and `from` holds a timing key; resolve chains with resolvePropertyValues called in this file; warn and return on an empty selection; run assertTweenVars against the selected elements; in an open-ended action (duration.end < 0) require a duration in the vars. When getImportedGsap() returns an instance: check every ease string with gsap.parseEase (undefined means unknown; throw with the name) and bind through getTweenRegistry(this.services) with one claim per selected element (subtree false, properties from getTweenPropertyGroups), scope = the engine root element, onError = console.error plus this.eventbus.reportError?.(error, {source: 'tween'}). Otherwise start importGsap() without returning its promise and bind when it resolves (the registry skips a run that is over); a failed load or a late ease error goes to onError. The operation always returns synchronously, so it never delays the action's end operations, a seek or destroy(). Export the operation and its data interface from src/operation/index.ts (no helper), add tween: ['from', 'to'] to RESOLVING_FIELDS, run npm run metadata and npm run generate-schema, regenerate src/operation/README.md (CLAUDE.md, 'Adding an operation', step 7).",
+          "files": [
+            "src/util/gsap/tween-layer.ts",
+            "src/operation/tween.ts",
+            "src/operation/index.ts",
+            "src/operation/README.md",
+            "src/lint/resolving-fields.ts",
+            "src/test/unit/util/gsap/tween-layer.spec.ts",
+            "src/test/unit/operation/tween.spec.ts"
+          ],
+          "tests": [
+            "src/test/unit/util/gsap/tween-layer.spec.ts: given a from tween, when the layer is created, then the start state is on the element before the call returns",
+            "given delay 1 and repeat -1, when rendered at a time, then the value matches timeline seconds",
+            "given a stagger with keyframes over three elements, when rendered by playback steps, directly and after a backward move, then the styles are equal",
+            "given a reverted layer, when render is called, then nothing is written and gsap.globalTimeline has no children",
+            "given an element with an authored inline opacity, when the layer is reverted, then that value is back",
+            "src/test/unit/operation/tween.spec.ts: given only from, only to, or both, when run, then from, to or fromTo is built",
+            "given no duration, when run in a 4 second action, then the tween lasts 4 seconds; given an open-ended action, then it throws and asks for a duration",
+            "given GSAP is imported, when run, then it returns synchronously with the tween rendered at the current position",
+            "given GSAP is not imported yet, when run, then it returns synchronously and the tween appears once the import resolves",
+            "given the action ended while GSAP was loading, when the import resolves, then nothing is built",
+            "given an unknown ease, when run with GSAP imported, then it throws with the name",
+            "given an event action or an init action, when run, then it throws and names the start operations of a timeline action",
+            "given a chain in to.x, when run, then the resolved value is tweened",
+            "given the operation data, when run, then from and to are erased and the configured objects are unchanged"
+          ],
+          "exit_criteria": "Specs, the lint conformance spec and operations-readme.spec.ts green; tween appears in metadata and schema."
+        },
+        {
+          "id": "1.9",
+          "name": "The loadGsap operation",
+          "idea": "I1",
+          "tier": "standard",
+          "description": "Create src/operation/load-gsap.ts: loadGsap takes no data (TOperationData in, the same data out) and awaits importGsap(), so the tweens of a deep link are built in the same tick as their action starts. It is meant for initActions. A failed load is not fatal: the operation logs the loader's error with console.error, reports it with this.eventbus.reportError?.(error, {source: 'loadGsap'}) and resolves, so engine.init() still succeeds (the engine awaits init actions without a catch, src/eligius-engine.ts:1812). Export from the barrel, run metadata and schema generation, regenerate the operations README.",
+          "files": [
+            "src/operation/load-gsap.ts",
+            "src/operation/index.ts",
+            "src/operation/README.md",
+            "src/test/unit/operation/load-gsap.spec.ts",
+            "src/test/unit/operation/load-gsap-missing.spec.ts",
+            "src/test/integration/gsap-missing.spec.ts"
+          ],
+          "tests": [
+            "src/test/unit/operation/load-gsap.spec.ts: given loadGsap resolved, when a tween runs, then it is built synchronously",
+            "src/test/unit/operation/load-gsap-missing.spec.ts: given gsap cannot be imported, when loadGsap runs, then it resolves, logs the install hint and reports the error once",
+            "src/test/integration/gsap-missing.spec.ts: given gsap cannot be imported and loadGsap in initActions, when engine.init() and start() are awaited, then both resolve, the timeline plays, the tweened element keeps its authored style and one error per load attempt is reported"
+          ],
+          "exit_criteria": "Specs green; loadGsap appears in metadata, schema and README."
+        },
+        {
+          "id": "1.10",
+          "name": "Engine integration and path independence",
+          "idea": "I1",
+          "tier": "hard",
+          "description": "Integration specs with a real engine from EngineFactory, createManualFrameScheduler as engineOptions.frameScheduler, the real gsap package, and the RAF set-up of src/test/integration/frame-parameters.spec.ts where a loop or a natural end is needed. Cover every row of the I1 semantics table that jsdom can show. Add a fast-check property: for random timeline actions with tweens on a small set of elements and properties (conflicts included) and a random path of seeks, pauses and playback steps, the inline styles of every element equal those of a fresh engine sent straight to the final position. Use elements without an authored inline transform (jsdom's computed transform is not a matrix). Fix what the specs find in the registry, the layer or the operation only; if a fix would need a change in src/eligius-engine.ts or src/util/parameter-registry.ts, stop and report instead.",
+          "files": [
+            "src/test/integration/gsap-tween.spec.ts",
+            "src/test/integration/gsap-tween-path-independence.spec.ts",
+            "src/util/gsap/tween-registry.ts",
+            "src/util/gsap/tween-layer.ts",
+            "src/operation/tween.ts"
+          ],
+          "tests": [
+            "src/test/integration/gsap-tween.spec.ts: given playback to 3.2 s and a direct seek to 3.2 s, then the element has the same inline style",
+            "given a paused engine, when seeking backwards inside the action, then the style is that of the target position",
+            "given a seek out of the action, when seek() resolves, then the element has its authored style, also after the next frame",
+            "given back-to-back actions on one element, when playback crosses from one to the other, then the second starts from the authored state",
+            "given a seek that is superseded while a slow end operation of the previous action runs, when the next action on the same element starts, then its tween is built from the authored state",
+            "given a looping timeline, when it wraps 100 times, then gsap.globalTimeline never holds more than the active tweens",
+            "given stop, switchTimeline or destroy during the action, then the element is restored and gsap.globalTimeline has no children",
+            "given loadGsap in initActions and a deep link, when init resolves and the navigation settles, then the tween state is right before the first frame",
+            "given a navigation that waits for a slow source, when an action starts on the old timeline meanwhile, then its tween is rendered at the position of that moment and it keeps following the old timeline while the navigation waits",
+            "given two engines on one page, when one is destroyed, then the other's tween stays",
+            "src/test/integration/gsap-tween-path-independence.spec.ts: given any path of seeks, pauses and playback steps, when it ends at a position, then every inline style equals that of a fresh engine at that position"
+          ],
+          "exit_criteria": "Both specs green and stable over 20 runs; no change outside src/util/gsap, src/operation/tween.ts and the specs."
+        },
+        {
+          "id": "1.11",
+          "name": "Lint rules for tweens",
+          "idea": "I1",
+          "tier": "standard",
+          "description": "In src/lint/rules.ts add: E340 for `tween` in a list that is not the start operations of a timeline action (the list kind is known from operation-lists.ts); E341 for each problem that findTweenVarsProblems reports in a literal `from` or `to` object, with the JSON path down to the key (a chain string as the whole value is skipped); E342 for a `tween` with neither `from` nor `to`. Do not reuse E320, E330, W111 or W331: Eligian filters exactly those. Add the codes to the code list in src/lint/types.ts and to the seeded corpus. Add src/test/fixtures/gsap-example-configurations.ts with the two I1 example configurations of the roadmap (complete configurations) and a spec that lints them clean and validates them against the generated schema.",
+          "files": [
+            "src/lint/rules.ts",
+            "src/lint/types.ts",
+            "src/test/fixtures/gsap-example-configurations.ts",
+            "src/test/unit/lint/lint-configuration.spec.ts",
+            "src/test/unit/lint/seeded-corpus.spec.ts",
+            "src/test/unit/lint/gsap-examples.spec.ts"
+          ],
+          "tests": [
+            "src/test/unit/lint/lint-configuration.spec.ts: given a tween in end operations, in an init action or in an event action, when linted, then E340 is reported",
+            "given a tween with onComplete inside a keyframe, when linted, then E341 names the path of the key",
+            "given a tween with neither from nor to, when linted, then E342 is reported",
+            "given a chain string as the whole value of to, when linted, then E341 is not reported",
+            "src/test/unit/lint/seeded-corpus.spec.ts: given the seeded tween mistakes, when linted, then each is found once",
+            "src/test/unit/lint/gsap-examples.spec.ts: given the roadmap's example configurations, when linted and validated against the schema, then there are no diagnostics and no schema errors"
+          ],
+          "exit_criteria": "Lint specs, conformance, resolver parity and npm run test:published green."
+        },
+        {
+          "id": "1.12",
+          "name": "Browser check page for tweens",
+          "idea": "I1",
+          "tier": "standard",
+          "description": "Create specs/010-gsap-integration/browser-checklist.md and browser-check/index.html in the form of specs/009-routing (served from the repository root after npm run build; import map for eligius to dist/index.mjs, jquery and gsap to node_modules). Variants by query string: a tween on transform and opacity with a scrubber and play, pause and deep-link buttons, showing the inline style next to that of a second, fresh engine at the same position; 100 tweened elements with a frame-time read-out and a button for one seek that ends and starts 4 tweens; an element with an authored inline transform; a video-driven timeline; a route on a timeline whose source initialises slowly; an engine created with an iframe window; gsap removed from the import map; with and without loadGsap in initActions. Checklist items 1 to 8 of the roadmap's testing strategy, each with a pass or fail cell per browser.",
+          "files": [
+            "specs/010-gsap-integration/browser-checklist.md",
+            "specs/010-gsap-integration/browser-check/index.html"
+          ],
+          "tests": [
+            "No spec: the page is the manual test for checklist items 1 to 8"
+          ],
+          "exit_criteria": "npm run build succeeds, every module and import-map URL of the page resolves over a static server started at the repository root (checked with HTTP requests), and the page's script passes a syntax check. If a browser is available, the page loads without console errors; otherwise the check report says that this is left to the owner. All gates green."
+        },
+        {
+          "id": "1.13",
+          "name": "Documentation, Eligian hand-off and release 4.7.0",
+          "idea": "shared",
+          "tier": "mechanical",
+          "description": "README section 'GSAP animations': installation and import map, the licence text of the roadmap, loadGsap, the tween clock (seconds since the action start), the rule that a tween exists only while its action is active with the two examples from src/test/fixtures/gsap-example-configurations.ts, the before and after rows, the allowed vars table, one writer per property, what happens while frames are held (only while a seek or switch is moving the position, see increment 1.0), when to use animate or animateWithClass instead, the iframe note; the lint table gains E340 to E342. CHANGELOG 4.7.0 with '### Breaking' (tween, loadGsap, ITimelineAction.addRunCleanup, IEngineServices.getPosition and onDispose) and '### Added'. CLAUDE.md: gsap in the peer list with the 'never import statically' rule, src/util/gsap in the structure, the run cleanup under Actions, the two services members, the operations, the lint codes, the rule that nothing reachable from the resolver or engine-services.ts imports the loader. specs/TESTING-GUIDE.md: real gsap under jsdom, the fixtures, the jsdom transform limit. Write specs/010-gsap-integration/eligian-handoff.md with the phase 1 items of the roadmap's Migration section, self-contained. Set the version to 4.7.0.",
+          "files": [
+            "README.md",
+            "CHANGELOG.md",
+            "CLAUDE.md",
+            "specs/TESTING-GUIDE.md",
+            "specs/010-gsap-integration/eligian-handoff.md",
+            "package.json",
+            "package-lock.json"
+          ],
+          "tests": [
+            "No new spec: operations-readme.spec.ts covers the operations README, gsap-examples.spec.ts the README examples"
+          ],
+          "exit_criteria": "All gates green after npm run build. Checklist items 1 to 8 exist in browser-checklist.md with empty result cells: running them is the owner's step before 4.7.0 is published, not part of this increment."
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "name": "Host choreographies",
+      "goal": "Host code registers GSAP timelines by name on the importer, a timeline action scrubs them with the same exactness and lifetime as a tween, and the linter checks the names. Part of 4.7.0.",
+      "estimate": "2 days for one developer with an AI assistant (5 increments, none hard)",
+      "increments": [
+        {
+          "id": "2.1",
+          "name": "The choreographies registration",
+          "idea": "I2",
+          "tier": "standard",
+          "description": "Add to src/util/gsap/types.ts and export type-only from src/index.ts and src/runtime.ts: IGsapAnimation, IGsapCore, IChoreographyContext, IChoreography and TChoreographyClass as in the roadmap. In src/types.ts add `choreographies?: Readonly<Record<string, TChoreographyClass>>` to IEligiusResourceRegistrations, 'choreography' to TRegisteredResourceKind and getChoreographyNames?(): string[] to IResourceImporter. checkShape('choreography') in src/importer/registration-shape.ts: a class whose prototype has `build`. Add the map to REGISTRATION_KINDS (src/importer/eligius-resource-importer.ts:25-37) and RESOURCE_KINDS (src/importer/create-importer.ts), getChoreographyNames() to both importers, and extend the renderer rule so `override` never applies to a choreography. In src/configuration/configuration-resolver.ts extend describeNonOperation (:648-673) and assertProviderOverride (:452-466) with the message that the name is a choreography and belongs in the choreography property of the runChoreography operation. Extend the mirror spec with a host class typed IChoreography<typeof gsap>, and add a choreography class to the main and runtime consumers of src/tools/type-tools/check-dist-types.ts.",
+          "files": [
+            "src/util/gsap/types.ts",
+            "src/types.ts",
+            "src/index.ts",
+            "src/runtime.ts",
+            "src/importer/registration-shape.ts",
+            "src/importer/eligius-resource-importer.ts",
+            "src/importer/create-importer.ts",
+            "src/configuration/configuration-resolver.ts",
+            "src/tools/type-tools/check-dist-types.ts",
+            "src/test/unit/importer/eligius-resource-importer.spec.ts",
+            "src/test/unit/importer/create-importer.spec.ts",
+            "src/test/unit/configuration/configuration-resolver.spec.ts",
+            "src/test/unit/util/gsap/gsap-structural-types.spec.ts"
+          ],
+          "tests": [
+            "src/test/unit/importer/eligius-resource-importer.spec.ts: given a plain function or a class without build under choreographies, when constructed, then it throws and names registrations.choreographies.<name>",
+            "given a choreography under a built-in name and override true, when constructed, then it still throws",
+            "given a name used in two maps, when constructed, then it throws",
+            "src/test/unit/importer/create-importer.spec.ts: given choreographies, when getChoreographyNames is called, then the names are listed",
+            "src/test/unit/configuration/configuration-resolver.spec.ts: given a choreography name as an operation systemName or a provider systemName, when resolved, then the error points to runChoreography",
+            "src/test/unit/util/gsap/gsap-structural-types.spec.ts: given a class typed IChoreography<typeof gsap>, when registered, then typecheck passes"
+          ],
+          "exit_criteria": "All gates, npm run build and npm run check:types green; dist/*.d.mts contain no gsap import."
+        },
+        {
+          "id": "2.2",
+          "name": "Choreography layer and the runChoreography operation",
+          "idea": "I2",
+          "tier": "standard",
+          "description": "Add createChoreographyLayer(gsap, {choreography, name, element, elements, options, duration}) to src/util/gsap/tween-layer.ts: inside gsap.context(fn, element) call choreography.build({gsap, element, elements, options, duration}); the result must have totalTime, totalDuration, paused and revert functions, else throw 'runChoreography: choreography <name> did not return a GSAP animation'; create gsap.timeline({paused: true}), unpause the result with paused(false) and add it at 0; flush with totalTime(1e-6, true) and totalTime(0, true). render and revert as createTweenLayer. A build that throws reverts the context and the error names the choreography. Create src/operation/run-choreography.ts (@category Animation) with IRunChoreographyOperationData as in the roadmap. Same guards as tween (timeline action, run still current, empty selection warns). Look the class up with lookupNamedEntry('runChoreography', name, n => this.services.getImport(n), 'choreography') and checkShape('choreography', ...), as CanvasController does for renderers; resolve chains in options with resolvePropertyValues in this file; refuse __proto__, constructor and prototype keys in options; pass a frozen deep copy. Bind through the tween registry with one claim {element: the first selected element, subtree: true, properties: 'all'}. Lookup and option errors throw synchronously on every path; loading GSAP is non-blocking exactly as in tween. A new instance (new cls()) is made per build. Add runChoreography: ['options'] to RESOLVING_FIELDS; barrel, metadata, schema, operations README.",
+          "files": [
+            "src/util/gsap/tween-layer.ts",
+            "src/operation/run-choreography.ts",
+            "src/operation/index.ts",
+            "src/operation/README.md",
+            "src/lint/resolving-fields.ts",
+            "src/test/unit/util/gsap/choreography-layer.spec.ts",
+            "src/test/unit/operation/run-choreography.spec.ts"
+          ],
+          "tests": [
+            "src/test/unit/operation/run-choreography.spec.ts: given a registered class, when run, then build gets the imported gsap, the first selected element, all elements, a frozen copy of options and the action length",
+            "given selector text in build, when run, then only elements inside the selected element match",
+            "given a timeline with call() and onComplete, when scrubbed both ways, then no callback fires",
+            "given an unknown name, when run, then it throws with a did-you-mean",
+            "given build throws after creating a tween, when run, then the element is restored and the error names the choreography",
+            "given build returns undefined, when run, then it throws and explains the contract",
+            "given the action ends, when end() returns, then the choreography is reverted and gsap.globalTimeline has no children",
+            "src/test/unit/util/gsap/choreography-layer.spec.ts: given sequential steps on one property, when rendered by playback steps, directly and after a backward move, then the styles are equal",
+            "given a host timeline returned paused, when the layer renders, then it follows the layer's time"
+          ],
+          "exit_criteria": "Specs, conformance and operations-readme.spec.ts green."
+        },
+        {
+          "id": "2.3",
+          "name": "Lint: choreography names",
+          "idea": "I2",
+          "tier": "standard",
+          "description": "Add ILintOptions.customChoreographies?: readonly string[] (src/lint/types.ts, next to customRenderers at :46), a stub class and name set in src/lint/lint-importer.ts (the pattern at :39-101) so a choreography named as an operation is E001 with the resolver's message, the set in the rule context of src/lint/lint-configuration.ts, and rule E321 in src/lint/rules.ts in the mould of lintNavigateToRoute (:547): a literal `choreography` of runChoreography that is not in customChoreographies, with a did-you-mean, only when the option is given, chains skipped. Extend E340 to runChoreography. Add the conformance test pair that exists for renderers. Add the I2 example configuration to src/test/fixtures/gsap-example-configurations.ts and to gsap-examples.spec.ts.",
+          "files": [
+            "src/lint/types.ts",
+            "src/lint/lint-importer.ts",
+            "src/lint/lint-configuration.ts",
+            "src/lint/rules.ts",
+            "src/test/fixtures/gsap-example-configurations.ts",
+            "src/test/unit/lint/lint-configuration.spec.ts",
+            "src/test/unit/lint/conformance.spec.ts",
+            "src/test/unit/lint/resolver-parity.spec.ts",
+            "src/test/unit/lint/seeded-corpus.spec.ts",
+            "src/test/unit/lint/gsap-examples.spec.ts"
+          ],
+          "tests": [
+            "src/test/unit/lint/lint-configuration.spec.ts: given customChoreographies without the used name, when linted, then E321 is reported at the choreography property with a did-you-mean",
+            "given no customChoreographies option, when linted, then no E321 is reported",
+            "given a property chain as choreography, when linted, then no E321 is reported",
+            "given runChoreography in end operations, when linted, then E340 is reported",
+            "src/test/unit/lint/resolver-parity.spec.ts: given a choreography name as a systemName, when linted, then E001 carries the resolver's message"
+          ],
+          "exit_criteria": "Lint specs and npm run test:published green."
+        },
+        {
+          "id": "2.4",
+          "name": "Choreographies through the real engine",
+          "idea": "I2",
+          "tier": "standard",
+          "description": "Integration spec with a real engine, the manual frame scheduler and the real gsap, for both importers. Cover the I2 rows of the semantics table, the exactness of sequential and staggered steps on three paths, and the conflict between a choreography and a tween on an element inside it. Fix what it finds in src/util/gsap and src/operation/run-choreography.ts only.",
+          "files": [
+            "src/test/integration/gsap-choreography.spec.ts",
+            "src/test/integration/custom-registrations.spec.ts",
+            "src/util/gsap/tween-layer.ts",
+            "src/operation/run-choreography.ts"
+          ],
+          "tests": [
+            "src/test/integration/gsap-choreography.spec.ts: given EligiusResourceImporter({choreographies}) or createImporter({choreographies}), when the action runs, then the choreography follows the position",
+            "given sequential and staggered steps, when a position is reached by playback, by a direct seek and by a backward seek, then the styles are equal",
+            "given a tween in an overlapping action on an element inside the choreography's element, then the one whose action starts first is shown on every path and the pair is reported once",
+            "given stop, switchTimeline and destroy, then the element subtree is restored and no GSAP animation is left",
+            "src/test/integration/custom-registrations.spec.ts: given choreographies next to the other registration maps, when an engine is created, then every kind resolves"
+          ],
+          "exit_criteria": "Specs green and stable over 20 runs."
+        },
+        {
+          "id": "2.5",
+          "name": "Documentation, hand-off and release 4.7.0",
+          "idea": "shared",
+          "tier": "mechanical",
+          "description": "README: the 'Extending Eligius' table gains choreographies; a section with the build contract (no side effects, only the element and what is inside it, callbacks never fire, no two tweens overlapping in time on one property, with the measured 0.75 against 0.5 example), the TypeScript alias for typeof gsap, plugins through gsap.registerPlugin on the received instance, E321. CHANGELOG 4.7.0 ('### Breaking': runChoreography; '### Added'). CLAUDE.md: importer text, the operation, the lint option and code. Checklist items 9 and 10 with a page variant. Hand-off: the phase 2 items. Set the version to 4.7.0.",
+          "files": [
+            "README.md",
+            "CHANGELOG.md",
+            "CLAUDE.md",
+            "specs/010-gsap-integration/browser-checklist.md",
+            "specs/010-gsap-integration/browser-check/index.html",
+            "specs/010-gsap-integration/eligian-handoff.md",
+            "package.json",
+            "package-lock.json"
+          ],
+          "tests": [
+            "No new spec: operations-readme.spec.ts and gsap-examples.spec.ts cover the documentation"
+          ],
+          "exit_criteria": "All gates green after npm run build; checklist items 9 and 10 and their empty result rows are in the checklist (the owner runs them and fills in the results)."
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "name": "Jump events and the Flip recipe",
+      "goal": "Host code can bracket every seek, navigation and timeline switch, and a tested recipe uses that to morph the layout with Flip across navigations, on one timeline and across timelines. Part of 4.7.0.",
+      "estimate": "2.5 days for one developer with an AI assistant (6 increments, 3 of them hard), plus one owner browser session of about one hour",
+      "increments": [
+        {
+          "id": "3.1",
+          "name": "Jump events for seeks and same-timeline navigations",
+          "idea": "I5",
+          "tier": "hard",
+          "description": "Add IJump and the EngineEvents keys jumpStart and jumpEnd to src/types.ts as in the roadmap. In _seekSourceAndReconcile (src/eligius-engine.ts:1446-1477) create a frozen jump (id from a counter; kind 'navigate' when the route update's cause is 'navigate', else 'seek'; routeName for a navigation) and emit jumpStart immediately before seekStart (:1461); if a listener destroyed the engine, return undefined. Emit jumpEnd(jump, false) when the source seek rejects (then rethrow) and when the seek is superseded after the source seek (:1465). Carry the jump on ISeekStep. In _finishSeek (:1178-1192) emit jumpEnd(jump, false) when a switch took the source over (:1180) or the seek was superseded, and jumpEnd(jump, true) after `time` (:1189). One private _endJump(jump, completed) emits at most once per jump and nothing after destroy. A seek that returns before seekStart (invalid position, superseded before its task ran) emits neither. Do not forward the events in EngineEventbusAdapter. Nothing else in the transport order changes. TypeDoc on both events with the guarantee: every jumpStart is followed by exactly one jumpEnd with the same jump unless the engine is destroyed first, and a superseding jump may start before the superseded one ends.",
+          "files": [
+            "src/types.ts",
+            "src/eligius-engine.ts",
+            "src/test/unit/eligius-engine-jump.spec.ts"
+          ],
+          "tests": [
+            "src/test/unit/eligius-engine-jump.spec.ts: given a seek, when it settles, then the order is jumpStart, seekStart, routeChange, seekComplete, time, jumpEnd(true)",
+            "given a navigation to the current route, then jumpStart and jumpEnd(true) are emitted with kind navigate although no routeChange is",
+            "given a second seek during slow end operations of the first, when both settle, then the first jump ends with false, the second with true, and each jumpStart has exactly one jumpEnd",
+            "given stop() during a seek, then that jump ends with false",
+            "given a source whose seek rejects, then jumpEnd reports false and seek() rejects as before",
+            "given a seek beyond the duration or to NaN, then no jump event is emitted",
+            "given a loop wrap, a pause and plain playback, then no jump event is emitted",
+            "given a jumpStart listener that destroys the engine, then nothing throws and nothing is emitted afterwards",
+            "given a jumpStart listener that throws, then the seek completes"
+          ],
+          "exit_criteria": "The new spec and all existing engine, navigate, route, frame and route-history specs green without edits to existing tests."
+        },
+        {
+          "id": "3.2",
+          "name": "Jump events for timeline switches",
+          "idea": "I5",
+          "tier": "hard",
+          "description": "In _switchTimeline (src/eligius-engine.ts:1578-1702) emit jumpStart after _prepareProvider and the reachability check (:1617) and directly before `this._switching = true` (:1624), while the old timeline's DOM is intact: kind 'navigate' for options.mode 'navigate' (with routeName), else 'switch'; from = the current uri and source position, to = the new uri and the requested position. Return when a listener destroyed the engine. Emit jumpEnd(jump, true) after `await this._reconcileActions(...)` (:1691), before the source is activated, and jumpEnd(jump, false) when the switch gives up after jumpStart (a rejecting source seek at :1653 or :1668), through a try/finally around the body; nothing after destroy. A switch to the current timeline, a failing _prepareProvider and an unreachable route emit nothing.",
+          "files": [
+            "src/eligius-engine.ts",
+            "src/test/unit/eligius-engine-jump.spec.ts"
+          ],
+          "tests": [
+            "src/test/unit/eligius-engine-jump.spec.ts: given a route on another timeline, when navigating, then jumpStart (kind navigate, with routeName) comes before the first end operation of the old timeline and jumpEnd(true) after the new timeline's starts have begun",
+            "given switchTimeline, then the kind is switch",
+            "given an unreachable route or a source that fails to initialise, then no jump event is emitted and the old timeline keeps running",
+            "given a switch to the current timeline, then no jump event is emitted",
+            "given a new source whose seek rejects, then jumpEnd reports false",
+            "given destroy during a switch, then nothing is emitted afterwards"
+          ],
+          "exit_criteria": "The spec and all existing engine, navigate, route, frame and route-history specs green without edits to existing tests."
+        },
+        {
+          "id": "3.3",
+          "name": "Flip recipe: morph across jumps",
+          "idea": "I5",
+          "tier": "hard",
+          "description": "Create src/recipes/gsap/flip-jumps.ts: a host recipe with no import at all (Flip is passed in; the engine is typed by a small structural interface declared in the file: on('jumpStart' | 'jumpEnd' | 'destroyed', ...), onFrame(handler, {phase}), requestFrame(), engineRoot), so it runs as copied. createFlipJumps({Flip, selector = '[data-flip-id]', kinds = ['navigate', 'switch'], vars = {}}) returns {connect(engine): () => void}. On jumpStart of a listed kind: when no capture is held, finish a running flip (progress(1), kill()), query the selector inside engine.engineRoot and, when it matches, hold {state: Flip.getState(elements), lastId: jump.id}; when a capture is held, only update lastId (superseding jumps keep the first picture). On jumpEnd: ignore a jump whose id is not lastId; with completed false drop the capture; with true subscribe one onFrame handler in phase 'overlay', call engine.requestFrame(), and in the first delivered frame remove the handler, query the selector again and call Flip.from(state, {...vars, targets}) (without explicit targets GSAP animates the detached old nodes), then drop the capture. Never key on the frame's cause. The disconnect function and 'destroyed' finish a running flip, remove every listener and the frame handler and drop the capture. Add 'src/recipes' to `files` in package.json. Add createFakeFlip() to src/test/fixtures/gsap-factory.ts: it records getState and from with a snapshot of the matched elements at each call and returns a fake animation with progress and kill. A type-level test assigns IEligiusEngine to the recipe's engine interface.",
+          "files": [
+            "src/recipes/gsap/flip-jumps.ts",
+            "package.json",
+            "src/test/fixtures/gsap-factory.ts",
+            "src/test/unit/recipes/flip-jumps.spec.ts",
+            "src/test/integration/gsap-flip-jumps.spec.ts"
+          ],
+          "tests": [
+            "src/test/integration/gsap-flip-jumps.spec.ts: given a same-timeline navigation, then getState saw the old DOM and Flip.from ran in the overlay phase of the first frame after the jump with newly queried targets",
+            "given a navigation to the current route, then a flip runs",
+            "given a route on another timeline, then the capture was made before the old end operations",
+            "given a tween bound by the target route's action, when the flip frame runs, then the tween's value was already rendered",
+            "given a plain seek with the default kinds, then nothing is captured; with kinds including seek, then a flip runs",
+            "given three quick navigations, then one flip runs from the first capture",
+            "given a jump that ends with completed false, then the capture is dropped and Flip.from is not called",
+            "given an element replaced by another with the same data-flip-id, then the new element is among the targets",
+            "given no matching elements, then Flip is not called",
+            "given disconnect or destroy while a capture is held or a flip runs, then no listener, frame handler or state is left and the flip is finished",
+            "src/test/unit/recipes/flip-jumps.spec.ts: given IEligiusEngine, when passed to connect, then typecheck passes"
+          ],
+          "exit_criteria": "Specs green against the real engine with the manual frame scheduler; the recipe file has no import statement."
+        },
+        {
+          "id": "3.4",
+          "name": "Flip recipe: operation pair",
+          "idea": "I5",
+          "tier": "standard",
+          "description": "Add operations: {captureFlipState, playFlip} to the object createFlipJumps returns (host operations for EligiusResourceImporter({operations}) or createImporter). captureFlipState {selector?: string} captures the elements matching selector (default '[data-flip-id]') inside operationData.selectedElement and stores the state under operationData.flipState; while a jump of a connected engine is in progress (from jumpStart until the flip frame or the dropped capture) it stores null. playFlip {duration?, ease?} removes flipState and its own keys, does nothing for null or a missing state, and otherwise calls Flip.from with the selector queried again. TypeDoc: every operation between the two must be synchronous; in the start operations of a timeline action the list also runs when a seek re-enters the action, which the null during jumps covers.",
+          "files": [
+            "src/recipes/gsap/flip-jumps.ts",
+            "src/test/unit/recipes/flip-operations.spec.ts"
+          ],
+          "tests": [
+            "src/test/unit/recipes/flip-operations.spec.ts: given captureFlipState, toggleClass and playFlip in one list, when it runs, then Flip.from gets the captured state and the current targets, and flipState is gone",
+            "given playFlip without a state, then it does nothing",
+            "given a jump in progress, when the list runs, then flipState is null and Flip.from is not called",
+            "given the operations, when registered with EligiusResourceImporter({operations}), then no override is needed"
+          ],
+          "exit_criteria": "Spec green; the recipe file still has no import statement."
+        },
+        {
+          "id": "3.5",
+          "name": "Browser check for Flip",
+          "idea": "I5",
+          "tier": "standard",
+          "description": "Add Flip variants to specs/010-gsap-integration/browser-check/index.html for checklist items 11 to 16: routes on one timeline and on two, a menu (NavigationController), elements with data-flip-id that move, resize and are replaced, a flipped wrapper with a tweened child, a slow end operation, a video route. The page loads the recipe as JavaScript: document a one-line command in the checklist that transpiles src/recipes/gsap/flip-jumps.ts with the repository's TypeScript compiler into a gitignored folder next to the page. Add the items to browser-checklist.md with a pass or fail cell per browser.",
+          "files": [
+            "specs/010-gsap-integration/browser-check/index.html",
+            "specs/010-gsap-integration/browser-checklist.md",
+            ".gitignore"
+          ],
+          "tests": [
+            "No spec: the page is the manual test for checklist items 11 to 16"
+          ],
+          "exit_criteria": "npm run build and the transpile command succeed, every module and import-map URL of the page resolves over a static server started at the repository root (checked with HTTP requests), and the page's script passes a syntax check. If a browser is available, the page loads without console errors; otherwise the check report says that this is left to the owner. All gates green."
+        },
+        {
+          "id": "3.6",
+          "name": "Documentation, hand-off and release 4.7.0",
+          "idea": "shared",
+          "tier": "mechanical",
+          "description": "README: jumpStart and jumpEnd in the engine event table with the guarantee and the list of what is not a jump (loop wrap, stop, pause, keyboard and scroll moves); a section 'Animated jumps with Flip' with where the recipe is (node_modules/eligius/src/recipes/gsap/flip-jumps.ts), the data-flip-id rules, the kinds option, the limits (asynchronous operations, a video that must start, flip a wrapper and tween a child, no exit animations, the deep link at page load depends on when connect is called), and the operation pair with its synchronous rule. CHANGELOG 4.7.0 ('### Added'). CLAUDE.md: the events, src/recipes, the fake Flip. specs/TESTING-GUIDE.md: createFakeFlip. Hand-off: the phase 3 items. Set the version to 4.7.0.",
+          "files": [
+            "README.md",
+            "CHANGELOG.md",
+            "CLAUDE.md",
+            "specs/TESTING-GUIDE.md",
+            "specs/010-gsap-integration/eligian-handoff.md",
+            "package.json",
+            "package-lock.json"
+          ],
+          "tests": ["No new spec: documentation only"],
+          "exit_criteria": "All gates green. Checklist items 11 to 16 exist in browser-checklist.md with empty result cells: running them is the owner's step before 4.7.0 is published, not part of this increment."
+        }
+      ]
+    },
+    {
+      "number": 4,
+      "name": "ScrollTrigger browser gate",
+      "goal": "Decide with evidence from real browsers whether a ScrollTrigger position source is worth building, and with which options, before any source code for it is written.",
+      "estimate": "0.5 day for one developer with an AI assistant (1 increment), plus one owner browser session of about 1.5 hours including a touch device",
+      "increments": [
+        {
+          "id": "4.1",
+          "name": "Gate page and gate document",
+          "idea": "I4",
+          "tier": "standard",
+          "description": "Create specs/010-gsap-integration/browser-check/scroll-gate.html: a standalone page without Eligius that loads gsap and ScrollTrigger from node_modules through an import map and shows two columns of the same scroll story. Left: what Eligius has today (a scroller whose offset is mapped to a position as ScrollPositionSource does, pinning with CSS position: sticky, snap points with CSS scroll-snap). Right: ScrollTrigger.create with pin, a paused proxy tween with scrub for smoothing, and a snapTo function that returns the given progress while the scroller is still at the last programmatic offset. Buttons: seek to a snap point, seek between two snap points, pause, change the content height, stop and start, destroy. A read-out shows offset, progress and the position computed from it. Take the ScrollTrigger API from node_modules/gsap/types/scroll-trigger.d.ts. Create specs/010-gsap-integration/browser-gate.md with one row per question and a pass or fail cell for Chrome, Firefox, Safari and one touch device: (a) an instant programmatic scroll does not start a snap; (b) a user scroll snaps, touch momentum included; (c) the position at a snapped offset equals the snap point at five scroll heights, after the 1 px correction; (d) killing a running snap or scrub tween holds the offset; (e) disable(true) then enable restores pin and spacer without moving the offset; (f) a content height change followed by refresh() keeps the position; (g) Back with browser scroll restoration does not move the page after a programmatic scroll; (h) after kill() nothing of this trigger is left on the page. Below the table the decision rules: (a), (c) or (d) fails: no snap. (e) fails: no pin, use position: sticky. (b), (f) or (g) fails: a documented limit, or the option is dropped. If neither snap nor smoothing survives, or the owner judges the left column good enough, I4 is dropped and phase 5 is not run. The owner records the results and the kept options in browser-gate.md.",
+          "files": [
+            "specs/010-gsap-integration/browser-check/scroll-gate.html",
+            "specs/010-gsap-integration/browser-gate.md"
+          ],
+          "tests": [
+            "No spec: jsdom has no layout; the recorded browser results are the test"
+          ],
+          "exit_criteria": "Every module and import-map URL of the page resolves over a static server started at the repository root (checked with HTTP requests); if a browser is available, the page loads without console errors, otherwise the check report says that this is left to the owner. All gates green; browser-gate.md has every question, the decision rules and empty result cells for the owner."
+        }
+      ]
+    },
+    {
+      "number": 5,
+      "name": "ScrollTrigger position source recipe",
+      "goal": "Only when browser-gate.md records a pass: a tested host position source with exact seeks and the options the gate kept. Part of 4.7.0. If the gate failed, this phase is not run and I4 is recorded as dropped in specs/010-gsap-integration/README.md.",
+      "estimate": "2.5 days for one developer with an AI assistant (5 increments, 2 of them hard), plus one owner browser session of about one hour",
+      "increments": [
+        {
+          "id": "5.1",
+          "name": "Host position sources on EligiusResourceImporter",
+          "idea": "I4",
+          "tier": "standard",
+          "description": "Add a `providers` map to IEligiusResourceRegistrations with the value type createImporter already uses for providers, add ['providers', 'provider'] to REGISTRATION_KINDS in src/importer/eligius-resource-importer.ts (checkShape already has the 'provider' kind), and include the registered names in getProviderNames(). A built-in provider name needs override: true, as for operations. Names stay unique across all maps. README 'Extending Eligius' table and the TypeDoc of the constructor gain the map.",
+          "files": [
+            "src/types.ts",
+            "src/importer/eligius-resource-importer.ts",
+            "src/test/unit/importer/eligius-resource-importer.spec.ts",
+            "src/test/unit/engine-factory-position-source.spec.ts",
+            "README.md"
+          ],
+          "tests": [
+            "src/test/unit/importer/eligius-resource-importer.spec.ts: given a class under providers, when getProviderNames is called, then the name is listed after the built-in names",
+            "given a built-in provider name without override, when constructed, then it throws and names registrations.providers.<name>",
+            "given a non-function under providers, when constructed, then it throws",
+            "src/test/unit/engine-factory-position-source.spec.ts: given a registered provider named in timelineProviderSettings, when providers are created, then it is constructed with its options and the duration"
+          ],
+          "exit_criteria": "All gates green; the lint conformance spec still equals the built-in provider list."
+        },
+        {
+          "id": "5.2",
+          "name": "Recipe: ScrollTrigger position source core",
+          "idea": "I4",
+          "tier": "hard",
+          "description": "Create src/recipes/gsap/scroll-trigger-position-source.ts: createScrollTriggerPositionSource({gsap, ScrollTrigger, getSnapPositions?}) returns a class that extends BasePositionSource (imported from '@/index.ts'; the file header says to replace that specifier with 'eligius') and implements ISeekable; it has no getFramePosition, so page-edge boundaries stay ordinary frames. Config: {scroller: string; duration: number; timelineUri?: string} plus only the options browser-gate.md kept. doInit resolves the scroller, rejects with 'Element not found' when it is missing and with a message naming the iframe limit when element.ownerDocument is not the page's document, and creates one trigger for the scroller's full range, disabled. startTicking enables it, applies a position sought while inactive and reports the current offset synchronously. While suspended it ignores updates. Deactivate disables it and the position is 0. seek clamps, scrolls the scroller itself with behavior 'instant', remembers {offset, exact position} and calls setPosition with the exact value synchronously in every state; while the offset is unchanged the exact position is reported, whatever the trigger's progress says. Port from src/timelineproviders/position-sources/scroll-position-source.ts: the boundary bookkeeping updated before scrolling, end and start only on crossing, less than 1 px from the bottom counts as the duration, no scrollable height gives 0, and the loop order end, 0, start, instant scroll. On every update compare scrollHeight and clientHeight with the last values and call the trigger's refresh() when they changed (a stale range reported progress 1 at half the distance). destroy kills its own trigger with revert. Never call a page-global ScrollTrigger method. Add createFakeScrollTrigger() and installScrollMetrics(element, {scrollHeight, clientHeight}) (rounds scrollTop to whole pixels, updates progress only on update()) to src/test/fixtures/gsap-factory.ts.",
+          "files": [
+            "src/recipes/gsap/scroll-trigger-position-source.ts",
+            "src/test/fixtures/gsap-factory.ts",
+            "src/test/unit/recipes/scroll-trigger-position-source.spec.ts"
+          ],
+          "tests": [
+            "src/test/unit/recipes/scroll-trigger-position-source.spec.ts: given a seek to 3.3333 s, when the offset is rounded and the scroll event follows, then the position is still exactly 3.3333",
+            "given a seek while inactive, when activated, then the first position is the target",
+            "given the same seek twice, then the second changes nothing",
+            "given a suspended source, when the user scrolls, then nothing is emitted",
+            "given the bottom is reached, then end is emitted once; given loop, then the order is end, 0, start, instant scroll",
+            "given the content height doubles, when the next update comes, then the range is refreshed and the position follows the offset",
+            "given no scrollable height, then the position is 0 and a seek still reports its target",
+            "given an element of another document, when init runs, then it rejects and names the iframe limit",
+            "given destroy, then its trigger is killed with revert and later calls do nothing"
+          ],
+          "exit_criteria": "Every behaviour covered by scroll-position-source.spec.ts has a counterpart; no file outside src/recipes and src/test changed."
+        },
+        {
+          "id": "5.3",
+          "name": "Recipe: snapping and smoothing",
+          "idea": "I4",
+          "tier": "hard",
+          "description": "Build only the options that browser-gate.md kept. snap: true snaps to 0, the duration and getSnapPositions(timelineUri), read at call time, through one snapTo function that returns the given progress unchanged while the source is not active or the scroller is still at the last programmatic offset, else the nearest point. When the offset is within 1 px of a snap point's offset, report that point's exact position (pixel rounding otherwise leaves the engine just before the route). seek, suspend and deactivate kill a running snap tween. smoothing: seconds: an update starts one tween of the source's own on a private proxy object towards the target position, whose onUpdate calls setPosition and the boundary check and whose last step reports the exact target; seek, suspend, deactivate, loop and destroy kill it synchronously, so no position follows; activation reports the current offset without smoothing. ScrollTrigger's own scrub is not used, because its tween cannot be stopped synchronously by seek.",
+          "files": [
+            "src/recipes/gsap/scroll-trigger-position-source.ts",
+            "src/test/fixtures/gsap-factory.ts",
+            "src/test/unit/recipes/scroll-trigger-snap-smoothing.spec.ts"
+          ],
+          "tests": [
+            "src/test/unit/recipes/scroll-trigger-snap-smoothing.spec.ts: given a programmatic offset, when snapTo is asked, then it returns the same progress",
+            "given a user scroll, when snapTo is asked, then it returns the nearest of 0, the routes and the duration",
+            "given a snapped offset rounded down, when reported, then the position is exactly the route's",
+            "given a suspended source, when snapTo is asked, then it returns its input",
+            "given routes that do not include the end, then the end can still be reached",
+            "given smoothing in progress, when seek is called, then only the sought position is reported afterwards",
+            "given smoothing reaches the duration, then end is emitted once",
+            "given destroy while smoothing, then no position is reported and no proxy tween is left"
+          ],
+          "exit_criteria": "Spec green with a fake that rounds offsets; an option the gate dropped does not exist in the config type."
+        },
+        {
+          "id": "5.4",
+          "name": "Scroll source with routes and history",
+          "idea": "I4",
+          "tier": "standard",
+          "description": "Integration spec with a real engine, EligiusResourceImporter({providers}), routes, routeHistory, the fake ScrollTrigger and stubbed scroll metrics. The host passes getSnapPositions as a closure over engine.routes, as in the README example. Fix what it finds in the recipe only.",
+          "files": [
+            "src/test/integration/gsap-scroll-trigger.spec.ts",
+            "src/recipes/gsap/scroll-trigger-position-source.ts"
+          ],
+          "tests": [
+            "src/test/integration/gsap-scroll-trigger.spec.ts: given a deep link, when init resolves and the navigation settles, then the engine is exactly at the route position",
+            "given a navigation across three routes with smoothing on, then the actions in between never start, one routeChange is emitted and the URL is pushed once",
+            "given a user scroll that snaps onto a route, then that route is current and history is replaced, not pushed",
+            "given a tween in a scrolled action, when scrolling back, then the style matches the position",
+            "given engine.destroy, then the trigger is killed"
+          ],
+          "exit_criteria": "Spec green; route-history and route-navigation-sources specs green."
+        },
+        {
+          "id": "5.5",
+          "name": "Documentation, browser check, hand-off and release 4.7.0",
+          "idea": "shared",
+          "tier": "mechanical",
+          "description": "README section on the recipe: when ScrollPositionSource with CSS position: sticky is enough, registration through providers, the kept options, one scroller per timeline, no iframe window, the page-wide listeners GSAP keeps, the limits recorded by the gate. Add a scroll variant to the browser page and checklist items 18 and 19. CHANGELOG 4.7.0 ('### Added': providers on EligiusResourceImporter, the recipe). CLAUDE.md. Hand-off: the phase 5 items. Write the verdict for I4 into specs/010-gsap-integration/README.md. Set the version to 4.7.0.",
+          "files": [
+            "README.md",
+            "CHANGELOG.md",
+            "CLAUDE.md",
+            "specs/010-gsap-integration/browser-checklist.md",
+            "specs/010-gsap-integration/browser-check/index.html",
+            "specs/010-gsap-integration/eligian-handoff.md",
+            "specs/010-gsap-integration/README.md",
+            "package.json",
+            "package-lock.json"
+          ],
+          "tests": ["No new spec: documentation only"],
+          "exit_criteria": "All gates green; checklist items 18 and 19 are recorded for Chrome, Firefox and Safari, and the README claims only what passed."
+        }
+      ]
+    }
+  ],
+  "open_decisions": [
+    "Confirm the changed I1 sketch: a `tween` operation on its own internal registry instead of a GsapController driven by animateParameter, with a clock in seconds since the action start. H2 is overturned: the parameter registry writes once more after the end operations (src/util/parameter-registry.ts:369-387).",
+    "Confirm the resting state: a tween is reverted the moment its action ends, before the end operations run, and there is no option to keep the end state. An outro therefore belongs in the tween (keyframes) or in a second action.",
+    "Missing GSAP is not fatal: loadGsap resolves and reports the error, tweens are skipped and the presentation starts. The alternative is a rejecting init action, which stops engine.init().",
+    "Peer range: '^3.15.1' (recommended, hosts often own GSAP) or an exact pin like jquery and lottie-web.",
+    "Names and positional orders that become permanent in 4.7.0: tween(from, to) and loadGsap().",
+    "An unknown CSS property in tween vars: warn and skip it (recommended, browsers differ) or throw.",
+    "Accept three new required members that break hand-written doubles, including Eligian's two services doubles: ITimelineAction.addRunCleanup, IEngineServices.getPosition and IEngineServices.onDispose.",
+    "Accept that JSON vars carry no plugin keys (motionPath, drawSVG, morphSVG, text); those need a choreography. This narrows H4.",
+    "Held frames: while a navigation waits for a slow source or a video play(), the engine holds all frames, so tweens (and CanvasController and animateParameter today) freeze. Fix it in a separate engine change, or accept the documented limit?",
+    "Before phase 2: the registration name `choreographies`, the operation name `runChoreography`, and an own registration kind instead of the existing `functions` map.",
+    "Before phase 3: I5 ships as jump events plus a recipe that the host copies, not as a built-in FlipController (which Eligian could use directly), and a plain seek() does not flip unless the host adds 'seek' to `kinds`.",
+    "I4: agree that the browser gate (phase 4) decides, and that dropping I4 is an accepted outcome when ScrollPositionSource with CSS position: sticky is judged good enough.",
+    "Release rhythm: one minor version per phase (4.7.0, 4.7.0, 4.7.0, 4.7.0; recommended) or one release at the end.",
+    "Licence: confirm the README wording, and check the position of standalone Eligian bundles that inline GSAP (the licence text does not address redistribution)."
+  ],
+  "estimated_total": "About 10.5 working days for one developer with an AI assistant for phases 1 to 4 (26 increments, 8 of them hard), or 13 days with the conditional phase 5 (31 increments, 10 hard), plus four owner browser sessions of 1 to 1.5 hours each (after phases 1 and 3, the phase 4 gate, and phase 5 if it runs).",
+  "first_action": "Increment 1.1: add gsap 3.15.1 as devDependency and optional peer, add it to the tsdown externals and dependabot, and add the throwing gsap mocks to the four DOM-free specs plus the new published spec (under half a day, no source file imports gsap yet).",
+  "decisions_resolved": "Resolved 2026-12-23: all accepted as recommended, except 9 (fixed by increment 1.0). 14: settled by the owner. A standalone Eligian bundle is part of a website, and the licence permits GSAP on \"any website, web application, or digital interface\"."
+}

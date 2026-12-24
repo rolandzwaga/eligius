@@ -30,6 +30,8 @@ export interface IOperationList {
   owner: TOperationListOwner;
   /** Whether the list holds the action's start or end operations */
   key: 'startOperations' | 'endOperations';
+  /** True for a timeline action whose `duration` has no end */
+  openEnded?: boolean;
   /** The action's `name`, when it is a string */
   actionName?: string;
   /** The `eventName` of an event action, when it is a string */
@@ -49,6 +51,13 @@ export function isOperationConfiguration(
   value: unknown
 ): value is IOperationConfiguration<TOperationData> {
   return isPlainObject(value) && typeof value.systemName === 'string';
+}
+
+/** The resolver takes a missing end and -1 for an open end */
+function hasOpenEnd(duration: unknown): boolean {
+  return (
+    isPlainObject(duration) && (duration.end == null || duration.end === -1)
+  );
 }
 
 /**
@@ -73,6 +82,8 @@ export function collectOperationLists(
         startsEmpty: owner === 'init' || owner === 'timeline',
         owner,
         key,
+        ...(owner === 'timeline' &&
+          hasOpenEnd(action.duration) && {openEnded: true}),
         ...(typeof name === 'string' && {actionName: name}),
         ...(typeof eventName === 'string' && {eventName}),
         ...(typeof eventTopic === 'string' &&

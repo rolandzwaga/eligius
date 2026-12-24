@@ -34,6 +34,7 @@ type TServicesEngine = Pick<
   | 'engineRoot'
   | 'onFrame'
   | 'requestFrame'
+  | 'position'
   | 'currentTimelineUri'
   | 'routes'
   | 'currentRoute'
@@ -57,8 +58,8 @@ const routes: readonly IResolvedRoute[] = Object.freeze([
 
 /**
  * An engine double whose every onFrame call returns a new remover spy and
- * records the handler, on timeline 'main', with the routes 'intro' and
- * 'chapter-2'.
+ * records the handler, on timeline 'main' at 3.5 s, with the routes 'intro'
+ * and 'chapter-2'.
  */
 function createFrameEngine(
   root: JQuery<HTMLElement> = $('<div></div>'),
@@ -77,6 +78,7 @@ function createFrameEngine(
     engineRoot: root,
     onFrame,
     requestFrame,
+    position: 3.5,
     currentTimelineUri: 'main',
     routes,
     currentRoute: routes[1],
@@ -538,6 +540,153 @@ describe('EngineServices', () => {
     expect(() => services.getRouteHref('intro')).toThrow(destroyed);
     expect(navigate).not.toHaveBeenCalled();
   });
+
+  test('given an engine at 3.5 s, when getPosition is called, then it returns 3.5', () => {
+    const {services} = createServices();
+    services.setEngine(createFrameEngine().engine);
+
+    expect(services.getPosition()).toBe(3.5);
+  });
+
+  test('given an engine whose position moves, when getPosition is called again, then it reads the engine each time', () => {
+    const {services} = createServices();
+    const engine: {-readonly [K in keyof TServicesEngine]: TServicesEngine[K]} =
+      {...createFrameEngine().engine};
+    services.setEngine(engine);
+    expect(services.getPosition()).toBe(3.5);
+
+    engine.position = 0;
+
+    expect(services.getPosition()).toBe(0);
+  });
+
+  test('given no engine was supplied yet, when getPosition is called, then it throws saying the engine is not available yet', () => {
+    const {services} = createServices();
+
+    expect(() => services.getPosition()).toThrow(
+      'EngineServices: the engine is not available yet'
+    );
+  });
+
+  test('given no engine was supplied yet, when onDispose is called and the services are disposed, then the callback runs', () => {
+    const {services} = createServices();
+    const callback = vi.fn();
+    services.onDispose(callback);
+
+    services.dispose();
+
+    expect(callback).toHaveBeenCalledTimes(1);
+  });
+
+  test('given onDispose callbacks, when the services are disposed, then each runs once and a throwing one does not stop the others', () => {
+    const {services} = createServices();
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const error = new Error('cleanup failed');
+    const calls: string[] = [];
+    services.onDispose(() => calls.push('first'));
+    services.onDispose(() => {
+      calls.push('throwing');
+      throw error;
+    });
+    services.onDispose(() => calls.push('last'));
+    expect(calls).toEqual([]);
+
+    expect(() => services.dispose()).not.toThrow();
+    services.dispose();
+
+    expect(calls).toEqual(['first', 'throwing', 'last']);
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(consoleError.mock.calls[0]).toContain(error);
+  });
+
+  test('given a removed callback, when the services are disposed, then it does not run', () => {
+    const {services} = createServices();
+    const removed = vi.fn();
+    const kept = vi.fn();
+    const remove = services.onDispose(removed);
+    services.onDispose(kept);
+
+    remove();
+    remove();
+    services.dispose();
+
+    expect(removed).not.toHaveBeenCalled();
+    expect(kept).toHaveBeenCalledTimes(1);
+  });
+
+  test('given one function registered twice, when one registration is removed, then it still runs once', () => {
+    const {services} = createServices();
+    const callback = vi.fn();
+    const remove = services.onDispose(callback);
+    services.onDispose(callback);
+
+    remove();
+    services.dispose();
+
+    expect(callback).toHaveBeenCalledTimes(1);
+  });
+
+  test('given a callback that removes a later one, when the services are disposed, then the removed one does not run', () => {
+    const {services} = createServices();
+    const later = vi.fn();
+    services.onDispose(() => removeLater());
+    const removeLater = services.onDispose(later);
+
+    services.dispose();
+
+    expect(later).not.toHaveBeenCalled();
+  });
+
+  test('given an onDispose callback, when it runs, then every lookup already throws and the parameter registry is not disposed yet', () => {
+    const {services} = createServices();
+    services.setEngine(createFrameEngine().engine);
+    const registry = services.getParameterRegistry();
+    registry.register('x', {setParameter: () => {}});
+    let lookup: unknown;
+    let targetFound: boolean | undefined;
+    services.onDispose(() => {
+      targetFound = registry.find('x') !== undefined;
+      try {
+        services.getPosition();
+      } catch (error) {
+        lookup = error;
+      }
+    });
+
+    services.dispose();
+
+    expect(targetFound).toBe(true);
+    expect(lookup).toEqual(
+      new Error('EngineServices: the engine was destroyed')
+    );
+    expect(registry.find('x')).toBeUndefined();
+  });
+
+  test('given an onDispose callback that removes its frame subscription, when the services are disposed, then the engine remover runs once', () => {
+    const {services} = createServices();
+    const {engine, removers} = createFrameEngine();
+    services.setEngine(engine);
+    services.onDispose(services.onFrame(() => {}));
+
+    services.dispose();
+
+    expect(removers[0]).toHaveBeenCalledTimes(1);
+  });
+
+  test('given disposed services, when getPosition or onDispose is called, then it throws', () => {
+    const {services} = createServices();
+    services.setEngine(createFrameEngine().engine);
+    const callback = vi.fn();
+
+    services.dispose();
+
+    const destroyed = 'EngineServices: the engine was destroyed';
+    expect(() => services.getPosition()).toThrow(destroyed);
+    expect(() => services.onDispose(callback)).toThrow(destroyed);
+    expect(callback).not.toHaveBeenCalled();
+  });
 });
 
 describe('createUnavailableServices', () => {
@@ -570,6 +719,15 @@ describe('createUnavailableServices', () => {
     expect(() => services.getCurrentRoute()).toThrow(message);
     expect(() => services.getRouteHref('intro')).toThrow(message);
     expect(() => services.navigateToRoute('intro')).toThrow(message);
+  });
+
+  test('given createUnavailableServices, when getPosition or onDispose is called, then it throws naming the context', () => {
+    const services = createUnavailableServices('lintConfiguration');
+    const message =
+      'lintConfiguration: engine services are not available here (no engine)';
+
+    expect(() => services.getPosition()).toThrow(message);
+    expect(() => services.onDispose(() => {})).toThrow(message);
   });
 });
 

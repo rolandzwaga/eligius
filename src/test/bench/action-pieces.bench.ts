@@ -28,7 +28,7 @@ const unavailable = (): never => {
 /**
  * None of the measured operations looks anything up. Asserted rather than
  * annotated, so it type-checks against a dist/ built before and after
- * IEngineServices gained the frame, parameter and route members.
+ * IEngineServices gained the frame, parameter, route and position members.
  */
 const services = {
   getAction: unavailable,
@@ -42,6 +42,8 @@ const services = {
   getCurrentRoute: unavailable,
   getRouteHref: unavailable,
   navigateToRoute: unavailable,
+  getPosition: unavailable,
+  onDispose: unavailable,
 } as IEngineServices;
 
 function resolved(

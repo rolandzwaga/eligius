@@ -1,4 +1,4 @@
-import type {IAction, ITimelineAction} from '@action/types.ts';
+import {isTimelineAction} from '@operation/helper/is-timeline-action.ts';
 import {removeProperties} from '@operation/helper/remove-operation-properties.ts';
 import type {TOperation} from '@operation/types.ts';
 import type {TEasingName} from '@util/easing.ts';
@@ -133,17 +133,3 @@ export const animateParameter: TOperation<
 
   return result;
 };
-
-function isTimelineAction(
-  action: IAction | undefined
-): action is ITimelineAction {
-  if (!action) {
-    return false;
-  }
-  const {duration, runId} = action as Partial<ITimelineAction>;
-  return (
-    typeof duration === 'object' &&
-    duration !== null &&
-    typeof runId === 'number'
-  );
-}

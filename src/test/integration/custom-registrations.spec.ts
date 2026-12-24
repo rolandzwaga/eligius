@@ -11,6 +11,8 @@ import {
   EligiusResourceImporter,
 } from '@importer/index.ts';
 import type {IOperationScope, TOperation} from '@operation/types.ts';
+import {importGsap} from '@util/gsap/gsap-loader.ts';
+import type {IChoreography, IChoreographyContext} from '@util/gsap/types.ts';
 import $ from 'jquery';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {EngineFactory} from '@/engine-factory.ts';
@@ -264,5 +266,84 @@ describe('Custom registrations through EngineFactory (integration)', () => {
     expect(importer.import('Globe')).toEqual({Globe: GlobeRenderer});
     expect(minimal.getRendererNames?.()).toEqual(['Globe']);
     expect(minimal.import('Globe')).toEqual({Globe: GlobeRenderer});
+  });
+
+  test('given choreographies next to the other registration maps, when an engine is created, then every kind resolves', async () => {
+    // given: a choreography that moves the stage with the action
+    await importGsap();
+    class StageIntro implements IChoreography {
+      build({gsap, element, options, duration}: IChoreographyContext) {
+        return gsap
+          .timeline()
+          .to(element, {opacity: options.opacity, duration, ease: 'none'});
+      }
+    }
+    class GlobeRenderer implements IRenderer<WebGL2RenderingContext> {
+      readonly contextType = 'webgl2' as const;
+      setup(): void {}
+      render(): void {}
+      dispose(): void {}
+    }
+    const importer = new EligiusResourceImporter({
+      operations: {recordCall},
+      functions: {markStage},
+      controllers: {CounterController},
+      templates: {layout: '<div id="stage"></div>'},
+      json: {settings},
+      renderers: {Globe: GlobeRenderer},
+      choreographies: {StageIntro},
+    });
+    const configuration = createConfiguration();
+    configuration.timelines[0].timelineActions.push({
+      id: 'stage-intro',
+      name: 'StageIntro',
+      duration: {start: 2, end: 6},
+      startOperations: [
+        {
+          id: 'select-stage',
+          systemName: 'selectElement',
+          operationData: {selector: '#stage'},
+        },
+        {
+          id: 'run-intro',
+          systemName: 'runChoreography',
+          operationData: {choreography: 'StageIntro', options: {opacity: 0}},
+        },
+      ],
+      endOperations: [],
+    });
+    const factory = new EngineFactory(importer, window, {eventbus});
+
+    try {
+      // test
+      result = factory.createEngine(configuration);
+      const {engine, services} = result;
+      await engine.init();
+      await engine.seek(3);
+
+      // expect: operation, json, function, controller and template were used
+      expect(calls).toEqual([{label: 'init', settings, hasEventbus: true}]);
+      expect(functionCalls).toHaveLength(1);
+      expect(attached).toEqual([eventbus]);
+      const stage = document.querySelector<HTMLElement>('#engine-root #stage')!;
+      // the choreography at 1 of its 4 seconds
+      expect(stage.style.opacity).toBe('0.75');
+      expect(services.getImport('Globe')).toBe(GlobeRenderer);
+      expect(services.getImport('StageIntro')).toBe(StageIntro);
+
+      // and each name is listed under its own kind only
+      expect(importer.getChoreographyNames()).toEqual(['StageIntro']);
+      expect(importer.getRendererNames()).toEqual(['Globe']);
+      expect(importer.getOperationNames()).not.toContain('StageIntro');
+      expect(importer.getControllerNames()).not.toContain('StageIntro');
+
+      // test: the action ends
+      await engine.seek(7);
+      expect(stage.style.opacity).toBe('');
+    } finally {
+      await result?.destroy();
+      result = undefined;
+      factory.destroy();
+    }
   });
 });

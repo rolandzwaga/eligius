@@ -9,6 +9,15 @@ vi.mock('jquery', () => {
 vi.mock('lottie-web', () => {
   throw new Error('eligius/lint must not import lottie-web');
 });
+vi.mock('gsap', () => {
+  throw new Error('eligius/lint must not import gsap');
+});
+vi.mock('gsap/Flip', () => {
+  throw new Error('eligius/lint must not import gsap/Flip');
+});
+vi.mock('gsap/ScrollTrigger', () => {
+  throw new Error('eligius/lint must not import gsap/ScrollTrigger');
+});
 
 describe('eligius/lint published entry', () => {
   test('given the built package in Node without a DOM, when a configuration is linted, then the resolver error and the rules report', async () => {

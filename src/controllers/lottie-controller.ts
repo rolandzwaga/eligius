@@ -30,24 +30,28 @@ let lottieLoader: Promise<LottiePlayer> | null = null;
  * @throws when lottie-web cannot be imported
  */
 function loadLottie(): Promise<LottiePlayer> {
-  lottieLoader ??= import('lottie-web').then(
-    module => {
-      // Depending on the bundler's CommonJS interop, the player is the
-      // module's default export or sits one `default` deeper
-      const exported = module.default as LottiePlayer & {
-        default?: LottiePlayer;
-      };
-      return exported.default ?? exported;
-    },
-    (error: unknown) => {
-      lottieLoader = null;
-      throw new Error(
-        "LottieController requires the optional peer dependency 'lottie-web'. Install it with: npm install lottie-web",
-        {cause: error}
-      );
-    }
-  );
+  lottieLoader ??= importLottie();
   return lottieLoader;
+}
+
+async function importLottie(): Promise<LottiePlayer> {
+  // The `try` around the import matters: without it webpack fails a host's
+  // build when lottie-web is not installed
+  try {
+    const module = await import('lottie-web');
+    // Depending on the bundler's CommonJS interop, the player is the
+    // module's default export or sits one `default` deeper
+    const exported = module.default as LottiePlayer & {
+      default?: LottiePlayer;
+    };
+    return exported.default ?? exported;
+  } catch (error) {
+    lottieLoader = null;
+    throw new Error(
+      "LottieController requires the optional peer dependency 'lottie-web'. Install it with: npm install lottie-web",
+      {cause: error}
+    );
+  }
 }
 
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);

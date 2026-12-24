@@ -426,4 +426,35 @@ describe('lint and runtime resolver parity', () => {
     expect(runtimeMessage).toContain("'Globe' is a renderer, not an operation");
     expect(resolverDiagnostics[0].message).toBe(runtimeMessage);
   });
+
+  test.each<[string, (configuration: IEngineConfiguration) => void]>([
+    ['an operation', c => seed(c, op('ChartIntro'))],
+    [
+      'a position source override',
+      c => {
+        c.timelines[0].positionSource = {systemName: 'ChartIntro'};
+      },
+    ],
+  ])(
+    "given a choreography name as the systemName of %s, when linted, then E001 carries the resolver's message",
+    (_name, mutate) => {
+      class ChartIntro {
+        build(): any {}
+      }
+      const configuration = createValidConfiguration();
+      mutate(configuration);
+
+      const resolverDiagnostics = lintConfiguration(configuration, {
+        customChoreographies: ['ChartIntro'],
+      }).filter(d => d.code === 'E001');
+
+      expect(resolverDiagnostics).toHaveLength(1);
+      const runtimeMessage = runtimeError(
+        configuration,
+        new EligiusResourceImporter({choreographies: {ChartIntro}})
+      );
+      expect(runtimeMessage).toContain("'ChartIntro' is a choreography, not a");
+      expect(resolverDiagnostics[0].message).toBe(runtimeMessage);
+    }
+  );
 });

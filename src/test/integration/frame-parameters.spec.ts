@@ -1,4 +1,5 @@
 import {ConfigurationFactory} from '@configuration/api/index.ts';
+import type {IEngineConfiguration} from '@configuration/types.ts';
 import type {IEventbus} from '@eventbus/index.ts';
 import {EligiusResourceImporter} from '@importer/index.ts';
 import {
@@ -6,6 +7,7 @@ import {
   createManualFrameScheduler,
   type IManualFrameScheduler,
 } from '@test/fixtures/frame-scheduler-factory.ts';
+import {RafPositionSource} from '@timelineproviders/position-sources/raf-position-source.ts';
 import type {ParameterRegistry} from '@util/parameter-registry.ts';
 import $ from 'jquery';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
@@ -194,7 +196,10 @@ describe('Declarative frame parameters (integration)', () => {
     vi.useRealTimers();
   });
 
-  async function createEngine(ramp: IRampOptions = RAMP) {
+  async function createEngine(
+    ramp: IRampOptions = RAMP,
+    configure?: (configuration: IEngineConfiguration) => void
+  ) {
     const frameScheduler: IFrameScheduler = {
       requestFrame(callback) {
         requested.push(callback);
@@ -209,7 +214,9 @@ describe('Declarative frame parameters (integration)', () => {
       window,
       {engineOptions: {frameScheduler}}
     );
-    result = engineFactory.createEngine(createConfiguration(ramp));
+    const configuration = createConfiguration(ramp);
+    configure?.(configuration);
+    result = engineFactory.createEngine(configuration);
     await result.engine.init();
     return result;
   }
@@ -376,6 +383,65 @@ describe('Declarative frame parameters (integration)', () => {
     expect(after).toHaveLength(6);
     expect(after[0]).toMatchObject({timelineUri: 'other', jump: true});
     expect(after.every(frame => frame.timelineUri === 'other')).toBe(true);
+    expect(writes).toHaveLength(writeCount);
+    expect(registry().bindingCount).toBe(0);
+  });
+
+  test('given an animateParameter binding on the old timeline, when a navigation waits for a slow source, then the target keeps receiving new values', async () => {
+    // given: a route on 'other', whose source only initialises when released
+    const {engine} = await createEngine(RAMP, configuration => {
+      configuration.routes = [
+        {name: 'elsewhere', timelineUri: 'other', position: 0},
+      ];
+    });
+    let releaseInit = () => {};
+    const initGate = new Promise<void>(resolve => {
+      releaseInit = resolve;
+    });
+    const originalInit = RafPositionSource.prototype.init;
+    const init = vi
+      .spyOn(RafPositionSource.prototype, 'init')
+      .mockImplementation(async function (this: RafPositionSource) {
+        await initGate;
+        return originalInit.call(this);
+      });
+    await engine.start();
+    await advanceTicks(30);
+    flushFrame();
+    expect(writes.at(-1)).toBeCloseTo(rampValue(3), 9);
+    expect(registry().bindingCount).toBe(1);
+
+    // when: the navigation waits for the source of 'other'
+    const navigating = engine.navigate('elsewhere');
+    await settle();
+    expect(init).toHaveBeenCalledTimes(1);
+    const values: number[][] = [];
+    for (let i = 0; i < 10; i++) {
+      await advance(TICK / 5);
+      values.push(flushFrame());
+    }
+
+    // then: 'main' plays on and every frame writes the value at its position
+    expect(engine.currentTimelineUri).toBe('main');
+    expect(values.every(written => written.length === 1)).toBe(true);
+    const ramp = values.flat();
+    for (let i = 1; i < ramp.length; i++) {
+      expect(ramp[i]).toBeGreaterThan(ramp[i - 1]);
+    }
+    expect(ramp[0]).toBeCloseTo(rampValue(3.02), 9);
+    expect(ramp.at(-1)).toBeCloseTo(rampValue(3.2), 9);
+
+    // when: the source initialises and the navigation switches
+    const writeCount = writes.length;
+    releaseInit();
+    await navigating;
+    await settle();
+    flushFrame();
+    await advance(TICK / 5);
+    flushFrame();
+
+    // then: nothing more is written for the binding of the old timeline
+    expect(engine.currentTimelineUri).toBe('other');
     expect(writes).toHaveLength(writeCount);
     expect(registry().bindingCount).toBe(0);
   });

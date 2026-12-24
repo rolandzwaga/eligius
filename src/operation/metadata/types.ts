@@ -32,9 +32,7 @@ export type TConstantParametersTypes = {
 } & THasDescription;
 
 export type TPropertyMetadata =
-  | TComplexPropertyMetadata
-  | TArrayProperyMetadata
-  | TParameterTypes;
+  TComplexPropertyMetadata | TArrayProperyMetadata | TParameterTypes;
 
 export type TPropertiesMetadata<T> = {[P in keyof T]?: TPropertyMetadata};
 
@@ -47,8 +45,7 @@ export interface IOperationMetadata<T> {
 }
 
 export type TParameterTypesDelimited =
-  | `${TParameterTypes}`
-  | `${TParameterTypes}|${string}`;
+  `${TParameterTypes}` | `${TParameterTypes}|${string}`;
 
 export type TParameterTypes = (typeof PARAMETER_TYPES)[number];
 

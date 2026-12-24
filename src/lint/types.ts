@@ -45,6 +45,12 @@ export interface ILintOptions {
    */
   customRenderers?: readonly string[];
   /**
+   * Names of the choreography classes the host registers under
+   * `choreographies`. When given, a `runChoreography` `choreography` outside
+   * this list is `E321`. When left out, choreography names are not checked.
+   */
+  customChoreographies?: readonly string[];
+  /**
    * The templates `template:` placeholders may name, as a map of name to
    * template or as a list of names. When left out, every `template:` name is
    * accepted.

@@ -604,6 +604,33 @@ describe('VideoPositionSource state transitions', () => {
     expect(media.pause).not.toHaveBeenCalled();
   });
 
+  test('given an inactive source that was moved to 20, when deactivate() is called, then currentTime and getPosition() are 0 and pause() is not called', async () => {
+    const source = new VideoPositionSource(config());
+    const video = await initSource(source);
+    const seeking = source.seek(20);
+    emitMediaEvent(video, 'seeked');
+    await seeking;
+    expect(source.getPosition()).toBe(20);
+
+    source.deactivate();
+
+    expect(video.currentTime).toBe(0);
+    expect(source.getPosition()).toBe(0);
+    expect(media.pause).not.toHaveBeenCalled();
+  });
+
+  test('given an inactive source with a pending seek to 20, when deactivate() is called and the media then fires seeked, then the seek settles at 0', async () => {
+    const source = new VideoPositionSource(config());
+    const video = await initSource(source);
+    const seeking = source.seek(20);
+
+    source.deactivate();
+    emitMediaEvent(video, 'seeked');
+
+    expect(await seeking).toBe(0);
+    expect(source.getPosition()).toBe(0);
+  });
+
   test('given a suspended source, when activate() is awaited, then play() is called again', async () => {
     const {source} = await activeSource();
     source.suspend();

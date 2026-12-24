@@ -15,6 +15,7 @@ Comprehensive documentation for writing and maintaining tests in the Eligius pro
    - [Module Mocking with vi.mock()](#module-mocking-with-vimock)
    - [Advanced: vi.hoisted() Pattern](#advanced-vihoisted-pattern)
    - [Native media elements (HTMLMediaElement) in jsdom](#native-media-elements-htmlmediaelement-in-jsdom)
+   - [GSAP](#gsap)
    - [Display frames (frame scheduler)](#display-frames-frame-scheduler)
    - [Canvas, renderers and observers](#canvas-renderers-and-observers)
 5. [Timer Mocking](#timer-mocking)
@@ -117,6 +118,25 @@ expect(action.start).toHaveBeenCalledWith({data: 'value'});
 - `endOperationData` - Tracks data passed to `end()`
 - `start()` - vi.fn() returning Promise.resolve(operationData)
 - `end()` - vi.fn() returning Promise.resolve(operationData)
+
+`createMockTimelineAction(duration?, name?, timelineUri?)` is the double for an `ITimelineAction`. It has no operations, but follows the real rules for `active`, `runId` and `addRunCleanup`:
+
+```typescript
+import {createMockTimelineAction} from '@test/fixtures/action-factory.ts';
+
+const action = createMockTimelineAction({start: 2, end: 6}, 'intro');
+const cleanup = vi.fn();
+
+void action.start(); // active, runId 1
+action.addRunCleanup(action.runId, cleanup); // kept for run 1
+void action.end(); // inactive; cleanup has run when end() returns
+
+expect(cleanup).toHaveBeenCalledTimes(1);
+```
+
+- `start()` on an inactive action sets `active` and increments `runId` synchronously; `end()` on an active action clears `active`. Both are no-ops otherwise, and both are `vi.fn()` mocks that resolve with the operation data they receive.
+- `end()` calls the cleanups of the run synchronously, once, last registered first. A cleanup added for a run that is over (another `runId`, or an inactive action) runs at once. The returned remover drops a cleanup that has not run. A throwing cleanup is logged with `console.error` and the others still run.
+- `addRunCleanup` is a `vi.fn()` too, so a spec can assert what was registered: `expect(action.addRunCleanup).toHaveBeenCalledWith(1, expect.any(Function))`.
 
 ### eventbus-factory.ts
 
@@ -484,6 +504,22 @@ test('given a pending init, when the last source fails, then init() rejects', as
 
 See `src/test/unit/timelineproviders/position-sources/video-position-source.spec.ts` for the full set.
 
+### GSAP
+
+Specs of tween code run against the real `gsap` package (a devDependency) under jsdom. No ticker is needed: a paused timeline renders synchronously on `totalTime()`. Do not mock `gsap` in `src/test/setup.ts`. Only specs about a missing or still loading GSAP mock the import, in files of their own (`src/test/unit/operation/load-gsap-missing.spec.ts`, `src/test/integration/gsap-missing.spec.ts`). The four DOM-free specs and `src/test/published/optional-gsap.spec.ts` mock `gsap` to throw.
+
+Fixtures:
+
+- `gsap-factory.ts`: `createRecordingTweenLayer()` records what the tween registry asks of a layer. `createFakeFlip()` stands in for GSAP's Flip plugin, which needs layout: it records what the elements looked like (class, inline style, text, parent, connected) at every `getState` and `from` call, and `from` returns an animation that records `progress` and `kill` and only completes when the code under test finishes it. `createStubJumpEngine(roots)` is an engine for the Flip recipe that emits `jumpStart`, `jumpEnd` and `destroyed` and delivers frames when the spec says so.
+- `gsap-example-configurations.ts`: the configurations the README shows. Keep both equal; `src/test/unit/lint/gsap-examples.spec.ts` lints and validates them.
+- `tween-engine-factory.ts`: `createTweenConfiguration()` and a harness for real engines with `tween` and `runChoreography` actions (`src/test/integration/gsap-tween.spec.ts`, `gsap-choreography.spec.ts`, `gsap-tween-path-independence.spec.ts`; `GSAP_PATH_RUNS` and `GSAP_PATH_SEED` override that property test and the one in `src/test/unit/util/gsap/choreography-path-independence.spec.ts`).
+
+The Flip recipe (`src/recipes/gsap/flip-jumps.ts`) is tested with the fake Flip, against the stub engine in unit specs and against factory-built engines with the manual frame scheduler in `src/test/integration/gsap-flip-jumps.spec.ts`. `flip-inline-styles.spec.ts` runs it with the real Flip under jsdom, for the inline styles only. What a real flip looks like is for the browser checklist.
+
+Leak check: `gsap.globalTimeline.getChildren()` is empty after an action ended and after the engine was destroyed.
+
+jsdom limits: computed transforms are not matrices, so a tween on an element with an authored inline `transform` can do nothing, unless it is written as `matrix(...)`. Leave such cases to the browser checklist (`specs/010-gsap-integration/browser-checklist.md`). jsdom shortens `translate(25px, 0px)` to `translate(25px)`, and a reverted element can keep an empty `style=""`.
+
 ### Display frames (frame scheduler)
 
 Code that draws at display rate (the `FrameClock` in `src/util/frame-clock.ts`, and the engine frame API built on it) takes its animation frames from an `IFrameScheduler` (`requestFrame`/`cancelFrame`) instead of calling `requestAnimationFrame` itself. Pass a manual scheduler from `src/test/fixtures/frame-scheduler-factory.ts`, so no global is stubbed and every frame runs exactly when the test says:
@@ -537,6 +573,7 @@ expect(services.requestFrame).not.toHaveBeenCalled();
 - `requestFrame` only records calls (it is a `vi.fn`); no frame follows. Call `emitFrame` yourself to play the `'invalidate'` frame the engine would deliver.
 - `getParameterRegistry()` returns one real `ParameterRegistry` per mock, subscribed through the `onFrame` mock, so `emitFrame` drives its bindings (`register` a target, `bind` with `createMockTimelineAction` from `action-factory.ts`, then emit a frame with a `positionDelta` and a `duration`). The `currentTimelineUri` option (default `'timeline'`) is what the registry records for each binding and the default `timelineUri` of `emitFrame`.
 - `getRoutes()` returns the `routes` option (default an empty list; pass frozen `IResolvedRoute` objects). `getCurrentRoute()` returns the `currentRoute` option (default `undefined`); change it mid-spec with `services.getCurrentRoute.mockReturnValue(route)` (a controller that follows `timeline-route-change` reads it again, so set it before broadcasting). `getRouteHref(name)` returns the `routeHashPrefix` option (default `'#/'`) plus the name, without checking it. `navigateToRoute` only records calls (it is a `vi.fn` returning `undefined`); it neither checks the name nor navigates, so assert on its calls, for example `expect(services.navigateToRoute).toHaveBeenCalledWith('appendix', {history: 'push'})`.
+- `getPosition()` returns the `position` option (default 0) until the first `emitFrame`, which sets it to the position of the delivered frame before the handlers run (0 when you leave `position` out). The helper `services.dispose()` runs the `onDispose` callbacks once, in registration order, and logs one that throws; unlike the real services, the mock keeps answering afterwards.
 
 Do not hand-roll an `onFrame` mock or wire a real engine to test a controller's frame handler; `emitFrame` already follows the engine's ordering and change filter.
 

@@ -44,11 +44,7 @@ export interface IReplaceTextOperationData {
  * Text transformation type.
  */
 export type TextTransformation =
-  | 'uppercase'
-  | 'lowercase'
-  | 'capitalize'
-  | 'titlecase'
-  | 'trim';
+  'uppercase' | 'lowercase' | 'capitalize' | 'titlecase' | 'trim';
 
 /**
  * Operation data for formatText operation.

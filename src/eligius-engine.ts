@@ -38,6 +38,7 @@ import type {
   IEngineEventSubscriptionOptions,
   IFrameScheduler,
   IFrameSubscriptionOptions,
+  IJump,
   INavigateOptions,
   IOperationPathEntry,
   ITimelineProviderInfo,
@@ -312,6 +313,11 @@ function createSignal(): ISignal {
 interface IRouteUpdate {
   readonly cause: TRouteChangeCause;
   readonly history: TRouteHistoryMode;
+  /**
+   * Cause `'navigate'`: the route navigated to, for the jump events and the
+   * reachability check of a route on another timeline
+   */
+  readonly route?: IResolvedRoute;
 }
 
 /** The route update of a public `seek()` */
@@ -345,8 +351,6 @@ interface ISwitchOptions extends IRouteUpdate {
    * later pause() or stop() changes it, and the navigation does not play.
    */
   readonly haltToken?: number;
-  /** Mode `'navigate'`: the route navigated to, for the reachability check */
-  readonly route?: IResolvedRoute;
 }
 
 /** The options of a public `switchTimeline()` */
@@ -362,6 +366,12 @@ interface ISeekStep {
   duration: number;
   /** Settles when the seek's starts have begun */
   reconciled: Promise<void>;
+  /** The jump `jumpStart` announced; `_finishSeek` ends it */
+  jump: IJump;
+  /** `_switchCount` when the seek ran, see `_isCutOffBySwitch` */
+  switchCount: number;
+  /** Resolves when a switch begins to leave the timeline after the seek ran */
+  switchStarted: Promise<void>;
 }
 
 /**
@@ -522,18 +532,46 @@ export class EligiusEngine implements IEligiusEngine {
   /** Position updates are ignored while a seek is in progress */
   private _seekDepth = 0;
   /**
-   * Seeks called and not settled yet (completed, superseded or destroyed).
-   * Frames are held while it is above 0: `seekComplete` waits for the end
-   * operations of the actions the seek ended while a clocked source already
-   * runs at the target.
+   * Seeks (of `seek()` and of a `navigate()` on the current timeline) that
+   * are moving the position: from directly before `seekStart` until
+   * `_finishSeek` has settled, or until the seek gives up after
+   * `seekStart`. Frames are held while it is above 0: `seekComplete` waits
+   * for the end operations of the actions the seek ended while a clocked
+   * source already runs at the target. A seek that is still queued, or that
+   * returns before `seekStart`, is not counted.
    */
   private _pendingSeeks = 0;
+  /**
+   * The `seek()` and `navigate()` calls that have not settled yet, queued
+   * ones included. Holds no frames by itself; see {@link _uncommittedSeek}.
+   */
+  private _unsettledSeeks = 0;
+  /**
+   * True while the source stands at the target of a seek that was superseded
+   * after the source moved and before the position was committed: no action
+   * was reconciled for that position. Frames are held until the seek,
+   * navigation or switch that follows commits a position, a `stop()` resets
+   * the source, or no `seek()` or `navigate()` call is left unsettled
+   * (the superseding command rejected or gave up), so the hold always ends.
+   */
+  private _uncommittedSeek = false;
   /**
    * True from the deactivation of the previous source until `timelineChange`
    * (or until a switch gives up). Frames are held meanwhile, so none reports
    * the old timeline at its reset position.
    */
   private _switching = false;
+  /**
+   * The number of switches that started to leave their timeline. A seek whose
+   * end operations are still running compares it, see `_isCutOffBySwitch`.
+   */
+  private _switchCount = 0;
+  /**
+   * Resolved when a switch begins to leave the timeline: ends the wait of the
+   * last seek for its end operations. One per seek, because a promise that
+   * lives as long as the engine would collect a reaction for every seek.
+   */
+  private _seekCutOff: ISignal | undefined;
   /**
    * The duration a clocked source reported at its `'end'` boundary, until it
    * loops, activates again, or a seek, stop, switch or pause follows. While
@@ -642,6 +680,14 @@ export class EligiusEngine implements IEligiusEngine {
    * route. Lets a position update inside the same route skip the search.
    */
   private _routeIndex = -1;
+  /** The id of the last jump announced with `jumpStart` */
+  private _jumpCount = 0;
+  /**
+   * The jumps announced with `jumpStart` whose `jumpEnd` has not been
+   * emitted yet. {@link _endJump} removes a jump before it emits, so a jump
+   * ends once; `destroy()` clears it.
+   */
+  private _openJumps: Set<IJump> = new Set();
 
   // ─────────────────────────────────────────────────────────────────────────
   // STATE (synchronous reads) - IEligiusEngine interface
@@ -982,21 +1028,54 @@ export class EligiusEngine implements IEligiusEngine {
   }
 
   /**
-   * True while a seek or a timeline switch is in progress: the position the
-   * source reports then does not match the actions that run.
+   * True while the position the source reports does not match the actions
+   * that were dispatched or reconciled for it: a seek is moving the position
+   * (from `seekStart` until it has settled), a source is seeking, a switch
+   * has deactivated the previous source and not announced the new timeline
+   * yet, or a superseded seek left the source at a position nothing was
+   * reconciled for. A command that is only queued, a source that is still
+   * initialising and a source that is activating hold nothing: the timeline
+   * on screen keeps its frames meanwhile.
    */
   private _isHoldingFrames(): boolean {
-    return this._pendingSeeks > 0 || this._seekDepth > 0 || this._switching;
+    return (
+      this._pendingSeeks > 0 ||
+      this._seekDepth > 0 ||
+      this._switching ||
+      this._uncommittedSeek
+    );
   }
 
   /**
-   * Called when a seek settles or a switch ends: delivers a frame cause that
-   * a hold kept pending while the clock was idle.
+   * Called whenever a hold may have ended (a seek settled or gave up, a
+   * switch ended, a `seek()` or `navigate()` call settled): delivers a
+   * frame cause that a hold kept pending while the clock was idle.
    */
   private _releaseFrameHold(): void {
     if (!this._isHoldingFrames()) {
       this._frameClock?.releaseHold();
     }
+  }
+
+  /**
+   * Ends the frame hold of one seek, started in `_seekSourceAndReconcile`.
+   */
+  private _endSeekHold(): void {
+    this._pendingSeeks--;
+    this._releaseFrameHold();
+  }
+
+  /**
+   * Called when a `seek()` or `navigate()` call has settled, however it
+   * ended. Once none is left, nothing can commit the position a superseded
+   * seek left behind, so that hold ends too.
+   */
+  private _settleSeekCall(): void {
+    this._unsettledSeeks--;
+    if (this._unsettledSeeks === 0) {
+      this._uncommittedSeek = false;
+    }
+    this._releaseFrameHold();
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -1105,6 +1184,8 @@ export class EligiusEngine implements IEligiusEngine {
     this._playToken++;
     const token = this._bumpPositionToken();
     this._endedAt = undefined;
+    // the source is reset: a superseded seek's position is gone with it
+    this._uncommittedSeek = false;
     source.deactivate();
     this._lastPosition = -1;
     this._cancelPendingStarts();
@@ -1128,18 +1209,27 @@ export class EligiusEngine implements IEligiusEngine {
    * end operations. A later `seek()` or `stop()` supersedes this one: it
    * then resolves with the position at that moment without emitting
    * `seekComplete`, and its starts that had not run yet are dropped. When a
-   * `switchTimeline()` replaces the timeline before the seek's starts have
-   * begun, it resolves with the new timeline's position, also without
-   * emitting `seekComplete`.
+   * `switchTimeline()` leaves the timeline before the seek's starts have
+   * begun, it resolves with the position at that moment (the new timeline's
+   * once that is current), also without emitting `seekComplete`.
    *
-   * Display frames ({@link onFrame}) are held from this call until the seek
-   * settles. A seek that emits `seekComplete` then delivers one frame with
-   * cause `seek` at the target, also while paused.
+   * Display frames ({@link onFrame}) are held from `seekStart` until the
+   * seek settles, so not while the seek waits for transport commands called
+   * earlier. A seek that emits `seekComplete` then delivers one frame with
+   * cause `seek` at the target, also while paused. When the seek is
+   * superseded after its source moved and before the actions were reconciled
+   * for the target, frames stay held until the command that superseded it
+   * has committed a position, stopped the timeline or settled.
    *
    * Once the source has reached the target, {@link currentRoute} follows it:
    * a different route emits `routeChange` (cause `seek`, history `replace`)
    * before the actions are reconciled, so before `seekComplete`. A superseded
    * seek that did not reach its target changes no route.
+   *
+   * A seek that moves the position is a jump: `jumpStart` is emitted directly
+   * before `seekStart`, while nothing has changed yet, and `jumpEnd` after
+   * `time` (completed), or when the seek was superseded or its source failed
+   * to seek (not completed). See {@link IJump}.
    *
    * @param position - Target position in seconds
    * @returns Actual position after seek
@@ -1157,38 +1247,61 @@ export class EligiusEngine implements IEligiusEngine {
     // Starts still waiting (including those of a seek this one supersedes)
     // are replaced by this seek's reconciliation.
     this._cancelPendingStarts();
-    // Frames are held until this seek settles, however it ends.
-    this._pendingSeeks++;
-    this._endedAt = undefined;
+    // Frames are not held yet: the hold starts with seekStart, when the
+    // task runs (see _seekSourceAndReconcile).
+    this._unsettledSeeks++;
     return this._schedule(() => this._seekSourceAndReconcile(position, token))
       .then(step => (step ? this._finishSeek(step, token) : this.position))
-      .finally(() => {
-        this._pendingSeeks--;
-        this._releaseFrameHold();
-      });
+      .finally(() => this._settleSeekCall());
   }
 
   /**
    * The part of a seek after `_seekSourceAndReconcile`: waits for the starts
    * to begin (unless superseded), then emits `seekComplete`, requests the
-   * `'seek'` frame and emits `time`. The caller releases the frame hold.
+   * `'seek'` frame and emits `time` and `jumpEnd` (completed). A seek that
+   * was superseded, or whose timeline a switch left, emits `jumpEnd` (not
+   * completed) only. Ends the frame hold of the seek, however it settles.
    *
    * @returns The position after the seek
    */
   private async _finishSeek(step: ISeekStep, token: number): Promise<number> {
-    await this._waitUnlessSuperseded(step.reconciled, token);
-    if (!this._destroyed && step.source !== this._activePositionSource) {
-      // A switchTimeline() took over: the seeked timeline is gone.
-      return this.position;
+    try {
+      // A switch does not wait for the end operations of this seek. It ends
+      // the wait, or the hold would freeze the frames of the new timeline
+      // until those operations have finished.
+      await this._waitUnlessSuperseded(
+        Promise.race([step.reconciled, step.switchStarted]),
+        token
+      );
+      if (!this._destroyed && this._isCutOffBySwitch(step)) {
+        return this.position;
+      }
+      const finalPosition = step.source.getPosition();
+      if (!this._isSuperseded(token)) {
+        this._emitter.emit('seekComplete', finalPosition, step.duration);
+        // delivered once this seek's hold is released below
+        this._frameClock?.request('seek');
+        this._emitter.emit('time', finalPosition);
+        this._endJump(step.jump, true);
+      }
+      return finalPosition;
+    } finally {
+      // Superseded, or a switch left the timeline: the jump gave up. Does
+      // nothing for a jump that ended above.
+      this._endJump(step.jump, false);
+      this._endSeekHold();
     }
-    const finalPosition = step.source.getPosition();
-    if (!this._isSuperseded(token)) {
-      this._emitter.emit('seekComplete', finalPosition, step.duration);
-      // delivered once this seek's hold is released by the caller
-      this._frameClock?.request('seek');
-      this._emitter.emit('time', finalPosition);
-    }
-    return finalPosition;
+  }
+
+  /**
+   * Whether a timeline switch began to leave the timeline after the seek
+   * reached its target. The switch resets the source and drops the starts of
+   * the seek at once, but it only replaces the source when the end operations
+   * of the timeline have finished, and a later switch may come back to it: so
+   * the source does not tell.
+   */
+  private _isCutOffBySwitch(step: ISeekStep): boolean {
+    return step.switchCount !== this._switchCount;
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -1222,22 +1335,35 @@ export class EligiusEngine implements IEligiusEngine {
    *
    * When the task runs, a route on the current timeline is a seek. The
    * route is committed before the actions are reconciled, so the event
-   * order is `seekStart`, `routeChange`, `seekComplete`, `time`, and source
-   * ticks that arrive while slow end operations settle do not announce the
-   * route again. Navigating to the current route rewinds to its start
-   * without a `routeChange`, and an active action covering the start is not
-   * restarted.
+   * order is `jumpStart`, `seekStart`, `routeChange`, `seekComplete`, `time`,
+   * `jumpEnd`, and source ticks that arrive while slow end operations settle
+   * do not announce the route again. Navigating to the current route rewinds
+   * to its start without a `routeChange` (the jump events are emitted, with
+   * kind `'navigate'` and the route name, see {@link IJump}), and an active
+   * action covering the start is not restarted.
    *
    * A route on another timeline is a timeline switch: once the new
    * timeline's source has initialised and the route is known to be
-   * reachable, the current timeline is deactivated and its actions ended,
+   * reachable, `jumpStart` is emitted (kind `'navigate'`, with the route
+   * name), the current timeline is deactivated and its actions ended,
    * the new source is seeked to the route (also to 0, when it was left
    * elsewhere), `timelineChange` and then `routeChange` are emitted, the
-   * actions covering the route are started, and the new source is
-   * activated only when the engine was playing or with `options.play`. A
-   * switch that has started is
+   * actions covering the route are started, `jumpEnd` is emitted, and the
+   * new source is activated only when the engine was playing or with
+   * `options.play`. A switch that has started is
    * not superseded by a later navigation: it completes, reports its own
    * route, and the later navigation runs after it.
+   *
+   * Display frames ({@link onFrame}) are held only while the position
+   * moves. On the current timeline that is from `seekStart` until the seek
+   * has settled, like {@link seek}; the `seek` frame at the route is then
+   * delivered, also when the activation that `options.play` asks for has
+   * not resolved yet. For a route on another timeline it is from the
+   * deactivation of the current timeline until `timelineChange`, like
+   * {@link switchTimeline}. Frames are not held while the navigation waits
+   * in the queue, while the new timeline's source initialises (the current
+   * timeline keeps playing and drawing meanwhile), or while a source
+   * activates.
    *
    * Never await it from an operation or an init action: the navigation
    * waits for the running transport command, which waits for that
@@ -1300,23 +1426,23 @@ export class EligiusEngine implements IEligiusEngine {
     // Starts still waiting (including those of a seek this one supersedes)
     // are replaced by this navigation's reconciliation.
     this._cancelPendingStarts();
-    // Frames are held until this navigation settles, however it ends.
-    this._pendingSeeks++;
+    // Frames are not held yet, and a natural end keeps showing its
+    // duration: the hold starts when the task moves the position (seekStart
+    // on this timeline, the deactivation of this timeline for another one).
+    this._unsettledSeeks++;
     this._pendingNavigations++;
     const push = switchOptions.history === 'push';
     if (push) {
       this._pendingPushNavigations++;
     }
-    this._endedAt = undefined;
     return this._schedule(() =>
       this._navigate(route, token, playToken, switchOptions)
     ).finally(() => {
-      this._pendingSeeks--;
       this._pendingNavigations--;
       if (push) {
         this._pendingPushNavigations--;
       }
-      this._releaseFrameHold();
+      this._settleSeekCall();
     });
   }
 
@@ -1369,6 +1495,8 @@ export class EligiusEngine implements IEligiusEngine {
     if (!step) {
       return;
     }
+    // The frame hold of the seek ends here, before the activation: the
+    // 'seek' frame at the route does not wait for a slow activate().
     await this._finishSeek(step, token);
     // A source that ended naturally after navigate() was called while
     // playing (the call came from its end callback) plays on from the route,
@@ -1442,6 +1570,16 @@ export class EligiusEngine implements IEligiusEngine {
    * reconciliation still running, or undefined when the seek did not happen.
    * The route at the target is updated before the reconciliation starts, so
    * no position update dispatched while it settles reports the route first.
+   *
+   * The frame hold of the seek starts here, directly before `seekStart`: a
+   * seek that returns earlier holds nothing. A returned step keeps the hold
+   * until `_finishSeek` ends it; when no step is returned (superseded while
+   * the source seeked, or the source failed to seek) it has ended already.
+   *
+   * The jump starts here too: `jumpStart` is emitted directly before the
+   * hold and `seekStart`, while the source and the actions are untouched. A
+   * returned step carries the jump for `_finishSeek` to end; when no step is
+   * returned after `jumpStart`, `jumpEnd` (not completed) was emitted.
    */
   private async _seekSourceAndReconcile(
     position: number,
@@ -1458,22 +1596,116 @@ export class EligiusEngine implements IEligiusEngine {
       return undefined;
     }
 
-    this._emitter.emit('seekStart', position, currentPosition, duration);
-    this._cancelPendingStarts();
-
-    await this._seekSource(source, position);
+    const navigating = route.cause === 'navigate';
+    const jump = this._startJump(
+      navigating ? 'navigate' : 'seek',
+      currentPosition,
+      this._currentTimelineUri,
+      position,
+      navigating ? route.route?.name : undefined
+    );
     if (this._isSuperseded(token)) {
+      // A jumpStart listener destroyed the engine, or called seek(),
+      // navigate() or stop(): nothing was touched, so nothing is seeked.
+      this._endJump(jump, false);
       return undefined;
     }
-    // The seek target is reconciled below; the position update the source
-    // emits for it (now, or when it resumes) must not dispatch actions again.
-    this._lastPosition = position;
-    this._updateRoute(position, route.cause, route.history);
-    const reconciled = this._reconcileActions(
-      this._currentTimelineUri,
-      position
-    );
-    return {source, duration, reconciled};
+
+    // The position moves from here on. A natural end stops showing its
+    // duration now, not at the call: until this point the timeline rested.
+    this._pendingSeeks++;
+    this._endedAt = undefined;
+    let step: ISeekStep | undefined;
+    try {
+      this._emitter.emit('seekStart', position, currentPosition, duration);
+      this._cancelPendingStarts();
+
+      await this._seekSource(source, position);
+      if (this._isSuperseded(token)) {
+        // The source may stand at the target, with the actions of the
+        // previous position. Another seek() or navigate() call is unsettled
+        // (the one that superseded this seek): frames stay held until it
+        // commits a position or settles. After a stop() or destroy() none
+        // is needed: the source was reset, or no frame is delivered.
+        this._uncommittedSeek =
+          !this._destroyed && isSeekable(source) && this._unsettledSeeks > 1;
+        return undefined;
+      }
+      // The seek target is reconciled below; the position update the source
+      // emits for it (now, or when it resumes) must not dispatch actions
+      // again.
+      this._lastPosition = position;
+      this._uncommittedSeek = false;
+      this._updateRoute(position, route.cause, route.history);
+      const reconciled = this._reconcileActions(
+        this._currentTimelineUri,
+        position
+      );
+      this._seekCutOff = createSignal();
+      step = {
+        source,
+        duration,
+        reconciled,
+        jump,
+        switchCount: this._switchCount,
+        switchStarted: this._seekCutOff.promise,
+      };
+      return step;
+    } finally {
+      if (!step) {
+        // superseded while the source seeked, or the source failed to seek
+        this._endJump(jump, false);
+        this._endSeekHold();
+      }
+    }
+  }
+
+  /**
+   * Creates the next jump from the current timeline and emits `jumpStart`.
+   * Called while nothing has changed yet. A listener may destroy the engine
+   * or call a transport command: the caller checks that afterwards and ends
+   * the jump with {@link _endJump} whatever happens.
+   *
+   * @param kind - What moves the position
+   * @param fromPosition - The position of the current source
+   * @param toTimelineUri - The timeline the jump goes to
+   * @param toPosition - The position the jump goes to
+   * @param routeName - The route navigated to, for kind `'navigate'`
+   * @returns The frozen jump
+   */
+  private _startJump(
+    kind: IJump['kind'],
+    fromPosition: number,
+    toTimelineUri: string,
+    toPosition: number,
+    routeName?: string
+  ): IJump {
+    const jump: IJump = Object.freeze({
+      id: ++this._jumpCount,
+      kind,
+      fromTimelineUri: this._currentTimelineUri,
+      fromPosition,
+      toTimelineUri,
+      toPosition,
+      ...(routeName === undefined ? undefined : {routeName}),
+    });
+    this._openJumps.add(jump);
+    this._emitter.emit('jumpStart', jump);
+    return jump;
+  }
+
+  /**
+   * Emits `jumpEnd` for a jump that {@link _startJump} announced: at most
+   * once per jump, and never after `destroy()`.
+   *
+   * @param jump - The jump to end
+   * @param completed - Whether the jump reached its target
+   */
+  private _endJump(jump: IJump, completed: boolean): void {
+    if (!this._openJumps.delete(jump) || this._destroyed) {
+      return;
+    }
+    this._emitter.emit('jumpEnd', jump, completed);
   }
 
   private _isSuperseded(positionToken: number) {
@@ -1537,6 +1769,15 @@ export class EligiusEngine implements IEligiusEngine {
    * route at the start position (undefined when it has none there); a
    * different route emits `routeChange` (cause `switch`, history `replace`)
    * before the actions covering that position are started.
+   *
+   * A switch that leaves the current timeline is a jump (kind `'switch'`):
+   * `jumpStart` is emitted once the new timeline's source has initialised,
+   * directly before the current timeline is deactivated, and `jumpEnd` when
+   * the actions covering the start position have been started, before
+   * playback starts. `jumpEnd` reports not completed when the new source
+   * failed to seek, or when a `seek()`, `navigate()` or `stop()` was called
+   * while the current timeline's end operations were still running. See
+   * {@link IJump}.
    *
    * @param uri - Timeline URI to switch to
    * @param position - Optional starting position
@@ -1617,22 +1858,47 @@ export class EligiusEngine implements IEligiusEngine {
       this._assertRouteReachable(options.route, source);
     }
 
+    // The jump starts here, while the current timeline is untouched: its
+    // source stands where it was and none of its actions was ended.
+    const jump = this._startJump(
+      navigating ? 'navigate' : 'switch',
+      previousSource.getPosition(),
+      timelineConfig.uri,
+      position,
+      navigating ? options.route?.name : undefined
+    );
+    if (this._destroyed) {
+      // a jumpStart listener destroyed the engine
+      return;
+    }
+
     const previousUri = this._currentTimelineUri;
     // Frames are held until timelineChange: none may show the old timeline
     // at its reset position, or the new one before it is seeked. The clock
     // runs again when the new source activates.
     this._switching = true;
+    this._switchCount++;
+    this._seekCutOff?.resolve();
+    this._seekCutOff = undefined;
     this._endedAt = undefined;
+    // the previous source is reset: a superseded seek's position goes with it
+    this._uncommittedSeek = false;
     this._frameClock?.setRunning(false);
-    let target: number;
+    // Whether the old timeline's end operations finished before the new
+    // timeline took over. A seek(), navigate() or stop() called meanwhile
+    // cuts that wait short: the switch goes on, but those operations may
+    // still be running, so its jump has not completed.
+    let endsSettled = false;
     try {
       previousSource.deactivate();
       this._lastPosition = -1;
       this._cancelPendingStarts();
-      await this._waitUnlessSuperseded(
-        this._endActiveActionsReporting(previousUri),
-        this._positionToken
-      );
+      const ends = this._endActiveActionsReporting(previousUri);
+      // registered before the wait below, so it has run when the wait is over
+      void ends.then(() => {
+        endsSettled = true;
+      });
+      await this._waitUnlessSuperseded(ends, this._positionToken);
       if (this._destroyed) {
         return;
       }
@@ -1642,9 +1908,10 @@ export class EligiusEngine implements IEligiusEngine {
       this._activePlaylist = providerInfo.playlist;
       this._currentTimelineUri = timelineConfig.uri;
       source.loop = timelineConfig.loop;
+      this._passRoutePositions(source, timelineConfig.uri);
       this._activePlaylist?.selectItem(timelineConfig.uri);
 
-      target = source.getPosition();
+      let target = source.getPosition();
       if (navigating) {
         // The route position was checked above. A source left mid-way
         // earlier is rewound, also to 0.
@@ -1676,19 +1943,25 @@ export class EligiusEngine implements IEligiusEngine {
       this._switching = false;
       this._emitter.emit('timelineChange', timelineConfig.uri);
       this._frameClock?.request('switch');
+
+      // Start the actions covering the start position here, so the position
+      // update that activation emits does not dispatch them a second time.
+      this._lastPosition = target;
+      this._updateRoute(target, options.cause, options.history);
+      await this._reconcileActions(timelineConfig.uri, target);
+      // The starts have begun; the source is activated after this. Emits
+      // nothing when the engine was destroyed meanwhile.
+      this._endJump(jump, endsSettled);
     } finally {
       // the switch gave up early (destroyed, or the source seek failed)
       if (this._switching) {
         this._switching = false;
         this._releaseFrameHold();
       }
+      // Not completed. Does nothing for a jump that ended above, or after
+      // destroy().
+      this._endJump(jump, false);
     }
-
-    // Start the actions covering the start position here, so the position
-    // update that activation emits does not dispatch them a second time.
-    this._lastPosition = target;
-    this._updateRoute(target, options.cause, options.history);
-    await this._reconcileActions(timelineConfig.uri, target);
 
     if (!this._mayPlay(playToken, options)) {
       return;
@@ -1805,6 +2078,10 @@ export class EligiusEngine implements IEligiusEngine {
     this._activeContainerProvider = providerSettings.containerProvider;
     this._activePlaylist = providerSettings.playlist;
     providerSettings.positionSource.loop = firstTimeline.loop;
+    this._passRoutePositions(
+      providerSettings.positionSource,
+      firstTimeline.uri
+    );
     // a frame subscribed before init was held for want of a source
     this._releaseFrameHold();
 
@@ -1824,6 +2101,14 @@ export class EligiusEngine implements IEligiusEngine {
     );
     this._emitter.emit('initialized');
     return providerSettings.positionSource;
+  }
+
+  /**
+   * Tells a source where the routes of the timeline it is about to drive are.
+   * Timelines can share a source, so this runs each time one becomes current.
+   */
+  private _passRoutePositions(source: IPositionSource, uri: string) {
+    source.setRoutePositions?.(this._routeTables.get(uri)?.positions ?? []);
   }
 
   private _getProviderInfo(
@@ -2072,6 +2357,9 @@ export class EligiusEngine implements IEligiusEngine {
     this._destroyed = true;
     // Cancels the pending frame and drops every frame subscriber.
     this._frameClock?.destroy();
+    this._uncommittedSeek = false;
+    // no jumpEnd follows a destroy
+    this._openJumps.clear();
     this._playToken++;
     this._bumpPositionToken();
 

@@ -11,6 +11,11 @@ import {
 import type {IOperationMetadata} from '@operation/metadata/types.ts';
 import type {TOperationData} from '@operation/types.ts';
 import {findClosestNames, formatDidYouMean} from '@util/find-closest-names.ts';
+import {
+  findMisplacedTiming,
+  findTweenVarsProblems,
+  hasOwnDuration,
+} from '@util/gsap/tween-vars.ts';
 import {isPlainObject} from '@util/guards/is-plain-object.ts';
 import {
   type IOperationList,
@@ -47,6 +52,11 @@ export interface ILintContext {
    * the option was left out (renderer names are then not checked)
    */
   customRenderers: ReadonlySet<string> | undefined;
+  /**
+   * Names declared through the `customChoreographies` option, `undefined`
+   * when the option was left out (choreography names are then not checked)
+   */
+  customChoreographies: ReadonlySet<string> | undefined;
 }
 
 /**
@@ -84,6 +94,19 @@ const RESERVED_SCOPE_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 const DATA_TARGETS = ['scope', 'operationdata', 'globaldata'];
+
+/** A string the resolver replaces, possibly with an object */
+const PLACEHOLDER_PATTERN = /^(?:config|json|template):/;
+
+/**
+ * Whether the operation data as a whole is a placeholder. The resolver replaces
+ * it by an object the linter does not see, so nothing is certainly missing.
+ */
+function isDataPlaceholder(operationData: unknown): boolean {
+  return (
+    typeof operationData === 'string' && /^(?:config|json):/.test(operationData)
+  );
+}
 
 const identifierPattern = /^[A-Za-z_$][\w$]*$/;
 
@@ -135,8 +158,8 @@ class DataFlow {
     data: Record<string, unknown> | undefined,
     metadata: TMetadata | undefined
   ): void {
-    if (metadata === undefined) {
-      // A custom or unknown operation may add anything
+    if (metadata === undefined || isDataPlaceholder(operation.operationData)) {
+      // A custom or unknown operation, or data from elsewhere, may add anything
       this._unknown = true;
     }
     switch (operation.systemName) {
@@ -244,7 +267,9 @@ export function lintOperationList(
     const isCustom = context.customOperations.has(systemName);
     const hasOwnData = (key: string) =>
       data !== undefined && Object.hasOwn(data, key) && data[key] !== undefined;
-    const isAvailable = (key: string) => flow.has(key) || hasOwnData(key);
+    const hasUnknownData = isDataPlaceholder(operation.operationData);
+    const isAvailable = (key: string) =>
+      hasUnknownData || flow.has(key) || hasOwnData(key);
 
     const reportUnknownRead = (chain: string, head: string, path: string) => {
       if (flow.certain && head !== '' && !isAvailable(head)) {
@@ -326,6 +351,31 @@ export function lintOperationList(
         context,
         report
       );
+    }
+    // A host operation may replace the built-in one and have other rules
+    if (systemName === 'runChoreography' && !isCustom) {
+      lintGsapPlacement(systemName, list, operationPath, report);
+      if (context.customChoreographies !== undefined) {
+        lintChoreographyName(
+          data,
+          dataPath,
+          context.customChoreographies,
+          report
+        );
+      }
+    }
+    if (systemName === 'tween' && !isCustom) {
+      lintGsapPlacement(systemName, list, operationPath, report);
+      const mayReceiveTo = !flow.certain || flow.has('to');
+      lintTween(list, data, mayReceiveTo, dataPath, report);
+      if (flow.certain && !isAvailable('from') && !isAvailable('to')) {
+        report(
+          'E342',
+          'error',
+          dataPath,
+          "tween: needs 'from', 'to' or both, and neither its operation data nor an operation before it in this list provides one."
+        );
+      }
     }
     if (systemName === 'getControllerInstance') {
       const name = data?.systemName;
@@ -576,6 +626,133 @@ function lintNavigateToRoute(
     'error',
     childPath(dataPath, 'routeName'),
     `navigateToRoute: there is no route named '${name}'. ${didYouMean || 'Route names come from routes[].name.'}`
+  );
+}
+
+/**
+ * E340 for `tween` and `runChoreography` outside the start operations of a
+ * timeline action.
+ */
+function lintGsapPlacement(
+  systemName: string,
+  list: IOperationList,
+  operationPath: string,
+  report: TReport
+): void {
+  if (list.owner !== 'timeline') {
+    report(
+      'E340',
+      'error',
+      operationPath,
+      `${systemName}: only works in the start operations of a timeline action, and throws in any other action.`
+    );
+  } else if (list.key !== 'startOperations') {
+    report(
+      'E340',
+      'error',
+      operationPath,
+      `${systemName}: does nothing in the end operations of a timeline action, because its run is over by then. Move it to the start operations.`
+    );
+  }
+}
+
+/**
+ * E321 for a literal choreography name that the host did not declare.
+ */
+function lintChoreographyName(
+  data: Record<string, unknown> | undefined,
+  dataPath: string,
+  customChoreographies: ReadonlySet<string>,
+  report: TReport
+): void {
+  const name = data?.choreography;
+  if (
+    typeof name !== 'string' ||
+    getParsedChain(name) !== null ||
+    PLACEHOLDER_PATTERN.test(name) ||
+    customChoreographies.has(name)
+  ) {
+    return;
+  }
+  const didYouMean = formatDidYouMean(
+    findClosestNames(name, [...customChoreographies])
+  );
+  report(
+    'E321',
+    'error',
+    childPath(dataPath, 'choreography'),
+    `runChoreography: choreography '${name}' is not in the customChoreographies lint option. ${didYouMean || 'Register it under choreographies and add it to customChoreographies.'}`
+  );
+}
+
+/**
+ * E341 for everything in the vars of a tween that is refused whatever element
+ * is animated.
+ *
+ * @param mayReceiveTo - Whether an operation before it may provide `to`
+ */
+function lintTween(
+  list: IOperationList,
+  data: Record<string, unknown> | undefined,
+  mayReceiveTo: boolean,
+  dataPath: string,
+  report: TReport
+): void {
+  for (const key of ['from', 'to']) {
+    const vars = data?.[key];
+    if (
+      vars === undefined ||
+      (typeof vars === 'string' &&
+        (getParsedChain(vars) !== null || PLACEHOLDER_PATTERN.test(vars)))
+    ) {
+      continue;
+    }
+    for (const {path, message} of findTweenVarsProblems(vars, key)) {
+      // The path starts with `from` or `to`, as in the message at run time
+      report(
+        'E341',
+        'error',
+        `${dataPath}.${path}`,
+        `tween: ${path}: ${message}`
+      );
+    }
+  }
+  if (data?.to !== undefined) {
+    for (const {path, message} of findMisplacedTiming(data.from)) {
+      report(
+        'E341',
+        'error',
+        `${dataPath}.${path}`,
+        `tween: ${path}: ${message}`
+      );
+    }
+  }
+
+  const timingKey = data?.to === undefined ? 'from' : 'to';
+  const timing = data?.[timingKey];
+  if (
+    list.openEnded &&
+    list.key === 'startOperations' &&
+    (timingKey === 'to' || !mayReceiveTo) &&
+    isPlainObject(timing) &&
+    !hasOwnDuration(timing) &&
+    !mayHoldDurations(timing.keyframes)
+  ) {
+    report(
+      'E341',
+      'error',
+      childPath(dataPath, timingKey),
+      `tween: the action has no end, so the tween needs a ${timingKey}.duration in seconds`
+    );
+  }
+}
+
+/** A string can be a property chain to keyframes that have durations */
+function mayHoldDurations(keyframes: unknown): boolean {
+  return (
+    typeof keyframes === 'string' ||
+    (Array.isArray(keyframes) &&
+      keyframes.some(frame => typeof frame === 'string'))
   );
 }
 

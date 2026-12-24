@@ -408,6 +408,27 @@ engine.on('error', error => console.error(error.message)); // EngineActionError:
 unsubscribe();
 ```
 
+#### Jump events
+
+Two events bracket every jump of the position, so host code can compare the screen before and after it:
+
+| Event | Arguments | When |
+|---|---|---|
+| `jumpStart` | `jump` | a `seek()`, a `navigate()` or a timeline switch is about to happen; the DOM is still as it was |
+| `jumpEnd` | `jump`, `completed` | that jump is over: it reached its target (`true`) or gave up (`false`) |
+
+`jump` is a frozen `IJump`: `id`, `kind` (`'seek'`, `'navigate'` or `'switch'`), `fromTimelineUri`, `fromPosition`, `toTimelineUri`, `toPosition` and, for a navigation, `routeName`.
+
+**The guarantee:** every `jumpStart` is followed by exactly one `jumpEnd` with the same object, unless the engine is destroyed first. A jump that supersedes another one may start before the superseded one ends.
+
+- A seek, and a navigation to a route on the current timeline (also to the current route), emit `jumpStart` directly before `seekStart` and `jumpEnd` after `time`.
+- A timeline switch (`switchTimeline()`, `request-timeline-uri`, a keyboard timeline switch) and a navigation to a route on another timeline emit `jumpStart` before the current timeline is left, and `jumpEnd` once the start operations at the target have begun.
+- With `completed` `true` the end operations of the actions the jump left have finished. Start operations are not awaited, and neither are end operations that an earlier, superseded jump left running.
+
+**Not a jump:** playback, a loop wrap, `pause()`, `stop()`, a position source that moves by itself (scrolling, keyboard steps), a seek or navigation that does nothing (an invalid position or one beyond the duration, a call superseded before its turn), a switch to the current timeline, and a switch that fails before it leaves the current timeline.
+
+The two events are not forwarded to the eventbus.
+
 ### Engine Properties
 
 The engine exposes read-only properties:
@@ -677,7 +698,7 @@ The rest is the same for all three forms. Each anchor has the href `services.get
 |---|---|
 | `RafPositionSource` | Ticks every 100 ms; a route crossed by playback is announced on the tick that starts its action. `navigate` is exact. |
 | `VideoPositionSource` | The duration is only checked at run time: a route past the media duration makes `navigate` reject without changing anything. A `navigate` while the video is inactive sets `currentTime` and resolves after `seeked`. A playing engine that navigates to a video timeline reaches and announces the route before `play()`; when the browser blocks autoplay, `navigate` rejects with `NotAllowedError` and the engine stays stopped at the route. Deep links never autoplay. While playing, `timeupdate` fires about 4 times a second, so a route crossed by playback is announced up to about 250 ms late. |
-| `ScrollPositionSource` | `navigate` scrolls the element at once (top = position * (scrollHeight - clientHeight) / duration), also while stopped. Without layout nothing scrolls, but the position stays on the route, also after `start()`, until the user scrolls. Every user scroll across a route is `'playback'`, so it replaces the history entry. |
+| `ScrollPositionSource` | `navigate` scrolls the element at once (top = position * (scrollHeight - clientHeight) / duration), also while stopped. Without layout nothing scrolls, but the position stays on the route, also after `start()`, until the user scrolls. Every user scroll across a route is `'playback'`, so it replaces the history entry. An offset within one pixel of a route counts as exactly that route, so CSS `scroll-snap` points at the routes work although browsers round the offset. |
 | `KeyboardStepSource` | `navigate` only stores the position. After `start()`, the first key press is reconciled like a seek, so actions that start and end inside that one step are skipped. Key steps across a route are `'playback'` (replace). |
 
 `specs/009-routing/browser-checklist.md` lists the checks to run by hand in Chrome, Firefox and Safari, against the page `specs/009-routing/browser-check/index.html`.
@@ -747,8 +768,9 @@ Frames arrive on animation frames, never synchronously from a transport call. Tr
 | **play** (`start()`, autoplay success) | After the timeline activates: one `'start'` frame, `playing: true`, `deltaTime: 0`, `jump` only when the timeline activated at a position other than the last delivered frame's (the frame itself is read a little later, so its `positionDelta` is the movement since activation). Then one `'frame'` per animation frame, with `deltaTime` capped at `maxFrameDelta`. A rejected activation delivers nothing. | Continuous. Progress can run ahead of the start operations, which dispatch does not await. |
 | **pause** | RAF and video stop at the exact position (below the duration). The engine dispatches up to it and emits `'time'`, then `'pause'`. One `'pause'` frame at `engine.position`, `playing: false`, `jump: false`. Then idle. | Frozen at `engine.position`. |
 | **resume** | The source reports the paused position again, so nothing is dispatched twice. A `'start'` frame with `jump: false`, `deltaTime: 0`. Playback continues from the paused position. | Continuous, no jump. |
-| **seek** forward or backward (playing or paused) | Held from the `seek()` call until the seek settles, including asynchronous end operations and the video `'seeked'`. One `'seek'` frame at the target: `jump: true`, `deltaTime: 0`, `positionDelta: 0`. When playing, frames continue from the target. A superseded seek delivers no frame of its own; the seek, stop or switch that replaced it delivers its own. | Jumps to the value at the target. |
-| **switchTimeline** | Held from the deactivation of the old timeline until `timelineChange`, so no frame shows the old timeline at 0. One `'switch'` frame with the new `timelineUri` at the target, `jump: true`. Then `'start'` once the new timeline activates (a switch starts playback). A `pause()` before the activation leaves only the `'switch'` frame. | Names resolve on the new timeline. |
+| **seek** forward or backward (playing or paused), and **navigate** to a route on the current timeline | Held from `seekStart` until the seek settles, including asynchronous end operations and the video `'seeked'`. Not held while the command waits for transport commands called earlier: frames continue until `seekStart`. One `'seek'` frame at the target: `jump: true`, `deltaTime: 0`, `positionDelta: 0`. When playing, frames continue from the target. A navigation with `play` does not keep the `'seek'` frame waiting for a slow activation (a video `play()`): it is delivered at the route, and `'start'` follows once the timeline plays. A superseded seek delivers no frame of its own; the seek, stop or switch that replaced it delivers its own. When it was superseded after its source had moved, frames stay held until that command has committed a position, stopped the timeline or settled. | Jumps to the value at the target. |
+| **switchTimeline** | Not held while the new timeline's source initialises on first use: the old timeline keeps its frames. Held from the deactivation of the old timeline until `timelineChange`, so no frame shows the old timeline at 0. One `'switch'` frame with the new `timelineUri` at the target, `jump: true`. Then `'start'` once the new timeline activates (a switch starts playback). A `pause()` before the activation leaves only the `'switch'` frame. | Names resolve on the new timeline. |
+| **navigate** to a route on another timeline | Like `switchTimeline`: the old timeline keeps playing and keeps its frames while the route's source initialises (a video that loads), and after a natural end they keep showing the duration. Held only from the deactivation of the old timeline until `timelineChange`. One `'switch'` frame at the route, `jump: true`, also while the new source is still activating (a video `play()` that has not resolved). Then `'start'` when the navigation plays; without it the engine rests at the route. | Old timeline until the switch, then names resolve on the new timeline. |
 | **stop** | One `'stop'` frame at 0, `playing: false`, `jump: true`. Then idle. | Progress at 0. |
 | **natural end** (RAF or video, no loop) | The source deactivates and `engine.position` becomes 0. The next frame is `'complete'` at the duration, `playing: false`, `jump: false`. Then idle; frames requested while idle keep showing the duration until the next start, seek, stop or switch. | 1 for every action ending at or before the duration. |
 | **loop wrap** (RAF or video) | Frames in the same animation frame before the wrap are capped at the duration. The next frame is `'loop'` near 0, `jump: true`. | Back to the values near 0, no flash of the end values. |
@@ -1010,6 +1032,329 @@ So bindings never pile up, whatever the loops, seeks and switches. When several 
 ### Start latency
 
 A binding starts when its action's start operations run, and those run when the engine dispatches the action: on the first position update at or after the start of its range. Display frames run between position updates, so up to one dispatch interval (100 ms for `RafPositionSource` by default, a `timeupdate` interval for video) of the ramp's beginning can pass before the binding exists. The binding then evaluates at the current position: the skipped part is not replayed from `from`. Ramps that must show their first frames exactly should start on a dispatch boundary, or begin with a `setParameter` in an earlier action.
+
+## GSAP animations
+
+The `tween` operation animates elements with [GSAP](https://gsap.com) and lets the **timeline position** drive the animation. Pausing, seeking in either direction, looping, scrolling and video playback therefore always show the right picture. What JSON cannot say, such as a sequence of steps, is written in host code and registered as a [choreography](#choreographies-gsap-timelines-in-host-code). (`animate` and `animateWithClass` run on the wall clock instead, see [When to use `animate` instead](#when-to-use-animate-instead).)
+
+### Installing GSAP
+
+```bash
+npm install gsap
+```
+
+GSAP is an optional peer dependency (`^3.15.1`). Eligius never bundles it and imports it with `import('gsap')` on first use, so a presentation without tweens and choreographies does not need it. (The [Flip recipe](#animated-jumps-with-flip) is handed GSAP's Flip plugin by your code, so it needs `gsap` too.) With a bundler there is nothing else to do. A page that loads the ES modules without a bundler needs an import map entry:
+
+```html
+<script type="importmap">
+  {"imports": {"gsap": "/node_modules/gsap/index.js"}}
+</script>
+```
+
+A build without GSAP installed works with Vite 8, webpack 5 (which gives the warning "Can't resolve 'gsap'") and esbuild. A project that pins GSAP below 3.15.1 has to raise that pin before npm installs this version of Eligius, also when it uses none of the GSAP operations.
+
+**What a start costs.** Building an animation is work at the moment its action starts. Measured in headless Chrome and Firefox on a desktop computer: a `tween` on 100 elements took about 10 ms and a choreography with two staggered steps on 50 elements 8 to 12 ms on average; 300 elements took 30 to 54 ms and 45 to 129 ms, which is several display frames. GSAP itself is a large part of that. Animate a container, or spread the elements over actions that start at different times, when a start must stay smooth.
+
+**Licence.** This is a reading of the licence text, not legal advice.
+
+- GSAP is not part of Eligius and is not open source. The application installs it under Webflow's ["Standard no charge" licence](https://gsap.com/standard-license), which allows commercial use including all plugins.
+- That licence prohibits use, without written consent, in tools that let users build visual animations without code. A visual editor built on Eligius metadata that authors GSAP animations needs its own licence check.
+
+### Loading it before the first picture
+
+The first `tween` starts the import and appears once that is done. Run `loadGsap` in an init action so that GSAP is there before anything is shown, also on a deep link:
+
+```json
+"initActions": [
+  {
+    "id": "init-gsap",
+    "name": "LoadGsap",
+    "startOperations": [{"id": "i1", "systemName": "loadGsap", "operationData": {}}],
+    "endOperations": []
+  }
+]
+```
+
+`loadGsap` never fails `engine.init()`. When GSAP cannot be loaded, the error is reported and the presentation plays without its tweens. A failed load is not remembered: every later run of a `tween` tries again and reports again, also on every loop of a looping timeline.
+
+### The `tween` operation
+
+`tween` works in the **start operations of a timeline action**, on the elements selected before it. `from`, `to` or both hold GSAP vars as plain data:
+
+| Given | GSAP call | Animates |
+|---|---|---|
+| `from` | `from` | from these values to the style the element has; the timing settings go in `from` |
+| `to` | `to` | from the style the element has to these values |
+| both | `fromTo` | between the two; the timing settings go in `to` |
+
+**The clock of a tween is the number of seconds since the start of its action**, clamped to the length of the action. `delay`, `duration`, `repeat`, `yoyo` and `stagger` count in those seconds. Without a `duration` the tween's duration is the length of the action. A `delay`, `repeat` or `stagger` comes on top of that, so such a tween is cut off at the end of the action: give it a shorter `duration`. An action without an end needs a `duration`. A list of `keyframes` of which at least one has its own `duration` is not stretched to the action: it lasts as long as its keyframes together, and one without a `duration` lasts 0.5 seconds.
+
+**A tween exists only while its action is active.** Before the action and after it the element has its authored style. When the action ends, the tween is reverted before the end operations run; nothing keeps its end state, because a seek past the action never runs it. So an entrance needs an element that the action creates, or one that the stylesheet hides. A `from` on an element that is visible before the action makes it blink.
+
+An entrance on an element the action creates:
+
+```json
+{
+  "id": "ta-title",
+  "name": "ShowTitle",
+  "duration": {"start": 2, "end": 10},
+  "startOperations": [
+    {"id": "s1", "systemName": "selectElement", "operationData": {"selector": "#stage"}},
+    {"id": "s2", "systemName": "setElementContent", "operationData": {"template": "<h1 id='title'>Hello</h1>", "insertionType": "append"}},
+    {"id": "s3", "systemName": "selectElement", "operationData": {"selector": "#title"}},
+    {"id": "s4", "systemName": "tween", "operationData": {
+      "from": {"autoAlpha": 0, "y": 40, "duration": 0.6, "ease": "power2.out"}}}
+  ],
+  "endOperations": [
+    {"id": "e1", "systemName": "selectElement", "operationData": {"selector": "#title"}},
+    {"id": "e2", "systemName": "removeElement", "operationData": {}}
+  ]
+}
+```
+
+An entrance and an exit on an element of the layout that the stylesheet hides (`#badge {opacity: 0; visibility: hidden}`). Without a `duration` the keyframes fill the action:
+
+```json
+{
+  "id": "ta-badge",
+  "name": "Badge",
+  "duration": {"start": 12, "end": 20},
+  "startOperations": [
+    {"id": "b1", "systemName": "selectElement", "operationData": {"selector": "#badge"}},
+    {"id": "b2", "systemName": "tween", "operationData": {
+      "to": {"ease": "none", "keyframes": {
+        "0%": {"autoAlpha": 0, "scale": 0.8},
+        "10%": {"autoAlpha": 1, "scale": 1},
+        "90%": {"autoAlpha": 1, "scale": 1},
+        "100%": {"autoAlpha": 0, "scale": 0.8}}}}}
+  ],
+  "endOperations": []
+}
+```
+
+### What is on screen when
+
+| Situation | On screen |
+|---|---|
+| Before the action | The authored style. |
+| The action starts, also through a seek or a deep link into it | The state for the current position, in the same task. A start during playback is up to one position update late (100 ms for `RafPositionSource`); the skipped part is not replayed. |
+| Playing, pause, resume, seek within the action | The state at the position, forwards and backwards. |
+| A seek or a jump past the whole action | No trace. |
+| The action ends | The authored style. The end operations see the element like that. |
+| Loop wrap | An action that ends and starts again shows its state at the new position. |
+| Natural end of the timeline | An action that ends at or before the duration is reverted; a later or open-ended one keeps showing its last state. |
+| Stop, switch to another timeline | The authored style, then the new timeline. |
+| A navigation waits for a slow source or a video `play()` | The tweens keep following the timeline that is on screen. |
+| A seek or switch is moving the position ([frames are held](#semantics-per-transition-and-source)) | Running tweens keep their last picture; a tween that starts meanwhile is right from the start. |
+| GSAP is still loading | The authored style; the tween appears when GSAP is there and the action is still active. |
+| GSAP is missing | The authored style; the error is reported (source `'tween'` or `'loadGsap'`). |
+
+### Tween vars
+
+The vars are an allowlist, so a configuration cannot call code or write HTML:
+
+| Keys | Result |
+|---|---|
+| Timing: `duration`, `delay`, `ease`, `repeat`, `repeatDelay`, `yoyo`, `easeReverse`, `yoyoEase`, `stagger`, `keyframes`, `easeEach` | allowed |
+| GSAP's names: `x`, `y`, `z`, `xPercent`, `yPercent`, `scale`, `scaleX`, `scaleY`, `rotation`, `rotationX`, `rotationY`, `rotationZ`, `rotate`, `rotateX`, `rotateY`, `rotateZ`, `skew`, `skewX`, `skewY`, `translateX`, `translateY`, `translateZ`, `transformOrigin`, `svgOrigin`, `smoothOrigin`, `transformPerspective`, `force3D`, `autoAlpha`, `alpha` | allowed |
+| CSS properties (camel case) and CSS variables (`--*`) | allowed |
+| `attr`, an object of attribute names | allowed, except `on*`, `style`, `src`, `srcdoc`, `href`, `xlink:href`, `srcset`, `poster`, `data`, `action` and `formaction` |
+| `__proto__`, `constructor`, `prototype`, `on*`, `cssText`, values that are not JSON | throws |
+| `paused`, `lazy`, `overwrite`, `immediateRender`, `runBackwards`, `startAt`, `inherit`, `id`, `data`, `callbackScope`, `repeatRefresh`, `reversed`, `scrollTrigger`, `modifiers`, `endArray` | throws |
+| `random(...)` strings, `stagger.from: 'random'`, negative times | throws |
+| A timing key other than `ease` inside a percentage keyframe, or other than `ease` and `easeEach` next to one | throws |
+| `keyframes` that are not a list or an object, `attr` that is not an object, a property in object `keyframes` whose value is not a list | throws |
+| Any other member of the element (`remove`, `click`, `innerHTML`, `value`, ...) | throws |
+| Anything else | skipped, with one warning and a suggestion |
+| An unknown ease | throws once GSAP is loaded, else it is reported |
+
+Plugin keys (`motionPath`, `drawSVG`, `morphSVG`, `text`, ...) are not available. Relative values such as `"+=100"` are fine, because every run starts from the reverted element. Property chains are resolved, also inside nested vars.
+
+### One writer per property
+
+Only one tween at a time writes a property of an element. All transform settings (`x`, `scale`, `rotation`, `transform`, ...) count as one property, `autoAlpha` is both `opacity` and `visibility`, and a shorthand is all of its longhands, so `margin` and `marginLeft` are the same property. A logical property such as `marginInlineStart` counts as all sides. When two active actions tween the same property of an element, the action with the **earlier start** (then the action name) is shown, the other waits until that one ends, and the conflict is reported to the eventbus, once for every run. Of two `tween` operations in one action on the same property, only the first is ever shown: use one tween with `keyframes`.
+
+Eligius does not detect other writers. Do not run `setStyle`, `animate` or a CSS transition on a property while a tween writes it.
+
+### Choreographies: GSAP timelines in host code
+
+A *choreography* is a class with a `build` method that returns a GSAP tween or timeline. Register it by name, and run it from the configuration with `runChoreography`:
+
+```typescript
+import {
+  EligiusResourceImporter,
+  EngineFactory,
+  type IChoreography,
+  type IChoreographyContext,
+} from 'eligius';
+import type {gsap} from 'gsap';
+
+// An alias, because the parameter `gsap` of build hides the import (TypeScript error TS7022)
+type TGsap = typeof gsap;
+
+class ChartIntro implements IChoreography<TGsap> {
+  build({gsap, element, options}: IChoreographyContext<TGsap>) {
+    return gsap
+      .timeline()
+      .from('.bar', {scaleY: 0, transformOrigin: 'bottom', stagger: 0.1, duration: 0.8})
+      .to(element, {backgroundColor: String(options.color), duration: 0.4});
+  }
+}
+
+const importer = new EligiusResourceImporter({choreographies: {ChartIntro}});
+const {engine} = new EngineFactory(importer, window).createEngine(configuration);
+```
+
+```json
+"startOperations": [
+  {"id": "c1", "systemName": "selectElement", "operationData": {"selector": "#chart"}},
+  {"id": "c2", "systemName": "runChoreography", "operationData": {
+    "choreography": "ChartIntro", "options": {"color": "#224466"}}}
+]
+```
+
+`runChoreography` works like `tween`: only in the start operations of a timeline action, the time of the animation is the number of seconds since the action started, and everything is given back when the action ends. The table under [What is on screen when](#what-is-on-screen-when) applies, and `loadGsap` has the same use. An animation shorter than the action rests at its end, a longer one is cut off.
+
+`build` receives:
+
+| Property | Value |
+|---|---|
+| `gsap` | the GSAP instance that Eligius imported |
+| `element` | the first selected element; selector text in `build` only matches elements inside it |
+| `elements` | all selected elements |
+| `options` | a frozen copy of `options`, with property chains resolved; keys that could change a prototype are refused |
+| `duration` | the length of the action in seconds, `undefined` when the action has no end |
+
+**The rules for `build`.** It is your code, so Eligius cannot check most of these for you:
+
+- **No side effects.** A new instance is constructed, without arguments, for every animation that is built, so `build` can run many times. Do not add elements, listeners or timers in it.
+- **Only the selected elements and what is inside them.** Inline styles and attributes are recorded for the selected elements and all their descendants. Other elements, and elements that `build` creates, only get GSAP's own revert, which is not exact. The recording is done each time the action starts and takes longer the more elements there are inside, so select the smallest element that contains everything you animate, not one with thousands of descendants.
+- **Return everything you create.** Each tween and timeline must be part of the returned animation. Any other one would run on GSAP's own clock, also while the engine is paused, so it is an error. `gsap.set` without a delay is fine: it is done at once.
+- **Callbacks never fire.** `onComplete`, `onUpdate`, `.call()` and the others are not run. `clearProps`, `repeatRefresh` and `.addPause()` have no effect either, because the position can move back. Callbacks of animations made inside `gsap.matchMedia()` are not taken out, so avoid them there.
+- **No two tweens overlapping in time on the same property of the same element.** Sequential and staggered steps are exact, also with `repeat` and `yoyo`. Overlapping ones depend on the way the position got there. That is GSAP's own behaviour. In this timeline the second tween starts while the first still runs:
+
+  ```typescript
+  gsap
+    .timeline({defaults: {ease: 'none'}})
+    .to(element, {opacity: 1, duration: 2}, 0)
+    .to(element, {opacity: 0.5, duration: 0.5}, 0.5);
+  ```
+
+  Starting at opacity 0, the element has opacity 0.75 at 1.5 seconds after playing there, and 0.5 after a seek straight to 1.5 seconds.
+
+**Values measured in `build`** (`offsetWidth`, `width: 'auto'`, a computed colour) are read when the animation is built: when the action starts, and again after a `language-change`. In the frame after that event, when the labels have their new text, every choreography and `tween` that is shown is reverted and built again for the current position. After a resize they stay as they were until the action starts again. The same goes for an element whose size a [Flip](#animated-jumps-with-flip) is animating at that moment: it is measured at an intermediate size. Prefer values that follow the layout by themselves, such as `scaleX` or percentages.
+
+**Plugins** are registered on the instance that `build` receives, so there is only one copy of GSAP:
+
+```typescript
+import {MotionPathPlugin} from 'gsap/MotionPathPlugin';
+
+build({gsap, element}: IChoreographyContext<TGsap>) {
+  gsap.registerPlugin(MotionPathPlugin);
+  return gsap.timeline().to('.dot', {motionPath: '.track', duration: 2});
+}
+```
+
+**One writer.** A choreography counts as writing every property of all selected elements and of everything inside them. When it meets a `tween` or another choreography of an active action there, the [rule for one writer](#one-writer-per-property) applies: the action with the earlier start is shown, and the conflict is reported.
+
+**Errors.** A name that is not registered, a class without `build` and bad `options` throw at once. What `build` throws, or an error in what it returns, is thrown by the operation when GSAP is loaded. When the choreography is built later (GSAP was still loading, or it waited for a conflicting animation) it goes to the eventbus's `reportError` with source `'runChoreography'`. In both cases the elements are given back first.
+
+`eligius/lint` checks the names when it gets `customChoreographies` (see [Linting configurations](#linting-configurations-eligiuslint)).
+
+### When to use `animate` instead
+
+`animate` and `animateWithClass` play on the wall clock once started: they do not stop on pause and do not follow a seek. Use them for effects that belong to a moment in real time, such as the reaction to a click. Use `tween` for motion that must follow the timeline.
+
+### Limits
+
+- A `to` tween with a `delay` already writes its start values inline during the delay. The picture is the same, but `translate`, `rotate` and `scale` from a stylesheet are overridden while the action is active.
+- A `from` or `to` tween reads the style of the element when it is built. When that style depends on an element that another tween is animating (a child that inherits a tweened `color`, a size in `em` under a tweened `fontSize`), the picture depends on when the tween was built, so playing and seeking can differ. Give both `from` and `to`, in units that do not depend on the other element.
+- Code in end operations cannot animate out of the tweened state, which is reverted by then. Put the exit in the tween (keyframes) or in an action of its own.
+- **Iframes.** Eligius looks up selectors in the document that loaded it. Giving `EngineFactory` the window of an iframe only changes which frames and input events the engine uses, so elements inside the iframe need a host operation that selects them.
+
+## Animated jumps with Flip
+
+A menu click, a deep link, Back or Forward rebuilds the screen at once. With GSAP's [Flip plugin](https://gsap.com/docs/v3/Plugins/Flip/) the elements move and resize from where they were to where they are after the jump.
+
+This is a **recipe**, not part of the Eligius API: a source file to copy into your project and change as you like. It is published as `node_modules/eligius/src/recipes/gsap/flip-jumps.ts`. It imports nothing, you pass in Flip.
+
+```typescript
+import {gsap} from 'gsap';
+import {Flip} from 'gsap/Flip';
+import {EligiusResourceImporter, EngineFactory} from 'eligius';
+import {createFlipJumps} from './flip-jumps';
+
+gsap.registerPlugin(Flip);
+const flip = createFlipJumps({
+  Flip,
+  vars: {duration: 0.5, ease: 'power2.inOut', absolute: true},
+});
+
+const importer = new EligiusResourceImporter({operations: flip.operations});
+const {engine, eventbus} = new EngineFactory(importer, window, {
+  routeHistory: true,
+}).createEngine(configuration);
+
+const disconnect = flip.connect(engine);
+// only when tweens or choreographies measure flipped elements, see Limits
+eventbus.on('language-change', () => flip.finish());
+await engine.init();
+```
+
+`createFlipJumps` options:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Flip` | required | the registered Flip plugin |
+| `selector` | `'[data-flip-id]'` | the elements to morph, inside the engine root |
+| `kinds` | `['navigate', 'switch']` | the kinds of [jump](#jump-events) to morph; add `'seek'` to morph every `engine.seek()` too |
+| `vars` | Flip's defaults | vars for `Flip.from`, such as `duration`, `ease`, `absolute`, `scale`, `nested`, `onEnter`, `onLeave` |
+
+The function `connect` returns finishes a running flip and removes every listener. It also runs when the engine is destroyed. `flip.finish()` only finishes the flips that run at that moment, also those of [`playFlip`](#morphing-a-change-within-an-action).
+
+**`data-flip-id`.** Give each element to morph a `data-flip-id`. An element before the jump is paired with the element that has the same id after it, also when that is another element: one action removed it and another created a new one, on the same or another timeline. An element without a partner appears or disappears without an animation.
+
+**Deep links.** What a deep link does at page load depends on when you call `connect`. Connected before `engine.init()`, the layout morphs from the initial one to the route. To let it snap, connect after the first navigation has settled.
+
+**Limits**
+
+- Only jumps are morphed: never playback, a loop wrap, `stop()`, scrolling or keyboard steps.
+- A flip runs on the wall clock, not on the timeline position. It goes on while the engine is paused. A `seek()` or `stop()` during a flip does not end it: the elements first reach the places the flip was going to, and then snap to the new layout. Call `flip.finish()` before the `seek()` or `stop()` to avoid that.
+- **Flip a wrapper and tween a child.** A flip and a `tween` or choreography on the same element both write its transform, and the result is undefined.
+- **Values measured during a flip.** Without `scale`, Flip animates the `width` and `height` of the wrapper. A `tween` or choreography that is built meanwhile measures its child (`offsetWidth`, `width: 'auto'`) at the size of that moment and keeps that value after the flip. It happens when its action starts during a flip, because the engine plays on, and after a `language-change`, when everything shown is built again. For the language, call `flip.finish()` on that event, as above. For playback, set `scale: true` in `vars`, with which `offsetWidth` is the final one all the time, or animate to percentages.
+- **Chained chapters.** At the natural end of a timeline, actions that end at or before its duration have ended before `timeline-complete`, so also before the picture of a navigation that this event starts. To morph from the last layout into the next chapter, leave out the `end` of the action that shows it: the navigation then ends it after the picture was taken.
+- There are no exit animations: an element that is gone after the jump just disappears. Pass `onLeave` in `vars` for one.
+- **Asynchronous operations.** The picture is taken before the end operations, and the flip starts when the start operations at the target have begun. A slow end operation can show a half-changed layout before the flip, and elements that an asynchronous start operation adds later appear without a morph.
+- **A video that must start.** The flip does not wait for the video to play. While the target video loads, the old layout stays; a video that is slow to seek delays the flip.
+- **Flex and grid layouts**, and any layout in which elements push each other away, need `absolute: true` or `scale: true` in `vars`. Without it elements can start hundreds of pixels from where they were.
+- `props` in `vars` has no effect, because the picture only holds places and sizes.
+- Flip measures places on the page: something above the elements that changes its height during a jump shifts the flip.
+- While a flip runs, it owns the transform of its elements, their `width` and `height` unless `scale` is set, and `opacity` with `fade`, `onEnter` or `onLeave`: what other code writes to those is lost. Afterwards the elements have the inline styles they would have without the flip.
+
+### Morphing a change within an action
+
+`flip.operations` holds two operations for a layout change that the configuration makes without a jump. Register them as above and put them around the operations that change the layout, in one list:
+
+```json
+[
+  {"id": "o1", "systemName": "selectElement", "operationData": {"selector": "#cards"}},
+  {"id": "o2", "systemName": "captureFlipState", "operationData": {}},
+  {"id": "o3", "systemName": "toggleClass", "operationData": {"className": "grid"}},
+  {"id": "o4", "systemName": "playFlip", "operationData": {"duration": 0.5}}
+]
+```
+
+| Operation | Operation data |
+|---|---|
+| `captureFlipState` | `selector` (default `[data-flip-id]`), looked up inside `selectedElement` |
+| `playFlip` | `duration` (seconds) and `ease`, on top of the recipe's `vars` |
+
+- **Every operation between the two must be synchronous.** Otherwise the browser shows the changed layout before the flip jumps back to the picture.
+- In the start operations of a timeline action the list also runs when a jump enters the action. During a jump of a connected engine the pair does nothing, so the change snaps or is part of the flip of that jump. This needs `flip.connect(engine)`.
+- The list does not wait for the flip. A flip that `playFlip` started is finished when the engine is destroyed, not by disconnecting.
+- They are not built-in operations: declare `captureFlipState` and `playFlip` as `customOperations` for the fluent API and the [linter](#linting-configurations-eligiuslint).
+
+GSAP's [licence](#installing-gsap) applies to Flip as well.
 
 ## Canvas rendering
 
@@ -1368,8 +1713,9 @@ Most presentations need a little application specific code: an analytics call, a
 | `templates` | `"template:<name>"` placeholders anywhere in the configuration |
 | `json` | `"json:<name>"` placeholders (the configuration receives a copy) |
 | `renderers` | the `renderer` property of the built-in `CanvasController` (see "Canvas rendering") |
+| `choreographies` | the `choreography` property of the `runChoreography` operation (see [Choreographies](#choreographies-gsap-timelines-in-host-code)) |
 
-`getImport` can retrieve any registered resource. A registered name that clashes with a built-in name (for example a custom `selectElement`, or a controller named `CanvasController` or `PinnedLabelController`) throws, unless you pass `override: true`; `override` never applies to renderers, so a renderer under a built-in name always throws. Operations and functions must be functions, not classes; controllers must be classes that implement `IController`; renderers must be classes whose prototype has `setup`, `render` and `dispose` (class methods, not arrow-function fields). Misspelled names fail with a "did you mean" hint that includes the registered names. `getRendererNames()` lists the registered renderers.
+`getImport` can retrieve any registered resource. A registered name that clashes with a built-in name (for example a custom `selectElement`, or a controller named `CanvasController` or `PinnedLabelController`) throws, unless you pass `override: true`; `override` never applies to renderers and choreographies, so one of those under a built-in name always throws. Operations and functions must be functions, not classes; controllers must be classes that implement `IController`; renderers must be classes whose prototype has `setup`, `render` and `dispose`, and choreographies classes whose prototype has `build` (class methods, not arrow-function fields). Misspelled names fail with a "did you mean" hint that includes the registered names. `getRendererNames()` and `getChoreographyNames()` list the registered renderers and choreographies.
 
 **Configuration keys of host controllers.** Every operation in a list receives the operation data the earlier operations left behind, so the keys a configuration sets for one controller would reach the next controller in the same list. Built-in controllers declare a static `configurationKeys` list, and `addControllerToElement` deletes those keys from the operation data after a successful attach. A host controller opts in by declaring the same static (`TControllerClass.configurationKeys`); without it nothing is deleted. Only keys the configuration set are deleted: a value an earlier operation produced, such as `json` from `loadJson`, stays for the next controller. A controller that keeps the data passed to `init` must copy it, because its keys are deleted from that object afterwards:
 
@@ -1475,7 +1821,7 @@ await engine.init();
 await engine.start();
 ```
 
-`createImporter` takes the same `operations`, `functions`, `controllers`, `templates`, `json` and `renderers` maps as the `EligiusResourceImporter` registrations, plus `providers` (position sources, container providers and playlists) and `engines` (defaults to `{EligiusEngine}`). There are no built-in names, so there is no `override`. A misspelled name in the configuration fails with a "did you mean" hint over the names you passed. `getRendererNames()` lists the renderers.
+`createImporter` takes the same `operations`, `functions`, `controllers`, `templates`, `json`, `renderers` and `choreographies` maps as the `EligiusResourceImporter` registrations, plus `providers` (position sources, container providers and playlists) and `engines` (defaults to `{EligiusEngine}`). There are no built-in names, so there is no `override`. A misspelled name in the configuration fails with a "did you mean" hint over the names you passed. `getRendererNames()` and `getChoreographyNames()` list the renderers and choreographies.
 
 Built-in controllers are passed like any other, for example a canvas scene with pinned labels:
 
@@ -1551,13 +1897,17 @@ It runs the real `ConfigurationResolver` with stand-ins for the operations, cont
 | `E160` / `W160` | an unrecognized `setData` target, a write to a scope field the engine uses (including the run context `action`, `rootAction`, `automatic`, `runId` and `services`, which `setData` refuses at run time) |
 | `E310` | a `requestAction` name that no action has |
 | `E320` | a `CanvasController` `renderer` that is not in the `customRenderers` option (only checked when that option is given) |
+| `E321` | a `runChoreography` `choreography` that is not in the `customChoreographies` option (only checked when that option is given) |
 | `E330` | a `navigateToRoute` `routeName` that no route has |
+| `E340` | a `tween` or `runChoreography` outside the start operations of a timeline action |
+| `E341` | a GSAP var in the `from` or `to` of a `tween` that is certainly refused (see [Tween vars](#tween-vars)), a timing key in `from` next to a `to`, or a missing `duration` in an action without an end; a property chain is never checked |
+| `E342` | a `tween` with neither `from` nor `to` |
 | `W110` | a dependency (such as `selectedElement`) that no earlier operation provides |
 | `W150` | a property chain in a field the operation does not resolve, so it is passed on as text |
 | `W151` | an `$operationdata` read of a property that nothing provides |
 | `W331` | a `navigateToRoute` in a list that re-runs on every seek or deep link: the start operations of a timeline action (again on every seek or deep link into its range), its end operations (whenever one leaves the range), an init action (against the deep link), an event action on `timeline-time`, `timeline-route-change`, `timeline-current-timeline-change` or `timeline-firstframe`, an action one of those requests by a literal `requestAction` name, or an event action on an event one of those broadcasts with a literal `broadcastEvent` name. Event actions on `timeline-complete` and `timeline-restart` (the way to chain chapters) are not reported |
 
-Errors are certain. Warnings are likely mistakes; the data-flow warnings are only reported for timeline actions and init actions, which start with empty operation data, and never after an operation whose effect on the data is not described (a custom operation, `customFunction`, `startAction`). The options name the custom operations, controllers, providers and functions the host registers, and optionally the templates and JSON values `template:` and `json:` placeholders may use. `customRenderers` names the renderer classes the host registers under `renderers`: when it is given, a `CanvasController` `renderer` outside it is `E320`, with the closest name as a suggestion, and a declared renderer named as an operation `systemName` gets the runtime's "is a renderer, not an operation" message as `E001`; when it is left out, renderer names are not checked. A renderer named by a property chain is never checked.
+Errors are certain. Warnings are likely mistakes; the data-flow warnings are only reported for timeline actions and init actions, which start with empty operation data, and never after an operation whose effect on the data is not described (a custom operation, `customFunction`, `startAction`). The options name the custom operations, controllers, providers and functions the host registers, and optionally the templates and JSON values `template:` and `json:` placeholders may use. `customRenderers` names the renderer classes the host registers under `renderers`: when it is given, a `CanvasController` `renderer` outside it is `E320`, with the closest name as a suggestion, and a declared renderer named as an operation `systemName` gets the runtime's "is a renderer, not an operation" message as `E001`; when it is left out, renderer names are not checked. A renderer named by a property chain is never checked. `customChoreographies` does the same for the names under `choreographies`: a `runChoreography` with another literal `choreography` is `E321`, a declared choreography named as an operation or timeline provider `systemName` gets the runtime's message as `E001`, and a property chain is never checked.
 
 The engine reports the `E101` shapes as well: `ConfigurationResolver` warns about them on the console (or through its `onWarning` option) while still resolving the configuration. They become errors in the next major version.
 
@@ -1581,6 +1931,7 @@ Peer dependencies:
 
 - `jquery` (required)
 - `lottie-web` (optional, only for `LottieController`, loaded on first use)
+- `gsap` (optional, `^3.15.1`, only for the `tween`, `runChoreography` and `loadGsap` operations, loaded on first use; it has its own licence, see [GSAP animations](#gsap-animations))
 - `@types/jquery` (optional, for TypeScript users of the main entry; also add `"DOM"` to your `lib`)
 
 Upgrading from 3.x? Version 4.0.0 replaces the video.js player with the native video element and removes the `options` key of `VideoPositionSource`; read the [changelog](CHANGELOG.md) first. Upgrading from 2.x? Read the 3.0.0 breaking changes too.

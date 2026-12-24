@@ -1,7 +1,7 @@
 {
   "name": "eligius",
   "author": "Roland Zwaga <rbzwaga@gmail.com>",
-  "version": "4.6.1",
+  "version": "4.7.0",
   "license": "MIT",
   "homepage": "https://rolandzwaga.github.io/eligius/",
   "bugs": {
@@ -54,7 +54,8 @@
   "sideEffects": false,
   "files": [
     "dist",
-    "jsonschema"
+    "jsonschema",
+    "src/recipes"
   ],
   "engines": {
     "node": ">=24"
@@ -102,6 +103,7 @@
     "ajv": "8.20.0",
     "fast-check": "5.0.1",
     "fs-extra": "11.4.1",
+    "gsap": "3.15.1",
     "jquery": "4.1.0",
     "jsdom": "31.3.0",
     "lottie-web": "5.13.0",
@@ -118,11 +120,15 @@
   },
   "peerDependencies": {
     "@types/jquery": "^4.0.1",
+    "gsap": "^3.15.1",
     "jquery": "4.1.0",
     "lottie-web": "5.13.0"
   },
   "peerDependenciesMeta": {
     "@types/jquery": {
+      "optional": true
+    },
+    "gsap": {
       "optional": true
     },
     "lottie-web": {

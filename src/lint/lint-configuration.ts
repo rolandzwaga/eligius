@@ -32,7 +32,15 @@ import type {ILintDiagnostic, ILintOptions} from './types.ts';
  * - `E310` a `requestAction` name that no action has
  * - `E320` a `CanvasController` `renderer` that is not in the
  *   `customRenderers` option (only checked when that option is given)
+ * - `E321` a `runChoreography` `choreography` that is not in the
+ *   `customChoreographies` option (only checked when that option is given)
  * - `E330` a `navigateToRoute` `routeName` that no route has
+ * - `E340` a `tween` or `runChoreography` outside the start operations of a
+ *   timeline action
+ * - `E341` a GSAP var in the `from` or `to` of a `tween` that is refused
+ *   whatever element is animated, such as a callback, or a missing `duration`
+ *   in an action without an end
+ * - `E342` a `tween` with neither `from` nor `to`
  * - `W110` a dependency on an earlier operation that no earlier operation provides
  * - `W150` a property chain in a field the operation does not resolve
  * - `W151` an `$operationdata` read of a property that nothing provides
@@ -122,6 +130,10 @@ export function lintConfiguration(
       options.customRenderers === undefined
         ? undefined
         : new Set(options.customRenderers),
+    customChoreographies:
+      options.customChoreographies === undefined
+        ? undefined
+        : new Set(options.customChoreographies),
   };
   for (const list of lists) {
     lintOperationList(list, context);

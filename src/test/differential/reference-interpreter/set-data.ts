@@ -17,9 +17,7 @@ import {
 } from './helper/resolve-external-property-chain.ts';
 
 export type TDataTarget =
-  | `$scope.${string}`
-  | `$operationdata.${string}`
-  | `$globaldata.${string}`;
+  `$scope.${string}` | `$operationdata.${string}` | `$globaldata.${string}`;
 
 export interface ISetDataOperationData {
   /**

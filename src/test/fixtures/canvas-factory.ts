@@ -265,18 +265,11 @@ export function setElementSize(
 
 /** The optional {@link IRenderer} hooks a recording renderer can leave out. */
 export type TOptionalRendererHook =
-  | 'resize'
-  | 'setParameter'
-  | 'project'
-  | 'contextLost'
-  | 'contextRestored';
+  'resize' | 'setParameter' | 'project' | 'contextLost' | 'contextRestored';
 
 /** The recorded renderer methods. */
 export type TRendererMethod =
-  | 'setup'
-  | 'render'
-  | 'dispose'
-  | TOptionalRendererHook;
+  'setup' | 'render' | 'dispose' | TOptionalRendererHook;
 
 /** Options for {@link createRecordingRendererClass}. */
 export interface IRecordingRendererOptions {

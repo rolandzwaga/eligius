@@ -91,6 +91,8 @@ This is a list of all the available operations with links to their respective do
 
 - [loadFromStorage](https://rolandzwaga.github.io/eligius/variables/loadFromStorage.html "Loads data from browser storage (localStorage or sessionStorage).") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/load-from-storage.json))
 
+- [loadGsap](https://rolandzwaga.github.io/eligius/variables/loadGsap.html "Loads GSAP (https://gsap.com), an optional peer dependency, and waits until it is there.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/load-gsap.json))
+
 - [loadJson](https://rolandzwaga.github.io/eligius/variables/loadJson.html "This operation loads a JSON file from the specified url and assigns it to the json property on the current operation data.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/load-json.json))
 
 - [log](https://rolandzwaga.github.io/eligius/variables/log.html "This operation logs the specified value, or, when no logValue property has been assigned it will log the current operation data, global data and scope to the console") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/log.json))
@@ -120,6 +122,8 @@ This is a list of all the available operations with links to their respective do
 - [replaceText](https://rolandzwaga.github.io/eligius/variables/replaceText.html "Finds and replaces text using literal string or regex pattern.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/replace-text.json))
 
 - [requestAction](https://rolandzwaga.github.io/eligius/variables/requestAction.html "This operation requests an action instance with the specified name and assigns it to the `actionInstance` property on the current operation data.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/request-action.json))
+
+- [runChoreography](https://rolandzwaga.github.io/eligius/variables/runChoreography.html "Shows a GSAP animation that host code builds, driven by the timeline position. Use it for what the `tween` operation cannot say in JSON, such as a sequence of steps.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/run-choreography.json))
 
 - [saveToStorage](https://rolandzwaga.github.io/eligius/variables/saveToStorage.html "Saves data to browser storage (localStorage or sessionStorage).") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/save-to-storage.json))
 
@@ -162,6 +166,8 @@ This is a list of all the available operations with links to their respective do
 - [toggleElement](https://rolandzwaga.github.io/eligius/variables/toggleElement.html "This operation toggles the visibility of the given selected element.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/toggle-element.json))
 
 - [toggleFormElement](https://rolandzwaga.github.io/eligius/variables/toggleFormElement.html "Enables or disables form input elements (inputs, selects, textareas, buttons).") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/toggle-form-element.json))
+
+- [tween](https://rolandzwaga.github.io/eligius/variables/tween.html "Animates the selected elements with GSAP, driven by the timeline position.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/tween.json))
 
 - [validateForm](https://rolandzwaga.github.io/eligius/variables/validateForm.html "Validates form fields against HTML5 validation and custom rules.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/validate-form.json))
 

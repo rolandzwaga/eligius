@@ -195,6 +195,59 @@ export interface IEngineServices {
    * ```
    */
   navigateToRoute(name: string, options?: INavigateOptions): void;
+  /**
+   * Returns the engine's position at this moment, in seconds; see
+   * {@link IEligiusEngine.position}. Use it to draw the first picture without
+   * waiting for a frame. In a frame handler, use the position of the frame:
+   * it is continuous between two updates of the position source, and this one
+   * is not.
+   *
+   * @returns The position; 0 while no timeline is active (before `init()`)
+   * @throws Error when the engine was destroyed or is not available yet, or
+   * when there is no engine (linting)
+   *
+   * @example
+   * ```ts
+   * attach(eventbus: IEventbus, services: IEngineServices) {
+   *   this.draw(services.getPosition());
+   *   this.addFrameListener(services, frame => this.draw(frame.position));
+   * }
+   * ```
+   */
+  getPosition(): number;
+  /**
+   * Registers a function that releases what belongs to this engine and has no
+   * `detach` of its own, such as a registry kept per services object. It is
+   * called once, when these services are disposed: after the engine was
+   * destroyed, or when creating the engine failed. The callbacks run in
+   * registration order; one that throws is logged with `console.error` and
+   * the others still run. Every lookup on the services already throws by then,
+   * so keep what the callback needs; removers returned earlier (by
+   * {@link onFrame}, for example) can still be called.
+   *
+   * @param callback - Called once, synchronously, without arguments
+   * @returns A function that removes the callback when it has not run yet;
+   * calling it again does nothing
+   * @throws Error when the engine was destroyed, or when there is no engine
+   * (linting)
+   *
+   * @example
+   * ```ts
+   * const registries = new WeakMap<IEngineServices, SceneRegistry>();
+   *
+   * function getSceneRegistry(services: IEngineServices): SceneRegistry {
+   *   let registry = registries.get(services);
+   *   if (!registry) {
+   *     const created = new SceneRegistry();
+   *     services.onDispose(() => created.dispose());
+   *     registries.set(services, created);
+   *     registry = created;
+   *   }
+   *   return registry;
+   * }
+   * ```
+   */
+  onDispose(callback: () => void): () => void;
 }
 
 /**
@@ -205,6 +258,7 @@ type TServicesEngine = Pick<
   | 'engineRoot'
   | 'onFrame'
   | 'requestFrame'
+  | 'position'
   | 'currentTimelineUri'
   | 'routes'
   | 'currentRoute'
@@ -227,6 +281,11 @@ export class EngineServices implements IEngineServices {
    * services that are still in place; {@link dispose} runs them.
    */
   private readonly _frameRemovers = new Set<() => void>();
+  /**
+   * The registrations of {@link onDispose}; objects, so that a function
+   * registered twice has two.
+   */
+  private readonly _disposeCallbacks = new Set<{callback: () => void}>();
   private _parameterRegistry: ParameterRegistry | undefined;
   /** The `RouteHistoryAdapter` default, also without one */
   private _routeHashPrefix = '#/';
@@ -251,9 +310,10 @@ export class EngineServices implements IEngineServices {
   }
 
   /**
-   * Supplies the engine whose root {@link getEngineRoot} returns, whose
-   * frames {@link onFrame} and {@link requestFrame} reach, and whose current
-   * timeline the parameter registry records for its bindings.
+   * Supplies the engine whose root {@link getEngineRoot} and position
+   * {@link getPosition} return, whose frames {@link onFrame} and
+   * {@link requestFrame} reach, and whose current timeline the parameter
+   * registry records for its bindings.
    *
    * @param engine - The engine these services belong to
    */
@@ -273,15 +333,17 @@ export class EngineServices implements IEngineServices {
   }
 
   /**
-   * Disposes the parameter registry (its targets and bindings are dropped
-   * without writing), removes the frame subscriptions still in place and
-   * releases the actions and the engine. Every lookup throws afterwards.
+   * Runs the {@link onDispose} callbacks, disposes the parameter registry
+   * (its targets and bindings are dropped without writing), removes the frame
+   * subscriptions still in place and releases the actions and the engine.
+   * Every lookup throws from the first callback on.
    */
   dispose(): void {
     if (this._disposed) {
       return;
     }
     this._disposed = true;
+    this._runDisposeCallbacks();
     this._parameterRegistry?.dispose();
     this._parameterRegistry = undefined;
     this._actions = undefined;
@@ -377,6 +439,32 @@ export class EngineServices implements IEngineServices {
     });
   }
 
+  getPosition(): number {
+    return this._require(this._engine, 'the engine is').position;
+  }
+
+  onDispose(callback: () => void): () => void {
+    this._assertLive();
+    const registration = {callback};
+    this._disposeCallbacks.add(registration);
+    return () => {
+      this._disposeCallbacks.delete(registration);
+    };
+  }
+
+  private _runDisposeCallbacks(): void {
+    // the live set, so a callback that an earlier one removed is skipped;
+    // none can be added, because onDispose() throws by now
+    for (const {callback} of this._disposeCallbacks) {
+      try {
+        callback();
+      } catch (error) {
+        console.error('[EngineServices] an onDispose callback failed', error);
+      }
+    }
+    this._disposeCallbacks.clear();
+  }
+
   private _assertLive(): void {
     if (this._disposed) {
       throw new Error('EngineServices: the engine was destroyed');
@@ -420,6 +508,8 @@ export function createUnavailableServices(context: string): IEngineServices {
     getCurrentRoute: unavailable,
     getRouteHref: unavailable,
     navigateToRoute: unavailable,
+    getPosition: unavailable,
+    onDispose: unavailable,
   };
 }
 

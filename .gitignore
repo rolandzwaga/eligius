@@ -29,3 +29,6 @@ src/**/*.d.ts
 !src/@types/**/*.d.ts
 /jsonschema/eligius-configuration.json
 .fallow/
+
+# The Flip recipe as JavaScript, for the browser check page (see browser-checklist.md)
+/specs/010-gsap-integration/browser-check/recipe/

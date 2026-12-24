@@ -34,9 +34,7 @@ export type TCanvasContextType = '2d' | 'webgl' | 'webgl2' | 'none';
 
 /** A canvas context `CanvasController` can create for a renderer. */
 export type TCanvasContext =
-  | CanvasRenderingContext2D
-  | WebGLRenderingContext
-  | WebGL2RenderingContext;
+  CanvasRenderingContext2D | WebGLRenderingContext | WebGL2RenderingContext;
 
 /**
  * The size of a renderer's canvas. There is one object per attachment, updated
