@@ -415,16 +415,16 @@ export class VideoPositionSource
   /**
    * Deactivate the source and reset position.
    *
-   * Overrides base to also reset the media's currentTime.
+   * Overrides base to also reset the media's currentTime, also when a seek
+   * moved the media while the source was inactive.
    */
   override deactivate(): void {
-    if (this.state === 'inactive') {
-      return;
-    }
+    const wasInactive = this.state === 'inactive';
     // Bumps the activation token, pauses once when active, sets inactive
     // and position 0
     super.deactivate();
-    if (this._video) {
+    // Writing currentTime makes the media seek, also to where it is
+    if (this._video && !(wasInactive && this._video.currentTime === 0)) {
       this._video.currentTime = 0;
     }
   }

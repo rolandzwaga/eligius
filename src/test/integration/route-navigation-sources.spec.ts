@@ -482,6 +482,114 @@ describe('Route navigation on the built-in position sources (integration)', () =
       expect(engine.currentRoute?.name).toBe('half');
       expect(takeProbes()).toEqual([]);
     });
+
+    test('given a route between two pixels, when a scroll snap rests on the pixel before it, then the route is current and its action has started', async () => {
+      // given: 777 px over 100 s, so the route at 50 s is at 388.5 px
+      makeScrollable(scroller(), 1777, 1000);
+      const {engine} = create(scrollConfig());
+      await engine.init();
+      await engine.start();
+      await flush();
+      takeProbes();
+      const log = recordEvents(engine);
+
+      // when
+      scroller().scrollTop = 388;
+      scroller().dispatchEvent(new Event('scroll'));
+      await flush();
+
+      // then
+      expect(engine.position).toBe(50);
+      expect(engine.currentRoute?.name).toBe('half');
+      expect(log).toEqual(['routeChange(half,top,playback,replace)']);
+      expect(takeProbes()).toEqual(['Part-end', 'Half-start']);
+    });
+
+    test('given two scroll timelines with their own routes, when the engine has switched to the second, then its routes are the ones a scroll lands on', async () => {
+      // given: the same scroller for both, 777 px over 100 s
+      makeScrollable(scroller(), 1777, 1000);
+      const config = scrollConfig();
+      config.timelines.push(timeline('sequel', 'animation', 100, []));
+      config.routes?.push({name: 'later', timelineUri: 'sequel', position: 70});
+      const {engine} = create(config);
+      await engine.init();
+      await engine.start();
+      await engine.switchTimeline('sequel');
+      await flush();
+
+      // when: 'half' of the first timeline is at 388.5 px
+      scroller().scrollTop = 388;
+      scroller().dispatchEvent(new Event('scroll'));
+      const nearFirstRoute = engine.position;
+      // 'later' is at 543.9 px
+      scroller().scrollTop = 543;
+      scroller().dispatchEvent(new Event('scroll'));
+
+      // then
+      expect(nearFirstRoute).toBeCloseTo(49.936, 3);
+      expect(engine.position).toBe(70);
+      expect(engine.currentRoute?.name).toBe('later');
+    });
+  });
+
+  describe('stop() after a navigation while nothing plays', () => {
+    function rafConfig() {
+      return createConfig(
+        [
+          timeline('show', 'animation', 10, [
+            probeAction('Intro', 0, 4),
+            probeAction('Main', 4, 8),
+          ]),
+        ],
+        [
+          {name: 'intro', timelineUri: 'show', position: 0},
+          {name: 'main', timelineUri: 'show', action: 'Main'},
+        ],
+        {animation: RAF_SETTINGS}
+      );
+    }
+
+    test('given an engine that never played and stands on a route, when stop() is called, then the position is 0 and start() plays from 0', async () => {
+      // given
+      const {engine} = create(rafConfig());
+      await engine.init();
+      await engine.navigate('main');
+      await flush();
+      expect(engine.position).toBe(4);
+      takeProbes();
+
+      // when
+      await engine.stop();
+
+      // then
+      expect(engine.position).toBe(0);
+      expect(engine.currentRoute?.name).toBe('intro');
+      expect(takeProbes()).toEqual(['Main-end']);
+
+      await engine.start();
+      await flush();
+      expect(engine.position).toBe(0);
+      expect(takeProbes()).toEqual(['Intro-start']);
+    });
+
+    test('given a timeline that has ended and was sought back, when stop() is called, then the position is 0', async () => {
+      // given
+      const {engine} = create(rafConfig());
+      await engine.init();
+      await engine.start();
+      raf.callback?.(10000);
+      await flush();
+      expect(engine.playState).toBe('stopped');
+      await engine.seek(5);
+      expect(engine.position).toBe(5);
+
+      // when
+      await engine.stop();
+
+      // then
+      expect(engine.position).toBe(0);
+      expect(engine.currentRoute?.name).toBe('intro');
+    });
   });
 
   describe('KeyboardStepSource', () => {

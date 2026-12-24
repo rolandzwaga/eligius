@@ -2,7 +2,7 @@
 
 The specs run tweens against the real gsap package under jsdom, but jsdom has no layout, computes no transform matrices, plays no media and renders nothing. This checklist covers that part in real browsers. The owner runs it in Chrome, Firefox and Safari **before `npm publish` of 4.7.0**, and records each item as pass or fail in the results table at the end.
 
-Items 1 to 8 are for phase 1 (tweens), items 9 and 10 for phase 2 (choreographies), items 11 to 16 for phase 3 (Flip jumps). Later phases add their own items, numbered as in the testing strategy of [roadmap.md](roadmap.md).
+Items 1 to 8 are for phase 1 (tweens), items 9 and 10 for phase 2 (choreographies), items 11 to 16 for phase 3 (Flip jumps). Phase 5 was dropped, so there are no more items.
 
 ## Setup
 

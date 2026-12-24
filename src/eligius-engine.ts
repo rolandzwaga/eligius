@@ -1908,6 +1908,7 @@ export class EligiusEngine implements IEligiusEngine {
       this._activePlaylist = providerInfo.playlist;
       this._currentTimelineUri = timelineConfig.uri;
       source.loop = timelineConfig.loop;
+      this._passRoutePositions(source, timelineConfig.uri);
       this._activePlaylist?.selectItem(timelineConfig.uri);
 
       let target = source.getPosition();
@@ -2077,6 +2078,10 @@ export class EligiusEngine implements IEligiusEngine {
     this._activeContainerProvider = providerSettings.containerProvider;
     this._activePlaylist = providerSettings.playlist;
     providerSettings.positionSource.loop = firstTimeline.loop;
+    this._passRoutePositions(
+      providerSettings.positionSource,
+      firstTimeline.uri
+    );
     // a frame subscribed before init was held for want of a source
     this._releaseFrameHold();
 
@@ -2096,6 +2101,14 @@ export class EligiusEngine implements IEligiusEngine {
     );
     this._emitter.emit('initialized');
     return providerSettings.positionSource;
+  }
+
+  /**
+   * Tells a source where the routes of the timeline it is about to drive are.
+   * Timelines can share a source, so this runs each time one becomes current.
+   */
+  private _passRoutePositions(source: IPositionSource, uri: string) {
+    source.setRoutePositions?.(this._routeTables.get(uri)?.positions ?? []);
   }
 
   private _getProviderInfo(

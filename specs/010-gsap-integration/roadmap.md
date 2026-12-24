@@ -11,7 +11,7 @@ Eligius stays the master clock. GSAP becomes an optional peer that renders what 
 | I1 position-bound tweens | Engine code, phase 1 | Operations `tween` and `loadGsap`, a run cleanup on timeline actions, an internal tween registry |
 | I2 host timelines | Engine code, phase 2 | Importer map `choreographies`, operation `runChoreography`, lint code E321 |
 | I5 Flip-animated jumps | Engine events plus recipe, phase 3 | Events `jumpStart` and `jumpEnd`, recipe `src/recipes/gsap/flip-jumps.ts` |
-| I4 ScrollTrigger source | Browser gate, phase 4; recipe or dropped, phase 5 | A gate page and a decision; a host position source only if the gate passes |
+| I4 ScrollTrigger source | Browser gate, phase 4; **dropped by the owner on 2026-12-24** | A gate page and the measurements; no source code. Phase 5 is not run |
 
 Size: 25 increments (7 hard) for phases 1 to 4, 30 (9 hard) with phase 5, and four owner browser sessions.
 
@@ -978,6 +978,8 @@ Estimate: 0.5 day for one developer with an AI assistant (1 increment), plus one
 - Exit criteria: Every module and import-map URL of the page resolves over a static server started at the repository root (checked with HTTP requests); if a browser is available, the page loads without console errors, otherwise the check report says that this is left to the owner. All gates green; browser-gate.md has every question, the decision rules and empty result cells for the owner.
 
 ### Phase 5: ScrollTrigger position source recipe
+
+**Not run: the owner dropped I4 on 2026-12-24, see [browser-gate.md](browser-gate.md).** The plan below is history.
 
 Goal: Only when browser-gate.md records a pass: a tested host position source with exact seeks and the options the gate kept. Part of 4.7.0. If the gate failed, this phase is not run and I4 is recorded as dropped in specs/010-gsap-integration/README.md.
 

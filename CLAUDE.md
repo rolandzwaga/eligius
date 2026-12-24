@@ -285,7 +285,7 @@ There is no monolithic timeline provider class. `EngineFactory` composes three p
 - **`IPositionSource`**: where time comes from. Lifecycle `init`, `activate`, `suspend`, `deactivate`, `destroy`; state is `'active' | 'suspended' | 'inactive'`; reports via `onPosition`, `onBoundaryReached`, `onActivated`. Sources that can seek implement `ISeekable` (check with `isSeekable()`). Clocked sources implement `IFramePositionSource.getFramePosition(frameTime)` (check with `isFramePositionSource()`, exported) to report their position at an animation frame timestamp between their own updates; the engine reads it per frame and falls back to `getPosition()` for other sources. Only clocked sources turn `'end'`/`'start'` boundaries into `'complete'`/`'loop'` frames. `suspend()` of a clocked source may move its position to the exact paused time without emitting it.
   - `RafPositionSource` (requestAnimationFrame clock; `getFramePosition` is the session clock, clamped to `[last tick, duration]`; pause latches the exact time)
   - `VideoPositionSource` (native `<video>` element with `<source>` children; browser-playable media only, no HLS/DASH player; no `options` key since 4.0.0; `getFramePosition` is `video.currentTime` while active; reports the duration before `'end'`)
-  - `ScrollPositionSource` (scroll position mapped to time)
+  - `ScrollPositionSource` (scroll position mapped to time; an offset less than one CSS pixel, or one device pixel when that is larger, from a route reports exactly the route's position, because browsers round scroll snaps; the engine passes the positions through the optional `IPositionSource.setRoutePositions`, `_passRoutePositions`, each time a timeline becomes current)
   - `KeyboardStepSource` (hotkeys-js stepping; binds in the `'all'` scope and never changes the global scope; in `timeline-switch` mode the engine switches to the previous/next timeline)
   - `BasePositionSource` is the shared base class.
 - **`IContainerProvider`**: supplies the DOM container (`DomContainerProvider`).
@@ -295,7 +295,7 @@ A timeline may override its type's settings with `positionSource` / `containerPr
 
 Timeline `type` is `'animation'` or `'mediaplayer'`. Position is reported in seconds with fractional values. Actions are dispatched by range: an update from the last position to the new one starts and ends every action whose boundary it crosses (backward jumps reconcile like a seek). `RafPositionSource` ticks every 100 ms by default. Transport commands (`init`, `start`, `seek`, `switchTimeline`, `stop`) run through one queue in call order, and nothing resumes after `destroy()`. Each factory-created engine has its own eventbus unless `options.eventbus` is passed.
 
-Requirements for new position sources: extend `BasePositionSource`, keep state transitions synchronous, make seeking idempotent, release all resources in `destroy()`.
+Requirements for new position sources: extend `BasePositionSource`, keep state transitions synchronous, make seeking idempotent, release all resources in `destroy()`. `deactivate()` resets the position also when the source is inactive already, because a seek can have moved it (`stop()` relies on that).
 
 ### Engine services
 

@@ -27,8 +27,8 @@ Write `pass` or `fail` with a short note. The steps for each question are below 
 | h | After `kill()` nothing of this trigger is left on the page | | | | |
 
 - Is the left column good enough? (yes or no, and why): ...
-- Kept options (snap, smoothing, pin): ...
-- Decision (build phase 5, or drop I4): ...
+- Kept options (snap, smoothing, pin): none
+- Decision (build phase 5, or drop I4): **I4 is dropped** (owner, 2026-12-24), on the measurements below. The manual steps were not run, so the cells above stay empty.
 
 ## Decision rules
 
@@ -155,7 +155,7 @@ Input events sent through the debugging protocol of the browser. They use the re
 
 - **A content height change keeps the position.** At the snap point 4.7 s the browser moved the offset from 1103 to 2206 px by itself, with `mandatory` and with `proximity`. This is better than the right column.
 - **A seek between two snap points.** With `mandatory` the browser puts the offset on a snap point (seek(3.5) landed at 1103 px instead of 821 px). The reported position is still exactly 3.5 s, because the source remembers what it was asked for, but the scrolled text belongs to another moment. With `proximity` the offset stayed where it was asked for (three seeks, all far from a snap point).
-- **A snapped offset is not exactly the snap point.** `ScrollPositionSource` has no 1 px correction. In Chrome all three snap points gave a position just before the route (2.19855 s for 2.2 s), in Firefox two of three (2.19997 s). The route would then not be the current one, and an action that starts there would not have started. If the left column is chosen, this needs a small change in `ScrollPositionSource`, which is not part of phase 4.
+- **A snapped offset is not exactly the snap point.** `ScrollPositionSource` has no 1 px correction. In Chrome all three snap points gave a position just before the route (2.19855 s for 2.2 s), in Firefox two of three (2.19997 s). The route would then not be the current one, and an action that starts there would not have started. Fixed on 2026-12-24 as part of 4.7.0, at the request of the owner: `ScrollPositionSource` reports exactly the route within one pixel of it. Measured with the built package and CSS `scroll-snap` at five scroll heights, in headless Chrome and Firefox at device pixel ratios of 1 and 0.67: 15 of 15 snaps on the route in each, against 0 to 2 of 15 without the change.
 
 ### What the rules would say
 

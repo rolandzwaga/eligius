@@ -43,6 +43,8 @@
 
 - [GSAP](https://gsap.com) (`gsap` `^3.15.1`) is an optional peer dependency. It is never bundled, and no entry imports it when it is loaded. GSAP has its own licence, which is not an open source licence: https://gsap.com/standard-license.
 
+- Position sources can have an optional method `setRoutePositions(positions)` (`IPositionSource`). The engine calls it with the positions of the timeline's routes, each time a timeline becomes the current one. Existing sources need no change.
+
 ### Fixed
 
 - Display frames (`engine.onFrame`, `services.onFrame`) no longer freeze while a navigation waits. Frames used to be held from the call of `seek()` or `navigate()` until the command had settled. So while a route's video loaded, or its `play()` had not resolved, `animateParameter`, `CanvasController` and every other frame subscriber stopped, although the old timeline still played. Frames are now held only while the position moves: from `seekStart` until the seek has settled, and from the deactivation of the old timeline until `timelineChange`. A command that waits in the transport queue, a source that initialises and a source that activates hold nothing. The `'seek'` and `'switch'` frames are delivered before a slow activation resolves, and `'start'` follows. After a natural end, frames requested while a navigation waits keep showing the duration.
@@ -56,6 +58,10 @@ Still held on purpose: a seek whose source needs time (a video until `seeked`) o
 - `eligius/lint` no longer reports a missing property (`E111`, `W111`, `W110`) for an operation whose whole `operationData` is a `json:` or `config:` placeholder.
 
 - A `seek()` that a timeline switch cuts off no longer emits `seekComplete` and `time` for the reset position. That happened when the end operations of the seek finished while the switch was still waiting for other end operations, or after a second switch had come back to the timeline.
+
+- `stop()` also goes back to 0 when the timeline is not playing. After a `seek()` or `navigate()` on a timeline that had never played, or had ended, `stop()` ended the actions but left the position where it was, and the next `start()` played from there. `BasePositionSource.deactivate()` now resets the position of an inactive source too, and `VideoPositionSource` also rewinds the video. The same reset applies when a switch leaves such a timeline.
+
+- `ScrollPositionSource` reports exactly the position of a route when the scroller rests within one pixel of it. Browsers round the offset of a CSS scroll snap to whole pixels, so a snap to a route could end just before it (2.1986 s for a route at 2.2 s): the route was not the current one, and an action that starts there had not started.
 
 ## 4.6.1
 

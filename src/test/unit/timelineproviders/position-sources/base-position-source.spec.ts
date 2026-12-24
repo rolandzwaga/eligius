@@ -119,6 +119,21 @@ describe('BasePositionSource', () => {
         source.deactivate();
         expect(source.state).toBe('inactive');
       });
+
+      test<BasePositionSourceTestContext>('given an inactive source that was moved, when deactivate() is called, then its position is 0 and nothing is emitted', async ({
+        source,
+        positionCallback,
+      }) => {
+        await source.init();
+        source.onPosition(positionCallback);
+        source.testSetPosition(5);
+
+        source.deactivate();
+
+        expect(source.getPosition()).toBe(0);
+        expect(source.stopTickingCalled).toBe(false);
+        expect(positionCallback).not.toHaveBeenCalled();
+      });
     });
 
     describe('from active state', () => {

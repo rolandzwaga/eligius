@@ -193,7 +193,8 @@ export abstract class BasePositionSource implements IPositionSource {
 
   deactivate(): void {
     if (this._state === 'inactive') {
-      // Already inactive, no-op
+      // Nothing to stop, but a seek can have moved the inactive source
+      this._position = 0;
       return;
     }
 
