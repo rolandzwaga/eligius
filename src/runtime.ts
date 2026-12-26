@@ -58,6 +58,14 @@ export type {
   TGsapVars,
 } from '@util/gsap/types.ts';
 export * from '@util/typed-event-emitter.ts';
+export type {
+  IDevtoolsEngine,
+  IDevtoolsHook,
+  IOperationExecution,
+  IOperationObserver,
+  IOperationRun,
+  IOperationRunCaller,
+} from './devtools-types.ts';
 export {EligiusEngine, EngineActionError} from './eligius-engine.ts';
 export {EngineFactory} from './engine-factory.ts';
 export type {IEngineServices} from './engine-services.ts';

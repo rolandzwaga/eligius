@@ -41,7 +41,8 @@ export class EndableAction extends Action {
       this.endOperations,
       initOperationData,
       undefined,
-      context
+      context,
+      'end'
     );
   }
 }

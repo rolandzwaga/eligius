@@ -1,5 +1,15 @@
 # Change Log
 
+## 4.8.0
+
+### Added
+
+- `services.operationObserver` lets a developer tool watch every operation of an engine: `beforeOperation`, `afterOperation` and `operationFailed` get the action, the phase, the operation with its index, and the live operation data. `run.caller` links the operations of a called action to the `startAction` or `endAction` that started them. It is `undefined` by default, and then nothing is reported or copied. An error in an observer is logged and does not stop the presentation.
+
+- `EngineFactory.createEngine` hands every new engine, with its eventbus, services, locale manager and configuration, to `window.__ELIGIUS_DEVTOOLS_HOOK__` when a developer tool put a hook there. This happens before `engine.init()`. Without a hook nothing is registered.
+
+- `eligius` and `eligius/runtime` export the types `IDevtoolsHook`, `IDevtoolsEngine`, `IOperationObserver`, `IOperationExecution`, `IOperationRun` and `IOperationRunCaller`.
+
 ## 4.7.1
 
 ### Fixed

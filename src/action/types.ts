@@ -1,5 +1,5 @@
 import type {IResolvedOperation} from '@configuration/types.ts';
-import type {TOperationData} from '@operation/types.ts';
+import type {IOperationScope, TOperationData} from '@operation/types.ts';
 import type {IStrictDuration} from '../types.ts';
 
 /**
@@ -34,6 +34,12 @@ export interface IActionRunContext {
    * history entry in such a run and pushes one otherwise.
    */
   automatic: boolean;
+  /**
+   * The scope of the `startAction` or `endAction` that starts the run.
+   * Only an `IOperationObserver` is told about it; the operations of the run
+   * do not see it.
+   */
+  caller?: IOperationScope;
 }
 
 export interface IAction {

@@ -3,6 +3,7 @@ import type {IResolvedRoute} from '@configuration/types.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import {findClosestNames, formatDidYouMean} from '@util/find-closest-names.ts';
 import {ParameterRegistry} from '@util/parameter-registry.ts';
+import type {IOperationObserver} from './devtools-types.ts';
 import type {
   IEligiusEngine,
   IFrameSubscriptionOptions,
@@ -22,6 +23,12 @@ import type {
  * eventbus.
  */
 export interface IEngineServices {
+  /**
+   * Watches every operation of this engine while it is set; for developer
+   * tools, see {@link IOperationObserver}. Without one, operations run at full
+   * speed. It is removed when the engine is destroyed.
+   */
+  operationObserver?: IOperationObserver;
   /**
    * Returns the configured action (from `actions` or `eventActions`) with
    * this name.
@@ -274,6 +281,7 @@ type TServicesEngine = Pick<
  * throws, so a destroyed engine's actions cannot reach its resources.
  */
 export class EngineServices implements IEngineServices {
+  operationObserver: IOperationObserver | undefined = undefined;
   private _actions: Record<string, IAction> | undefined;
   private _engine: TServicesEngine | undefined;
   /**
@@ -343,6 +351,7 @@ export class EngineServices implements IEngineServices {
       return;
     }
     this._disposed = true;
+    this.operationObserver = undefined;
     this._runDisposeCallbacks();
     this._parameterRegistry?.dispose();
     this._parameterRegistry = undefined;

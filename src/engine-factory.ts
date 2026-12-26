@@ -36,6 +36,7 @@ import type {
   IPositionSource,
 } from '@timelineproviders/types.ts';
 import {EngineServices, importSystemEntry} from '@/engine-services.ts';
+import type {IDevtoolsEngine, IDevtoolsHook} from './devtools-types.ts';
 import {LocaleLoader} from './locale/locale-loader.ts';
 import {LocaleManager} from './locale/locale-manager.ts';
 import {
@@ -68,6 +69,8 @@ let liveEngineCount = 0;
  * engine.init() rejects, in milliseconds.
  */
 const LOCALE_LOAD_TIMEOUT_MS = 30000;
+
+type TDevtoolsWindow = Window & {__ELIGIUS_DEVTOOLS_HOOK__?: IDevtoolsHook};
 
 /**
  * The EngineFactory is used to create and initialize an {@link IEligiusEngine} instance.
@@ -370,6 +373,15 @@ export class EngineFactory implements IEngineFactory {
       }
     };
 
+    this._registerWithDevtools({
+      protocolVersion: 1,
+      engine: engineInstance,
+      eventbus,
+      localeManager,
+      services,
+      configuration,
+    });
+
     // Return the factory result
     return {
       engine: engineInstance,
@@ -382,6 +394,25 @@ export class EngineFactory implements IEngineFactory {
         return destroyPromise;
       },
     };
+  }
+
+  /**
+   * Hands a new engine to the developer tools, when they put their hook on
+   * the factory window (see {@link IDevtoolsHook}).
+   *
+   * @param registration - The engine and what belongs to it
+   */
+  private _registerWithDevtools(registration: IDevtoolsEngine): void {
+    const {__ELIGIUS_DEVTOOLS_HOOK__: hook} = this
+      ._windowRef as TDevtoolsWindow;
+    if (hook === undefined) {
+      return;
+    }
+    try {
+      hook.registerEngine(registration);
+    } catch (error) {
+      console.error('[EngineFactory] the devtools hook failed', error);
+    }
   }
 
   /**

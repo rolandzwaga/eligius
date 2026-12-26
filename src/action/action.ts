@@ -1,3 +1,4 @@
+import {ObservedRun} from '@action/observed-run.ts';
 import type {IAction, IActionRunContext} from '@action/types.ts';
 import type {IResolvedOperation} from '@configuration/types.ts';
 import type {IEventbus} from '@eventbus/types.ts';
@@ -8,6 +9,7 @@ import {endWhenSystemName, whenSystemName} from '@operation/when.ts';
 import {isPlainObject} from '@util/guards/is-plain-object.ts';
 import {isPromise} from '@util/guards/is-promise.ts';
 import type {IEngineServices} from '@/engine-services.ts';
+import type {TActionPhase} from '@/types.ts';
 
 export class Action implements IAction {
   public id = '';
@@ -79,15 +81,31 @@ export class Action implements IAction {
    * failed, before the returned promise settles. Operations that complete
    * synchronously call it synchronously.
    * @param context - Who started this run, see {@link start}
+   * @param phase - Whether these are the start or the end operations
    * @returns The operation data of the last operation
    */
   protected _runOperations(
     operations: IResolvedOperation[],
     initOperationData?: TOperationData,
     onSettled?: () => void,
-    context?: IActionRunContext
+    context?: IActionRunContext,
+    phase: TActionPhase = 'start'
   ): Promise<TOperationData> {
     const scopeStack = this._createScopeStack(operations, context);
+    // Read once per run, so without an observer an operation costs one check
+    // of a local variable
+    const observer = this.services.operationObserver;
+    const observed =
+      observer === undefined
+        ? undefined
+        : new ObservedRun(
+            observer,
+            this.services,
+            this,
+            phase,
+            scopeStack[0],
+            context?.caller
+          );
 
     return new Promise<TOperationData>((resolve, reject) => {
       this.executeOperation(
@@ -106,7 +124,8 @@ export class Action implements IAction {
             }
           : reject,
         initOperationData,
-        scopeStack
+        scopeStack,
+        observed
       );
     });
   }
@@ -180,6 +199,9 @@ export class Action implements IAction {
    * Synchronous operations run in a loop, so the stack depth does not grow with
    * the number of executed operations (large `forEach` loops are safe). When an
    * operation returns a promise, execution continues once it resolves.
+   *
+   * `observed` reports the operations to an `IOperationObserver`; undefined
+   * when there was none as the run started.
    */
   executeOperation(
     operations: IResolvedOperation[],
@@ -187,7 +209,8 @@ export class Action implements IAction {
     resolve: (value?: any) => void,
     reject: (reason?: any) => void,
     previousOperationData: TOperationData | undefined = {},
-    scopeStack: IOperationScope[] = this._scopeStack
+    scopeStack: IOperationScope[] = this._scopeStack,
+    observed?: ObservedRun
   ): void {
     let index = operationIndex;
     let operationData: TOperationData = previousOperationData ?? {};
@@ -238,6 +261,10 @@ export class Action implements IAction {
           this._loopOperationData.set(scope, configuredData);
         }
 
+        if (observed !== undefined) {
+          observed.before(operationInfo, index, scope, mergedOperationData);
+        }
+
         const operationResult = operationInfo.instance.call(
           scope,
           mergedOperationData
@@ -257,35 +284,75 @@ export class Action implements IAction {
           const nextIndex = index;
           const asyncOperation = operationInfo;
           const asyncIndex = index - 1;
+          // Not `scope` itself: a closure over it would cost every operation of
+          // the loop an allocation
+          const asyncScope = scope;
           // The rejection handler annotates only this operation's own failure;
           // later operations are annotated by the executeOperation call that
           // runs them.
           operationResult
             .then(
-              promisedOperationResult =>
+              promisedOperationResult => {
+                if (observed !== undefined) {
+                  observed.after(
+                    asyncOperation,
+                    asyncIndex,
+                    asyncScope,
+                    (promisedOperationResult as TOperationData | undefined) ??
+                      {}
+                  );
+                }
                 this.executeOperation(
                   operations,
                   nextIndex,
                   resolve,
                   reject,
                   promisedOperationResult as TOperationData,
-                  scopeStack
-                ),
-              (error: unknown) =>
-                reject(withOperationContext(error, asyncOperation, asyncIndex))
+                  scopeStack,
+                  observed
+                );
+              },
+              (error: unknown) => {
+                const annotated = withOperationContext(
+                  error,
+                  asyncOperation,
+                  asyncIndex
+                );
+                observed?.failed(
+                  asyncOperation,
+                  asyncIndex,
+                  asyncScope,
+                  annotated
+                );
+                reject(annotated);
+              }
             )
             .catch(reject);
           return;
         }
 
         operationData = (operationResult as TOperationData | undefined) ?? {};
+        if (observed !== undefined) {
+          observed.after(operationInfo, index - 1, scope, operationData);
+        }
       }
     } catch (error) {
-      reject(
-        failingOperation
-          ? withOperationContext(error, failingOperation, failingIndex)
-          : error
+      if (!failingOperation) {
+        reject(error);
+        return;
+      }
+      const annotated = withOperationContext(
+        error,
+        failingOperation,
+        failingIndex
       );
+      observed?.failed(
+        failingOperation,
+        failingIndex,
+        scopeStack[scopeStack.length - 1],
+        annotated
+      );
+      reject(annotated);
     }
   }
 }

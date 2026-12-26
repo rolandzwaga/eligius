@@ -4,7 +4,7 @@ import type {IResolvedOperation} from '@configuration/types.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import type {IOperationScope, TOperationData} from '@operation/types.ts';
 import type {IEngineServices} from '@/engine-services.ts';
-import type {IStrictDuration} from '../types.ts';
+import type {IStrictDuration, TActionPhase} from '../types.ts';
 
 type TRun = () => Promise<TOperationData>;
 
@@ -291,7 +291,8 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
     operations: IResolvedOperation[],
     initOperationData?: TOperationData,
     onSettled?: () => void,
-    context?: IActionRunContext
+    context?: IActionRunContext,
+    phase?: TActionPhase
   ): Promise<TOperationData> {
     const finish = this._finishPending;
     this._finishPending = undefined;
@@ -302,7 +303,8 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
         onSettled?.();
         finish?.();
       },
-      context
+      context,
+      phase
     );
   }
 }
