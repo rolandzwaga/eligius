@@ -42,7 +42,7 @@ export const startAction: TOperation<
 
   const rootAction = this.rootAction ?? this.action;
   const context: IActionRunContext | undefined = rootAction
-    ? {rootAction, automatic: this.automatic ?? false}
+    ? {rootAction, automatic: this.automatic ?? false, caller: this}
     : undefined;
 
   return new Promise((resolve, reject) => {

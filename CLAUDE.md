@@ -73,6 +73,7 @@ eligius/
     eligius-engine.ts       # EligiusEngine
     engine-factory.ts       # EngineFactory
     engine-services.ts      # IEngineServices / EngineServices (per-engine lookups)
+    devtools-types.ts       # Developer tools contract: IDevtoolsHook, IOperationObserver
     index.ts                # Public API entry (dist/index.mjs)
     metadata.ts             # Metadata-only entry (dist/metadata.mjs, no DOM deps)
     configuration-api.ts    # Fluent ConfigurationFactory entry (dist/configuration-api.mjs, no DOM deps)
@@ -398,6 +399,15 @@ Extend `BaseController`, which provides `addListener`, `addFrameListener(service
 2. Implement `src/controllers/<name>-controller.ts` extending `BaseController`, with an annotated operation data interface (same doc tags as operations) and `static readonly configurationKeys`. Copy the data in `init`; make `detach` idempotent and safe after a partial `attach` (`addControllerToElement` detaches a controller whose attach failed).
 3. Register it in `src/controllers/index.ts` (that makes it a built-in name, exported from `eligius` and `eligius/runtime`), run `npm run ctrls-metadata`, and regenerate `src/controllers/README.md` (see step 7 of "Adding an operation"). `configuration-keys.spec.ts` and the lint `conformance.spec.ts` must stay green.
 4. Record the new built-in name as Breaking in `CHANGELOG.md` (a host controller with that name is rejected without `override`) and add it to the controller list above.
+
+### Developer tools
+
+Contract in `src/devtools-types.ts`, README "Developer tools".
+
+- `createEngine` ends with `_registerWithDevtools`: `window.__ELIGIUS_DEVTOOLS_HOOK__.registerEngine(...)` when a tool installed that hook on the factory window, before `init()`. A throwing hook is logged.
+- `services.operationObserver` (optional, per engine, cleared by `dispose()`) watches operations. `Action._runOperations` reads it once per run and creates an `ObservedRun` (`src/action/observed-run.ts`, internal) only when it is set; `executeOperation` gets that as its last parameter. **Without an observer an operation must cost no more than one check of a local variable**: do not capture loop variables such as `scope` in the closures of `executeOperation`, that allocates per operation. Compare `npm run bench` before and after a change there.
+- `startAction` and `endAction` pass their scope as `IActionRunContext.caller`; only `ObservedRun` reads it (it becomes `IOperationRun.caller`), it is not on the operation scope.
+- Raise `IDevtoolsEngine.protocolVersion` when a change of the contract breaks existing tools.
 
 ### Eventbus
 

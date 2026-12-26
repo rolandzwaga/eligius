@@ -10,6 +10,8 @@ Eligius is NOT a game or animation engine, instead, it is a Story Telling Engine
 
 Eligius is also the runtime for the [Eligian](https://github.com/rolandzwaga/eligian) language.
 
+[How the Eligius engine works, drawn as a music box](https://eligian.dev/engine/) is a five minute presentation, written in Eligian, that shows timelines, ticks, actions, operations, events, routes and frames in 3D.
+
 ## description
 
 The main concepts in Eligius are timelines, actions and operations. A timeline can be played, paused, stopped and scrubbed through.
@@ -1911,6 +1913,41 @@ It runs the real `ConfigurationResolver` with stand-ins for the operations, cont
 Errors are certain. Warnings are likely mistakes; the data-flow warnings are only reported for timeline actions and init actions, which start with empty operation data, and never after an operation whose effect on the data is not described (a custom operation, `customFunction`, `startAction`). The options name the custom operations, controllers, providers and functions the host registers, and optionally the templates and JSON values `template:` and `json:` placeholders may use. `customRenderers` names the renderer classes the host registers under `renderers`: when it is given, a `CanvasController` `renderer` outside it is `E320`, with the closest name as a suggestion, and a declared renderer named as an operation `systemName` gets the runtime's "is a renderer, not an operation" message as `E001`; when it is left out, renderer names are not checked. A renderer named by a property chain is never checked. `customChoreographies` does the same for the names under `choreographies`: a `runChoreography` with another literal `choreography` is `E321`, a declared choreography named as an operation or timeline provider `systemName` gets the runtime's message as `E001`, and a property chain is never checked.
 
 The engine reports the `E101` shapes as well: `ConfigurationResolver` warns about them on the console (or through its `onWarning` option) while still resolving the configuration. They become errors in the next major version.
+
+## Developer tools
+
+A developer tool can find every engine on a page and watch the operations it runs. Without a tool a presentation does no tracing: `createEngine` looks for the hook once, and each operation checks one local variable.
+
+**Finding engines.** Put a hook on the window before the page creates its engine. It gets every engine at the end of `createEngine`, so before `engine.init()`:
+
+```typescript
+import type {IDevtoolsHook} from 'eligius';
+
+const hook: IDevtoolsHook = {
+  registerEngine({engine, eventbus, services, configuration, protocolVersion}) {
+    engine.on('destroyed', () => console.log('engine gone'));
+  },
+};
+(window as any).__ELIGIUS_DEVTOOLS_HOOK__ = hook;
+```
+
+**Watching operations.** Set `services.operationObserver` to start, and set it to `undefined` to stop. The `services` that `createEngine` returns are the same object, so this also works without the hook:
+
+```typescript
+services.operationObserver = {
+  beforeOperation({run, index, operation}, operationData) {
+    console.log(run.action.name, run.phase, index, operation.systemName);
+  },
+  afterOperation(execution, operationData) {},
+  operationFailed(execution, error) {},
+};
+```
+
+- `run` is one execution of an action's start or end operations. It is the same object in every report about that execution, and `run.caller` names the `startAction` or `endAction` that started it.
+- `operationData` is the live object the operations share. Copy what you want to keep during the call.
+- An execution that is already running when the observer is set is not reported. Set the observer in `registerEngine` to see the init actions.
+- An error in a hook or an observer is logged with `console.error` and does not stop the presentation.
+- To follow errors, use `engine.on('error', handler, {forwardOnly: true})`. Without `forwardOnly` the subscription counts as handling them, and the engine stops logging them to the console.
 
 ## Source documentation
 
