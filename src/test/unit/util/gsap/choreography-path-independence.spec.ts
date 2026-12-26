@@ -220,6 +220,8 @@ describe('choreography layer: path independence', () => {
         ),
         {seed, numRuns: NUM_RUNS}
       );
-    }
+    },
+    // about 1.5 s alone, but over the default 5 s in a full run
+    20_000
   );
 });
