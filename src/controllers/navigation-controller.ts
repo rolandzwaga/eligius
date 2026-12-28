@@ -1,5 +1,6 @@
 import type {IResolvedRoute} from '@configuration/types.ts';
 import {BaseController} from '@controllers/base-controller.ts';
+import {restoreAttribute} from '@controllers/helper/restore-element.ts';
 import type {LabelController} from '@controllers/label-controller.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import {findClosestNames, formatDidYouMean} from '@util/find-closest-names.ts';
@@ -589,18 +590,6 @@ function isMenuRoute(route: IResolvedRoute): boolean {
 function withSelf(element: Element, selector: string): Element[] {
   const matches = [...element.querySelectorAll(selector)];
   return element.matches(selector) ? [element, ...matches] : matches;
-}
-
-/** @returns A function that gives the attribute the value it has now */
-function restoreAttribute(element: Element, name: string): () => void {
-  const value = element.getAttribute(name);
-  return () => {
-    if (value === null) {
-      element.removeAttribute(name);
-    } else {
-      element.setAttribute(name, value);
-    }
-  };
 }
 
 /**

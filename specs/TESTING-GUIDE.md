@@ -64,6 +64,7 @@ src/test/
 │   ├── canvas-factory.ts             # Fake canvas contexts, context events, element sizes, recording renderers
 │   ├── eventbus-factory.ts           # Mock eventbus factory
 │   ├── jquery-factory.ts             # Mock jQuery element factory
+│   ├── playback-factory.ts           # Eventbus, services and a mutable playback state for the player controls
 │   ├── observer-factory.ts           # ResizeObserver, IntersectionObserver and matchMedia fakes
 │   └── position-source-factory.ts    # Manual, seekable position source for engines constructed directly
 ├── unit/                             # Unit tests (isolated component testing)

@@ -19,6 +19,7 @@ export type {PauseEvent} from '@eventbus/events/timeline-pause.ts';
 export type {PauseRequestEvent} from '@eventbus/events/timeline-pause-request.ts';
 export type {PlayEvent} from '@eventbus/events/timeline-play.ts';
 export type {PlayRequestEvent} from '@eventbus/events/timeline-play-request.ts';
+export type {PlayStateRequestEvent} from '@eventbus/events/timeline-play-state-request.ts';
 export type {PlayToggleRequestEvent} from '@eventbus/events/timeline-play-toggle-request.ts';
 export type {RequestCurrentTimelineEvent} from '@eventbus/events/timeline-request-current-timeline.ts';
 export type {ResizeEvent} from '@eventbus/events/timeline-resize.ts';

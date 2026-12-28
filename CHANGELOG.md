@@ -1,5 +1,31 @@
 # Change Log
 
+## 4.9.0 (2026-12-28)
+
+Built-in controls for a player, so programs no longer need to bring their own. README "Player controls" has the rules.
+
+### Breaking
+
+- `PlayToggleController`, `ScrubberController`, `PositionTextController`, `CssParameterController` and `LanguageController` are new built-in controller names. `EligiusResourceImporter` rejects everything registered under one of them (`operations`, `functions`, `controllers`, `templates`, `json`) unless `override: true` is passed, which makes the built-in controller unavailable. A renderer or choreography with one of these names must be renamed. `createImporter` has no built-ins and is not affected.
+
+### Added
+
+- `PlayToggleController` (`playTranslationKey`, `pauseTranslationKey`, `replayTranslationKey`, all optional) makes one or more buttons play and pause. It shows `playing`, `paused` or `ended` in `data-state`, and what a click does in `aria-label`, which follows `language-change`. At the end a click plays from the start. A program that binds the space key as well toggles once per press.
+
+- `ScrubberController` (`translationKey`, `step`, `pageStep`, all optional) makes an `<input type="range">` show the position and seek, by dragging, touch and keys. A playing timeline pauses during a drag and goes on afterwards. While one seek runs only the newest position waits, and a seek that fails or is overtaken does not block the slider. It sets `aria-valuetext` and the CSS variable `--progress` (0 to 1).
+
+- `PositionTextController` (`format`, `translationKey`, both optional) writes the position, and the duration if you like, as text: `1:05`, `65.3 s`, `1:05 / 2:30`.
+
+- `CssParameterController` (`target`) registers its element as a parameter target, so `setParameter` and `animateParameter` write CSS variables on it: the parameter `hare` becomes `--hare`.
+
+- `LanguageController` (no settings) makes the buttons in its element choose the language: `<button value="nl-NL">`. The button of the current language has `aria-current="true"`.
+
+- The `EngineFactory` option `languagePreference` (`true`, or `{parameter, storageKey}`, default off) starts the engine in the language of the address (`?lang=nl`), else in the stored one, else in the configured one, and writes every later choice back. The first labels are already in that language. It sets no `lang` attribute; that of the page stays with the host. README "The visitor's language" has the rules.
+
+- `ILocaleManagerOptions.locale` lets a `LocaleManager` start in another language than its fallback `defaultLocale`.
+
+- The eventbus request `timeline-play-state-request` answers `'playing'`, `'paused'`, `'stopped'` or `'ended'`, so a control that is attached during playback can show the right state.
+
 ## 4.8.0
 
 ### Added
