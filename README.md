@@ -389,7 +389,7 @@ new EngineFactory(new EligiusResourceImporter(), window, {
 });
 ```
 
-`playToggle` takes a hotkeys-js key (`'space'`, `'ctrl+p, command+p'`) or `false`. `scope: 'engineRoot'` reacts only while the focus is inside the engine root, which suits embedded widgets. With the default `scope: 'document'` a press while nothing has focus also counts; when several engines share a page, that press toggles only the engine you last clicked or focused (otherwise the first one created). Buttons, links and form fields always keep the key. `playToggleHotkey` is deprecated in favour of `input.playToggle`.
+`playToggle` takes a hotkeys-js key (`'space'`, `'ctrl+p, command+p'`) or `false`. `scope: 'engineRoot'` reacts only while the focus is inside the engine root, which suits embedded widgets. With the default `scope: 'document'` a press while nothing has focus also counts; when several engines share a page, that press toggles only the engine you last clicked or focused (otherwise the first one created). Buttons, links and form fields always keep the key, except that a slider (`<input type="range">`) only keeps the keys that move it, so space toggles there too. `playToggleHotkey` is deprecated in favour of `input.playToggle`.
 
 ### Subscribing to Engine Events
 
@@ -475,7 +475,7 @@ Three built-in controllers make a player out of your own elements. Attach them l
 
 **`PlayToggleController`** toggles playback on a click. It sets `data-state` to `playing`, `paused` or `ended` for your CSS, and `aria-label` to the translation for that state. At the end a click plays from the start. A program that binds the space key too (`KeyboardController`) toggles once per press, also when the button has the focus. A key handler of your own must call `preventDefault()` for that.
 
-**`ScrubberController`** shows the position and seeks. A playing timeline pauses while the handle is held and goes on afterwards; released at the very end, it ends. The arrow keys go `step` seconds, Page Up and Page Down `pageStep` seconds, Home and End to the start and the end, and these keys do not reach other key bindings. The CSS variable `--progress` (0 to 1) colours the part that has played:
+**`ScrubberController`** shows the position and seeks. A playing timeline pauses while the handle is held and goes on afterwards; released at the very end, it ends. The arrow keys go `step` seconds, Page Up and Page Down `pageStep` seconds, Home and End to the start and the end, and these keys do not reach other key bindings. All other keys do: after a drag, space still plays and pauses. `KeyboardController` and the play toggle treat every `<input type="range">` in the engine root this way, and a `KeyboardStepSource` does not step while one has the focus. The CSS variable `--progress` (0 to 1) colours the part that has played:
 
 ```css
 #bar { background: linear-gradient(gold, gold) 0 / calc(var(--progress) * 100%) 100% no-repeat; }

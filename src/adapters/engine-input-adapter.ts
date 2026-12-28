@@ -32,10 +32,11 @@ export interface IEngineInputAdapterOptions extends IEngineInputOptions {
 
 /**
  * Elements whose own keyboard behaviour (activating a button, typing a
- * space) the play toggle hotkey must not take over.
+ * space) the play toggle hotkey must not take over. A slider only keeps the
+ * keys that move it; `handlesKeyPress` sees to that.
  */
 const interactiveSelector =
-  'button, a[href], input, select, textarea, summary, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"]';
+  'button, a[href], input:not([type="range"]), select, textarea, summary, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"]';
 
 const inputScopes: readonly TEngineInputScope[] = ['document', 'engineRoot'];
 
@@ -46,7 +47,9 @@ const inputScopes: readonly TEngineInputScope[] = ['document', 'engineRoot'];
  * - Registers the play toggle hotkey (space by default) in the hotkeys-js
  *   `'all'` scope, so it works whatever scope a KeyboardStepSource sets.
  *   It ignores buttons, links and form fields, and engines without an
- *   active timeline, so the key keeps its normal behaviour there.
+ *   active timeline, so the key keeps its normal behaviour there. An
+ *   `<input type="range">` only keeps the keys that move it (the arrow
+ *   keys, Home, End, Page Up and Page Down), so space toggles there too.
  *   With `scope: 'document'` (the default) it handles presses while the
  *   focus is inside the engine root, and presses while nothing has focus.
  *   When several engines on a page could handle an unfocused press, only

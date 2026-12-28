@@ -1,5 +1,13 @@
 # Change Log
 
+## 4.9.1 (2026-12-28)
+
+### Fixed
+
+- Key bindings work while an `<input type="range">` in the engine root has the focus, for example after dragging the slider of a `ScrubberController`. Space plays and pauses, and the keys of a `KeyboardController` run their actions; both used to do nothing until the user clicked somewhere else. The slider keeps the keys that move it, with or without a modifier: the arrow keys, Home, End, Page Up and Page Down. All other form fields keep every key, as before.
+
+- `KeyboardStepSource` no longer takes the arrow keys, Home and End from a focused `<input type="range">` that has no `ScrubberController`. They move the slider and do not step the timeline.
+
 ## 4.9.0 (2026-12-28)
 
 Built-in controls for a player, so programs no longer need to bring their own. README "Player controls" has the rules.

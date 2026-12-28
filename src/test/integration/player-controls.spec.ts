@@ -482,6 +482,44 @@ describe('player controls (integration)', () => {
     expect(engine.playState).toBe('playing');
   });
 
+  test.each([
+    ['only the play toggle binds the space key', false],
+    ['a program binds the space key as well', true],
+  ])(
+    'given %s, when space is pressed after a drag of the slider, then every press toggles once',
+    async (_, addKey) => {
+      const {engine, eventbus} = await create('init', false, addKey);
+      const toggled = vi.fn();
+      eventbus.on('timeline-play', toggled);
+      eventbus.on('timeline-pause', toggled);
+      bar().focus();
+      hold();
+      await drag(1);
+      await release();
+      const pressSpace = async () => {
+        for (const type of ['keydown', 'keyup']) {
+          const event = new KeyboardEvent(type, {
+            key: ' ',
+            bubbles: true,
+            cancelable: true,
+          });
+          Object.defineProperty(event, 'keyCode', {value: 32});
+          bar().dispatchEvent(event);
+        }
+        await settle();
+      };
+
+      await pressSpace();
+      expect(engine.playState).toBe('playing');
+      expect(toggled).toHaveBeenCalledTimes(1);
+
+      await pressSpace();
+      expect(engine.playState).toBe('paused');
+      expect(toggled).toHaveBeenCalledTimes(2);
+      expect(engine.position).toBe(1);
+    }
+  );
+
   test('given an animated parameter, when frames are drawn, then the CSS variable follows the timeline', async () => {
     const {engine} = await create();
     await engine.start();

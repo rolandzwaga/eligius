@@ -67,10 +67,11 @@ export interface IKeyboardControllerOperationData {
 }
 
 /**
- * Elements where a key press types, so it is left to the element.
+ * Elements where a key press types, so it is left to the element. A slider
+ * only keeps the keys that move it; `handlesKeyPress` sees to that.
  */
 const editableSelector =
-  'input, select, textarea, [contenteditable]:not([contenteditable="false"])';
+  'input:not([type="range"]), select, textarea, [contenteditable]:not([contenteditable="false"])';
 
 const scopes: readonly TKeyboardControllerScope[] = ['document', 'element'];
 
@@ -87,9 +88,10 @@ const scopes: readonly TKeyboardControllerScope[] = ['document', 'element'];
  *
  * With `scope: 'document'` (the default) the keys work while the focus is inside the engine root, or while nothing
  * has focus. With `scope: 'element'` they only work while the focus is inside the selected element. Presses in
- * `input`, `select`, `textarea` and contenteditable elements are ignored, so typing keeps working. A handled press
- * has its default action prevented (no scrolling for arrow keys and space); a held key runs the actions once, not
- * again for every key repeat.
+ * `input`, `select`, `textarea` and contenteditable elements are ignored, so typing keeps working. An
+ * `<input type="range">` only keeps the keys that move it, with or without a modifier: the arrow keys, Home, End,
+ * Page Up and Page Down. A handled press has its default action prevented (no scrolling for arrow keys and space); a
+ * held key runs the actions once, not again for every key repeat.
  *
  * When the keys include the play toggle hotkey of the engine (space by default), or a key that the engine's
  * KeyboardStepSource binds (the arrow keys, `shift+left`/`shift+right`, `home` and `end`), the controller wins: a

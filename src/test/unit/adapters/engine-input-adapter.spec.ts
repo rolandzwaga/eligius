@@ -139,8 +139,15 @@ function createAdapter(
   return adapter;
 }
 
-function keyEvent(target: EventTarget) {
-  return {target, preventDefault: vi.fn()} as unknown as KeyboardEvent;
+function keyEvent(target: EventTarget, key = ' ') {
+  return {target, key, preventDefault: vi.fn()} as unknown as KeyboardEvent;
+}
+
+function createInput(type: string, parent: Element): HTMLInputElement {
+  const input = document.createElement('input');
+  input.type = type;
+  parent.append(input);
+  return input;
 }
 
 describe<AdapterSuiteContext>('EngineInputAdapter', () => {
@@ -440,6 +447,52 @@ describe<AdapterSuiteContext>('EngineInputAdapter', () => {
 
       expect(context.engine.start).not.toHaveBeenCalled();
       expect(event.preventDefault).not.toHaveBeenCalled();
+      cleanup();
+    });
+
+    test<AdapterSuiteContext>('given focus on a slider, when space is pressed, then playback toggles for a slider inside the engine root only, in both scopes', context => {
+      const {cleanup, outside, root} = withEngineRoot(context);
+      const inner = createInput('range', root);
+      const other = createInput('range', outside);
+
+      for (const scope of ['document', 'engineRoot'] as const) {
+        const adapter = createAdapter(context, {scope});
+        adapter.connect();
+        const event = keyEvent(inner);
+        vi.mocked(context.engine.start).mockClear();
+
+        hotkeysMocks.trigger('space', keyEvent(other));
+        expect(context.engine.start).not.toHaveBeenCalled();
+        hotkeysMocks.trigger('space', event);
+
+        expect(context.engine.start).toHaveBeenCalledTimes(1);
+        expect(event.preventDefault).toHaveBeenCalled();
+        adapter.disconnect();
+      }
+      cleanup();
+    });
+
+    test<AdapterSuiteContext>('given playToggle right and focus on a slider, when the right arrow is pressed, then the slider keeps the key', context => {
+      const {cleanup, root} = withEngineRoot(context);
+      createAdapter(context, {playToggle: 'right'}).connect();
+      const event = keyEvent(createInput('range', root), 'ArrowRight');
+
+      hotkeysMocks.trigger('right', event);
+
+      expect(context.engine.start).not.toHaveBeenCalled();
+      expect(event.preventDefault).not.toHaveBeenCalled();
+      cleanup();
+    });
+
+    test<AdapterSuiteContext>('given focus on another kind of input inside the engine root, when space is pressed, then the input keeps the key', context => {
+      const {cleanup, root} = withEngineRoot(context);
+      context.adapter.connect();
+
+      for (const type of ['text', 'checkbox', 'radio']) {
+        hotkeysMocks.trigger('space', keyEvent(createInput(type, root)));
+      }
+
+      expect(context.engine.start).not.toHaveBeenCalled();
       cleanup();
     });
 

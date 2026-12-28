@@ -90,7 +90,7 @@ describe('KeyboardController', () => {
 
   beforeEach(() => {
     root = $(
-      '<div id="engine"><div id="stage" tabindex="0"><button id="btn">b</button><input id="field"><textarea id="area"></textarea><select id="choice"><option>1</option></select><div id="editable" contenteditable="true"></div></div><div id="panel" tabindex="0"></div></div>'
+      '<div id="engine"><div id="stage" tabindex="0"><button id="btn">b</button><input id="field"><input id="slider" type="range"><textarea id="area"></textarea><select id="choice"><option>1</option></select><div id="editable" contenteditable="true"></div></div><div id="panel" tabindex="0"></div></div>'
     ).appendTo(document.body);
     $('<div id="outside" tabindex="0"></div>').appendTo(document.body);
     actions = {
@@ -251,6 +251,57 @@ describe('KeyboardController', () => {
       }
     );
 
+    test.each(['a', '7', ' ', 'Enter', 'Escape'])(
+      "given the focus on a slider, when the bound key '%s' is pressed, then the action runs once",
+      async key => {
+        attach({keys: key});
+        const slider = document.querySelector<HTMLElement>('#slider')!;
+        slider.focus();
+
+        const event = press(key, slider);
+        await flush();
+
+        expect(actions.a.start).toHaveBeenCalledTimes(1);
+        expect(event.defaultPrevented).toBe(true);
+      }
+    );
+
+    test.each([
+      'ArrowLeft',
+      'ArrowRight',
+      'ArrowUp',
+      'ArrowDown',
+      'Home',
+      'End',
+      'PageUp',
+      'PageDown',
+    ])(
+      "given the focus on a slider, when its own key '%s' is bound and pressed, then nothing runs and the slider keeps the key",
+      async key => {
+        attach({keys: key});
+        const slider = document.querySelector<HTMLElement>('#slider')!;
+        slider.focus();
+
+        const event = press(key, slider);
+        await flush();
+
+        expect(actions.a.start).not.toHaveBeenCalled();
+        expect(event.defaultPrevented).toBe(false);
+      }
+    );
+
+    test('given the focus on a slider, when an arrow key is pressed with a bound modifier, then the slider keeps the key, because browsers move it then too', async () => {
+      attach({keys: 'ctrl+right'});
+      const slider = document.querySelector<HTMLElement>('#slider')!;
+      slider.focus();
+
+      const event = press('ArrowRight', slider, {ctrlKey: true});
+      await flush();
+
+      expect(actions.a.start).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+    });
+
     test('given the focus on a button inside the engine root, when a bound key is pressed, then the action runs', async () => {
       attach({keys: 'ArrowRight'});
       const button = document.querySelector<HTMLElement>('#btn')!;
@@ -366,6 +417,19 @@ describe('KeyboardController', () => {
 
       expect(actions.a.start).not.toHaveBeenCalled();
       expect(event.defaultPrevented).toBe(false);
+    });
+
+    test('given the focus on a slider, when a bound key is pressed, then the action runs only for a slider inside the selected element', async () => {
+      attach({keys: 'a', selectedElement: $('#stage'), scope: 'element'});
+      const other = $('<input type="range">').appendTo('#panel')[0];
+
+      press('a', other);
+      await flush();
+      expect(actions.a.start).not.toHaveBeenCalled();
+
+      press('a', document.querySelector('#slider')!);
+      await flush();
+      expect(actions.a.start).toHaveBeenCalledTimes(1);
     });
 
     test('given nothing focused, when a bound key is pressed, then nothing runs', async () => {

@@ -32,6 +32,7 @@ const op = (
 
 const rafSource = {systemName: 'RafPositionSource', tickInterval: 100};
 const stepSource = {systemName: 'KeyboardStepSource', verticalMode: 'disabled'};
+const chapterSource = {...stepSource, verticalMode: 'chapter-navigation'};
 
 function createConfig(
   controllerData: TOperationData,
@@ -103,13 +104,20 @@ function press(
   target: EventTarget = document.body,
   init: KeyboardEventInit = {}
 ) {
-  for (const type of ['keydown', 'keyup']) {
-    const event = new KeyboardEvent(type, {key, bubbles: true, ...init});
+  const [keydown] = ['keydown', 'keyup'].map(type => {
+    const event = new KeyboardEvent(type, {
+      key,
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
     if (keyCodes[key]) {
       Object.defineProperty(event, 'keyCode', {value: keyCodes[key]});
     }
     target.dispatchEvent(event);
-  }
+    return event;
+  });
+  return keydown;
 }
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -214,6 +222,54 @@ describe('KeyboardController (integration)', () => {
     await engine.start();
 
     press('ArrowRight');
+
+    await vi.waitFor(() => expect(engine.position).toBe(1));
+  });
+
+  test.each([
+    ['inside', '#stage'],
+    ['outside', 'body'],
+  ])(
+    'given a KeyboardStepSource timeline and the focus on a plain slider %s the engine root, when keys that move the slider are pressed, then the slider keeps them and the source does not step',
+    async (_, parent) => {
+      const {engine} = await create(
+        {keys: 'a', actions: ['__on__seek__4']},
+        chapterSource
+      );
+      const slider = $('<input type="range">').appendTo(parent)[0];
+      await engine.start();
+      await engine.seek(3);
+      slider.focus();
+
+      const events = [
+        press('ArrowRight', slider),
+        press('ArrowRight', slider, {shiftKey: true}),
+        press('ArrowLeft', slider),
+        press('ArrowUp', slider),
+        press('ArrowDown', slider),
+        press('Home', slider),
+        press('End', slider),
+      ];
+      await flush();
+
+      expect(engine.position).toBe(3);
+      expect(events.map(event => event.defaultPrevented)).toEqual(
+        events.map(() => false)
+      );
+      slider.remove();
+    }
+  );
+
+  test('given a KeyboardStepSource timeline and the focus on a button, when ArrowRight is pressed, then the source still steps', async () => {
+    const {engine} = await create(
+      {keys: 'a', actions: ['__on__seek__4']},
+      stepSource
+    );
+    const button = $('<button>b</button>').appendTo('#stage')[0];
+    await engine.start();
+    button.focus();
+
+    press('ArrowRight', button);
 
     await vi.waitFor(() => expect(engine.position).toBe(1));
   });
