@@ -132,6 +132,32 @@ export function focusedElement(
 }
 
 /**
+ * The `KeyboardEvent.key` names that move an `<input type="range">`, in
+ * Chromium and WebKit also together with a modifier.
+ */
+const sliderKeys: ReadonlySet<string> = new Set([
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+]);
+
+/**
+ * Whether a focused slider uses this key press itself, so every key binding
+ * leaves it alone.
+ */
+export function isSliderKeyPress(event: KeyboardEvent): boolean {
+  return (
+    sliderKeys.has(event.key) &&
+    (focusedElement(event.target)?.matches('input[type="range"]') ?? false)
+  );
+}
+
+/**
  * A hotkeys-js handler that takes part in the key press election.
  */
 export interface IKeyboardParticipant {
@@ -145,7 +171,10 @@ export interface IKeyboardParticipant {
   isReady(): boolean;
   /** The engine root element, if it is resolved */
   root(): Element | undefined;
-  /** Whether it handles a press made while `element` has focus */
+  /**
+   * Whether it handles a press made while `element` has focus. Not asked for
+   * the keys that move a focused slider: those stay with the slider.
+   */
   acceptsFocus(element: Element): boolean;
 }
 
@@ -250,7 +279,8 @@ function electParticipant(
 /**
  * Whether the participant handles this press of the shortcut. A press made
  * while nothing has focus goes to the participants of one engine root only;
- * see {@link IKeyboardParticipant.unfocused}.
+ * see {@link IKeyboardParticipant.unfocused}. A focused slider keeps the keys
+ * that move it, whatever the participant.
  *
  * @param doc - The document the participant joined, if there is one
  * @param participant - The participant
@@ -268,7 +298,7 @@ export function handlesKeyPress(
   }
   const element = focusedElement(event.target);
   if (element) {
-    return participant.acceptsFocus(element);
+    return !isSliderKeyPress(event) && participant.acceptsFocus(element);
   }
   const registry = doc && registries.get(doc);
   if (!participant.unfocused || !registry) {

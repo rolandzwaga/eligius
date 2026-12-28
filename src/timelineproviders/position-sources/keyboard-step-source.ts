@@ -2,6 +2,7 @@ import {BasePositionSource} from '@timelineproviders/position-sources/base-posit
 import type {ISeekable} from '@timelineproviders/types.ts';
 import {
   isClaimedByController,
+  isSliderKeyPress,
   shortcutId,
 } from '@util/keyboard-input-registry.ts';
 import hotkeys from 'hotkeys-js';
@@ -95,6 +96,9 @@ const toMs = (seconds: number): number => Math.round(seconds * 1000);
  * that controller: the press runs the controller's actions and does not step
  * the timeline. The engine tells the source its root through
  * {@link KeyboardStepSource.setEngineRoot}.
+ *
+ * While an `<input type="range">` anywhere on the page has the focus, these
+ * keys move that slider and do not step the timeline.
  *
  * Activating the source reports its current position at once, so the actions
  * at that position start before the first key press.
@@ -363,6 +367,8 @@ export class KeyboardStepSource
       if (
         this.state !== 'active' ||
         !handles() ||
+        // A focused slider moves with the same keys
+        isSliderKeyPress(event) ||
         // A KeyboardController of the owning engine bound the same key
         isClaimedByController(
           typeof document === 'undefined' ? undefined : document,

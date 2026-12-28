@@ -833,7 +833,9 @@ export interface IEngineFactoryOptions {
  * - `'engineRoot'`: only while the focus is inside the engine root.
  *
  * In both scopes the key is left alone while the focus is on a button,
- * link or form field, or before the engine has an active timeline.
+ * link or form field, or before the engine has an active timeline. An
+ * `<input type="range">` only keeps the keys that move it, so space toggles
+ * there too.
  */
 export type TEngineInputScope = 'document' | 'engineRoot';
 
