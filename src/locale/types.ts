@@ -84,6 +84,11 @@ export interface ILocalesConfiguration {
 export interface ILocaleManagerOptions {
   /** Default locale to use at startup */
   defaultLocale: TLanguageCode;
+  /**
+   * The locale to start in, when that is not the default one. It may be
+   * loaded later.
+   */
+  locale?: TLanguageCode;
   /** Enable debug mode (logs missing translation keys) */
   debug?: boolean;
 }

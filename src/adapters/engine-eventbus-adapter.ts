@@ -22,6 +22,13 @@ export class EngineEventbusAdapter implements IAdapter {
   private _engineEventRemovers: Array<() => void> = [];
   private _eventbusRemovers: TEventbusRemover[] = [];
   private _connected = false;
+  /**
+   * Whether the timeline reached its end and nothing has moved or started it
+   * since. Only an end when the engine is stopped as well: a loop, and a
+   * source that follows input (scroll, keyboard), report the end and stay
+   * active.
+   */
+  private _reachedEnd = false;
 
   constructor(
     private _engine: IEligiusEngine,
@@ -67,6 +74,7 @@ export class EngineEventbusAdapter implements IAdapter {
     });
 
     this._onEngineEvent('stop', () => {
+      this._reachedEnd = false;
       this._eventbus.broadcast('timeline-stop', []);
     });
 
@@ -81,6 +89,7 @@ export class EngineEventbusAdapter implements IAdapter {
     this._onEngineEvent(
       'seekStart',
       (target: number, current: number, duration: number) => {
+        this._reachedEnd = false;
         this._eventbus.broadcast('timeline-seek', [target, current, duration]);
       }
     );
@@ -93,18 +102,22 @@ export class EngineEventbusAdapter implements IAdapter {
     );
 
     this._onEngineEvent('timelineChange', (uri: string) => {
+      this._reachedEnd = false;
       this._eventbus.broadcast('timeline-current-timeline-change', [uri]);
     });
 
     this._onEngineEvent('timelineComplete', () => {
+      this._reachedEnd = true;
       this._eventbus.broadcast('timeline-complete', []);
     });
 
     this._onEngineEvent('timelineFirstFrame', () => {
+      this._reachedEnd = false;
       this._eventbus.broadcast('timeline-firstframe', []);
     });
 
     this._onEngineEvent('timelineRestart', () => {
+      this._reachedEnd = false;
       this._eventbus.broadcast('timeline-restart', []);
     });
 
@@ -191,6 +204,11 @@ export class EngineEventbusAdapter implements IAdapter {
 
     this._registerRequest('timeline-duration-request', () => {
       return this._engine.duration;
+    });
+
+    this._registerRequest('timeline-play-state-request', () => {
+      const {playState} = this._engine;
+      return playState === 'stopped' && this._reachedEnd ? 'ended' : playState;
     });
 
     this._registerRequest('timeline-container-request', () => {

@@ -103,7 +103,7 @@ export class LocaleManager implements ILocaleManager {
   constructor(options: ILocaleManagerOptions) {
     this._rosetta = rosetta();
     this._listeners = new Map();
-    this._locale = options.defaultLocale;
+    this._locale = options.locale ?? options.defaultLocale;
     this._defaultLocale = options.defaultLocale;
     this._availableLocales = new Set();
     this._debug = options.debug ?? false;

@@ -312,6 +312,69 @@ describe<AdapterSuiteContext>('EngineEventbusAdapter', () => {
       expect(result).toBe(100);
     });
 
+    describe('timeline-play-state-request', () => {
+      /** Connects and returns a way to emit engine events and to ask */
+      function connect(context: AdapterSuiteContext) {
+        const {handlers, mockOnImpl} = createEngineEventCapture();
+        (context.engine.on as any).mockImplementation(mockOnImpl);
+        context.adapter.connect();
+        return {
+          handlers,
+          setPlayState(playState: IEligiusEngine['playState']) {
+            (context.engine as any).playState = playState;
+          },
+          ask: () => context.eventbus.request('timeline-play-state-request'),
+        };
+      }
+
+      test.each(['playing', 'paused', 'stopped'] as const)(
+        'given an engine that is %s, then it answers that',
+        playState => {
+          const context = {} as AdapterSuiteContext;
+          context.engine = {
+            playState,
+            on: vi.fn(() => vi.fn()),
+          } as unknown as IEligiusEngine;
+          context.eventbus = createMockEventbus();
+          context.adapter = new EngineEventbusAdapter(
+            context.engine,
+            context.eventbus
+          );
+
+          expect(connect(context).ask()).toBe(playState);
+        }
+      );
+
+      test<AdapterSuiteContext>('given a timeline that ends, then it answers playing during timelineComplete and ended once the engine has stopped', context => {
+        const {handlers, setPlayState, ask} = connect(context);
+        setPlayState('playing');
+
+        handlers.timelineComplete();
+        expect(ask()).toBe('playing');
+
+        setPlayState('stopped');
+        expect(ask()).toBe('ended');
+      });
+
+      test<AdapterSuiteContext>('given a timeline that has ended, when it is sought, stopped, left or started, then it no longer answers ended', context => {
+        const {handlers, ask} = connect(context);
+        const leave: Array<() => void> = [
+          () => handlers.seekStart(1, 0, 10),
+          () => handlers.stop(),
+          () => handlers.timelineChange('other'),
+          () => handlers.timelineFirstFrame(),
+          () => handlers.timelineRestart(),
+        ];
+
+        for (const event of leave) {
+          handlers.timelineComplete();
+          expect(ask()).toBe('ended');
+          event();
+          expect(ask()).toBe('stopped');
+        }
+      });
+    });
+
     test<AdapterSuiteContext>('timeline-container-request should return engine.container', context => {
       const {adapter, eventbus, engine} = context;
       const mockContainer = {} as JQuery<HTMLElement>;

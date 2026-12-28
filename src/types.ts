@@ -794,6 +794,33 @@ export interface IEngineFactoryOptions {
    * ```
    */
   routeHistory?: boolean | IRouteHistoryOptions;
+  /**
+   * Remembers the visitor's language in the address (`?lang=nl`) and in
+   * local storage. `true` uses the defaults; see
+   * {@link ILanguagePreferenceOptions}. Off by default.
+   *
+   * - The engine starts in the language of the address, else in the stored
+   *   one, else in the configured `language`. Both `nl-NL` and `nl` are
+   *   understood; a language that is not in the configured `locales` is
+   *   skipped. It is set before the init actions run, so the first labels are
+   *   right, and without a `language-change` event.
+   * - Every later change of the language is written to both. The address is
+   *   replaced, so Back does not step through languages, and its other
+   *   parameters and hash stay. In the configured language it has no
+   *   parameter.
+   * - The option sets no `lang` attribute. That of the page (`<html>`), its
+   *   title and its canonical link are up to the host.
+   * - One engine per window: a second one with this option warns, and starts
+   *   in its configured language.
+   *
+   * @example
+   * ```ts
+   * const factory = new EngineFactory(new EligiusResourceImporter(), window, {
+   *   languagePreference: true, // or {parameter: 'language', storageKey: false}
+   * });
+   * ```
+   */
+  languagePreference?: boolean | ILanguagePreferenceOptions;
 }
 
 /**
@@ -853,6 +880,23 @@ export interface IRouteHistoryOptions {
    * router.
    */
   prefix?: string;
+}
+
+/**
+ * Where the visitor's language is kept; see
+ * {@link IEngineFactoryOptions.languagePreference}.
+ */
+export interface ILanguagePreferenceOptions {
+  /**
+   * The name of the query parameter, or `false` to leave the address alone.
+   * Defaults to `'lang'`.
+   */
+  parameter?: string | false;
+  /**
+   * The key in local storage, or `false` to store nothing. Defaults to
+   * `'language'`.
+   */
+  storageKey?: string | false;
 }
 
 /**

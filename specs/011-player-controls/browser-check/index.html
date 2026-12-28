@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Eligius player controls: browser check</title>
+  <!--
+    Browser check page for the player controls. See ../browser-checklist.md.
+
+    Serve the REPOSITORY ROOT over http, after `npm run build`:
+      npx --yes http-server -c-1 -p 8080 .
+    and open http://localhost:8080/specs/011-player-controls/browser-check/index.html
+
+    Query parameters:
+      space=1   the program binds the space key too (KeyboardController)
+      rtl=1     right to left text
+      lang=nl   the first language (languagePreference)
+  -->
+  <script type="importmap">
+    {
+      "imports": {
+        "jquery": "../../../node_modules/jquery/dist-module/jquery.module.js",
+        "hotkeys-js": "../../../node_modules/hotkeys-js/dist/hotkeys-js.js",
+        "rosetta": "../../../node_modules/rosetta/dist/index.mjs",
+        "dlv": "../../../node_modules/dlv/dist/dlv.es.js",
+        "templite": "../../../node_modules/templite/dist/templite.mjs",
+        "uuid": "../../../node_modules/uuid/dist/index.js",
+        "ts-is-present": "data:text/javascript,export%20const%20isDefined=t=>t!==undefined;export%20const%20isPresent=t=>t!==undefined%26%26t!==null;"
+      }
+    }
+  </script>
+  <style>
+    body { font: 16px system-ui, sans-serif; margin: 16px; }
+    #player { display: flex; align-items: center; gap: 12px; }
+    #play { width: 96px; height: 44px; }
+    #play::before { content: attr(aria-label); }
+    #bar { flex: 1; min-width: 0; height: 44px; margin: 0; }
+    #stage { height: 60px; background: #eee; margin-bottom: 12px; }
+    #runner { width: 40px; height: 40px; background: #c33; translate: calc(var(--x, 0) * 1px); }
+    #log { font: 13px ui-monospace, monospace; }
+    [aria-current] { font-weight: bold; }
+    .tall { height: 1500px; }
+  </style>
+</head>
+<body>
+  <div id="engine"></div>
+  <p>
+    <button id="other">Other timeline (40 s)</button>
+    <button id="destroy">Destroy</button>
+  </p>
+  <ol id="log" reversed></ol>
+  <div class="tall">Room to scroll the page</div>
+
+  <script type="module">
+    import {ConfigurationFactory, EligiusResourceImporter, EngineFactory} from '../../../dist/index.mjs';
+
+    const params = new URLSearchParams(location.search);
+    if (params.has('rtl')) document.documentElement.dir = 'rtl';
+
+    const factory = new ConfigurationFactory();
+    factory
+      .init('en-US')
+      .setContainerSelector('#engine')
+      .setLayoutTemplate(`<div id="stage"><div id="runner"></div></div>
+        <div id="player"><button type="button" id="play"></button>
+        <input type="range" id="bar" aria-label="Position"><span id="text"></span></div>
+        <p id="languages"><button type="button" value="en-US" lang="en">English</button>
+        <button type="button" value="nl-NL" lang="nl">Nederlands</button></p>`)
+      .addTimeline('main', 'animation', 20, false, '#stage')
+      .addTimeline('other', 'animation', 40, false, '#stage')
+      .editTimelineProviderSettings()
+      .addProvider('animation')
+      .setPositionSourceByName('RafPositionSource', {tickInterval: 100})
+      .setContainer('#stage');
+    const init = factory.createInitAction('Controls');
+    const add = (selector, systemName, data) =>
+      init
+        .addStartOperation('selectElement', {selector})
+        .addStartOperation('getControllerInstance', {systemName})
+        .addStartOperation('addControllerToElement', data)
+        .addEndOperation('selectElement', {selector})
+        .addEndOperation('removeControllerFromElement', {controllerName: systemName});
+    add('#play', 'PlayToggleController', {playTranslationKey: 'play', pauseTranslationKey: 'pause', replayTranslationKey: 'again'});
+    add('#bar', 'ScrubberController', {translationKey: 'at'});
+    add('#text', 'PositionTextController', {format: '{{tenths}} / {{total}}'});
+    add('#languages', 'LanguageController', {});
+    add('#runner', 'CssParameterController', {target: 'runner'});
+    factory.createTimelineAction('main', 'Run').addDuration(0, 20)
+      .addStartOperation('animateParameter', {target: 'runner', parameter: 'x', from: 0, to: 300});
+    const configuration = factory.getConfiguration();
+    configuration.locales = {
+      'en-US': {play: 'Play', pause: 'Pause', again: 'Again', at: '{{seconds}} of {{total}} seconds'},
+      'nl-NL': {play: 'Speel', pause: 'Pauze', again: 'Opnieuw', at: '{{seconds}} van {{total}} seconden'},
+    };
+    if (params.has('space')) {
+      const operation = (systemName, operationData) => ({id: crypto.randomUUID(), systemName, operationData});
+      configuration.actions = [{id: 'toggle', name: 'Toggle', endOperations: [],
+        startOperations: [operation('broadcastEvent', {eventName: 'timeline-play-toggle-request'})]}];
+      configuration.initActions.push({id: 'space', name: 'Space', endOperations: [], startOperations: [
+        operation('selectElement', {selector: '#stage'}),
+        operation('getControllerInstance', {systemName: 'KeyboardController'}),
+        operation('addControllerToElement', {keys: 'space', actions: ['Toggle']}),
+      ]});
+    }
+
+    const result = new EngineFactory(new EligiusResourceImporter(), window, {languagePreference: true}).createEngine(configuration);
+    const {engine, eventbus, destroy} = result;
+    const log = [];
+    for (const name of ['timeline-play', 'timeline-pause', 'timeline-complete', 'timeline-seeked', 'timeline-play-toggle-request']) {
+      eventbus.on(name, (...args) => {
+        log.push([name, ...args]);
+        const line = document.createElement('li');
+        line.textContent = `${name} ${args.join(' ')}`;
+        document.querySelector('#log').prepend(line);
+      });
+    }
+    document.querySelector('#other').onclick = () => engine.switchTimeline('other', 30);
+    document.querySelector('#destroy').onclick = () => destroy();
+    await engine.init();
+    window.check = {...result, log};
+  </script>
+</body>
+</html>

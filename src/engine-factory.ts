@@ -5,6 +5,7 @@ import {
   LocaleEventbusAdapter,
   RouteHistoryAdapter,
 } from '@adapters/index.ts';
+import {LanguagePreference} from '@adapters/language-preference.ts';
 import {ConfigurationResolver} from '@configuration/configuration-resolver.ts';
 import {
   effectiveContainerProvider,
@@ -241,6 +242,7 @@ export class EngineFactory implements IEngineFactory {
     };
     let engineInputAdapter: EngineInputAdapter;
     let routeHistoryAdapter: RouteHistoryAdapter | undefined;
+    let languagePreference: LanguagePreference | undefined;
     try {
       // Resolve first: it throws on unknown names and duplicate actions, and
       // nothing is registered on the eventbus yet.
@@ -274,9 +276,12 @@ export class EngineFactory implements IEngineFactory {
 
       // Initialize locale manager with locales from configuration
       const {language, locales} = configuration;
+      languagePreference = this._createLanguagePreference(configuration);
       localeManager = new LocaleManager({
         defaultLocale: language as TLanguageCode,
+        locale: languagePreference?.chooseFirst(),
       });
+      languagePreference?.follow(localeManager);
 
       // Load inline locales now; external ($ref) locales load in the
       // background and engine.init() waits for them.
@@ -338,10 +343,12 @@ export class EngineFactory implements IEngineFactory {
         localeLoads.abort();
         engineInputAdapter.disconnect();
         routeHistoryAdapter?.disconnect();
+        languagePreference?.disconnect();
         queueMicrotask(releaseEngine);
       });
     } catch (error) {
       localeLoads.abort();
+      languagePreference?.disconnect();
       adapters.forEach(adapter => adapter.disconnect());
       removeEngineRegistrations();
       services.dispose();
@@ -359,6 +366,7 @@ export class EngineFactory implements IEngineFactory {
       // Back press navigates.
       engineInputAdapter.disconnect();
       routeHistoryAdapter?.disconnect();
+      languagePreference?.disconnect();
       // A pending locale load must not resume after destroy.
       localeLoads.abort();
 
@@ -394,6 +402,24 @@ export class EngineFactory implements IEngineFactory {
         return destroyPromise;
       },
     };
+  }
+
+  private _createLanguagePreference({
+    language,
+    locales,
+  }: IEngineConfiguration): LanguagePreference | undefined {
+    const option = this._options?.languagePreference;
+    if (!option) {
+      return undefined;
+    }
+    return new LanguagePreference(
+      this._windowRef,
+      {
+        configured: language as TLanguageCode,
+        available: Object.keys(locales ?? {}) as TLanguageCode[],
+      },
+      option === true ? undefined : option
+    );
   }
 
   /**

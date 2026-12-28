@@ -164,7 +164,7 @@ Eligius aims to be fully multi lingual. This setting describes the different lan
 
 ### language
 
-This defines the default language, the value needs to equal one of the `languageCode` values in the `availableLanguages` properties.
+This defines the default language, the value needs to equal one of the `languageCode` values in the `availableLanguages` properties. The host can let the engine start in the visitor's own language; see [The visitor's language](#the-visitors-language-languagepreference).
 
 ```json
 {
@@ -455,6 +455,79 @@ engine.stop();               // Stop and reset to beginning
 await engine.seek(10.5);     // Seek to position (seconds, supports fractional values)
 await engine.switchTimeline('timeline-uri', 5.3);  // Switch timeline, optionally at position
 await engine.navigate('chapter-2');  // Go to a route, keeping the play state
+```
+
+## Player controls
+
+Three built-in controllers make a player out of your own elements. Attach them like any controller (`selectElement`, `getControllerInstance`, `addControllerToElement`), usually in an init action, so one set of controls serves every timeline. They read the engine's state when they attach, so they are also right when a timeline action adds them during playback, and removing them gives the elements back as they were.
+
+```html
+<button type="button" id="play"></button>
+<input type="range" id="bar" aria-label="Position">
+<span id="time"></span>
+```
+
+| Controller | On | Settings, all optional |
+|---|---|---|
+| `PlayToggleController` | one or more buttons | `playTranslationKey`, `pauseTranslationKey`, `replayTranslationKey` |
+| `ScrubberController` | an `<input type="range">` | `translationKey`, `step` (1), `pageStep` (10) |
+| `PositionTextController` | any element | `format` (`{{position}}`), `translationKey` |
+
+**`PlayToggleController`** toggles playback on a click. It sets `data-state` to `playing`, `paused` or `ended` for your CSS, and `aria-label` to the translation for that state. At the end a click plays from the start. A program that binds the space key too (`KeyboardController`) toggles once per press, also when the button has the focus. A key handler of your own must call `preventDefault()` for that.
+
+**`ScrubberController`** shows the position and seeks. A playing timeline pauses while the handle is held and goes on afterwards; released at the very end, it ends. The arrow keys go `step` seconds, Page Up and Page Down `pageStep` seconds, Home and End to the start and the end, and these keys do not reach other key bindings. The CSS variable `--progress` (0 to 1) colours the part that has played:
+
+```css
+#bar { background: linear-gradient(gold, gold) 0 / calc(var(--progress) * 100%) 100% no-repeat; }
+```
+
+`aria-valuetext` is `1:05 / 2:30`, or the translation named by `translationKey`.
+
+**`PositionTextController`** writes the position as text. Its `format`, and the translations of both controllers, may use `{{position}}` and `{{duration}}` (`1:05`), `{{seconds}}` and `{{total}}` (`65`), `{{tenths}}` and `{{totalTenths}}` (`65.3`), all rounded down:
+
+```json
+{"en-US": {"player": {"at": "{{seconds}} of {{total}} seconds"}}}
+```
+
+A host control can ask for the play state with `eventbus.request('timeline-play-state-request')`: `'playing'`, `'paused'`, `'stopped'` or `'ended'`. During the `timeline-complete` event the answer is still `'playing'`, because the engine stops right after it; ask again in a microtask.
+
+## Choosing a language
+
+**`LanguageController`** makes the buttons in the selected element choose the language. The `value` of each is a code from `locales`. A click broadcasts `language-change`, so all labels follow, and the button of the current language gets `aria-current="true"`. It has no settings.
+
+```html
+<nav id="languages">
+  <button type="button" value="en-US" lang="en">English</button>
+  <button type="button" value="nl-NL" lang="nl">Nederlands</button>
+</nav>
+```
+
+### The visitor's language (`languagePreference`)
+
+```ts
+const factory = new EngineFactory(new EligiusResourceImporter(), window, {
+  languagePreference: true, // or {parameter: 'language', storageKey: false}
+});
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `parameter` | `'lang'` | The query parameter, or `false` to leave the address alone |
+| `storageKey` | `'language'` | The key in local storage, or `false` to store nothing |
+
+- **First language:** that of the address (`?lang=nl`), else the stored one, else the configured `language`. `nl-NL` and `nl` both work, and a language that is not in `locales` is skipped. It is set before the init actions, so the first labels are right. No `language-change` is broadcast for it.
+- **A choice** is written to both, as `nl`, or as `en-GB` when the configuration has several kinds of English. The address is replaced, so Back does not step through languages. Its other parameters and the `#/route` stay, and the configured language needs no parameter.
+- **Two engines on a page:** the first one created with this option owns the language. The second warns, starts in its configured language and remembers nothing.
+
+The `lang` attribute, title and canonical link of the page are up to the host:
+
+```ts
+const {eventbus, localeManager} = factory.createEngine(config);
+const showLanguage = () => {
+  document.documentElement.lang = localeManager.locale;
+};
+showLanguage();
+eventbus.on('language-change', showLanguage);
 ```
 
 ## Routes and deep links
@@ -926,6 +999,8 @@ A frame handler is code. To keep a presentation declarative, configuration (and 
 ### Parameter targets
 
 A parameter target is any object with a `setParameter(name, value)` method (`IParameterTarget`). It may list the names it accepts in `parameterNames`; any other name is then an error with a "did you mean" hint. Values are numbers, number arrays, strings or booleans (`TParameterValue`). `setParameter` runs synchronously, for animated parameters inside a frame, so keep it cheap: store the value and use it when you draw. An array value from an animation is a buffer that is reused every frame; copy it if you keep it.
+
+To animate plain CSS you need no code: the built-in `CssParameterController` (`target`) makes the selected element a target, and writes every parameter as a CSS variable. `{"target": "race", "parameter": "hare", "from": 0, "to": 232}` sets `--hare` on it in every frame, for a stylesheet with `translate: calc(var(--hare) * 1px)`. Any parameter name is accepted, an array is written with spaces between its numbers, and removing the controller gives the element back the inline values it had.
 
 Every engine has its own registry, `services.getParameterRegistry()`. Target names are unique per engine: registering a taken name throws. A controller registers with `BaseController.addParameterTarget(services, name, target)`, which unregisters the target again in `detach()`:
 
