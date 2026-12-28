@@ -5,6 +5,7 @@ import {
   type InterfaceDeclaration,
   type JSDoc,
   type JSDocTag,
+  type Project,
   type PropertySignature,
   type SourceFile,
   SyntaxKind,
@@ -240,6 +241,24 @@ export const getTypeFromTag = (tag: JSDocTag): string => {
     assertParameterType(part.trim(), propertyName, `@type=${text}`);
   }
   return `type: ${toStringLiteral(text)}`;
+};
+
+/**
+ * Writes the new and changed source files of the project to disk.
+ *
+ * Use this instead of `project.saveSync()`: since ts-morph 29 that also
+ * creates the folder of its built-in TypeScript lib files,
+ * `/node_modules/typescript/lib`, in the root of the disk. Linux refuses that
+ * (`EACCES`), and Windows leaves an empty folder there.
+ *
+ * @param project - The project with the generated files
+ */
+export const saveGeneratedFiles = (project: Project): void => {
+  for (const sourceFile of project.getSourceFiles()) {
+    if (!sourceFile.isSaved()) {
+      sourceFile.saveSync();
+    }
+  }
 };
 
 /**

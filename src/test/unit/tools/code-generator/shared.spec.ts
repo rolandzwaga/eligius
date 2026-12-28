@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {Project} from 'ts-morph';
-import {afterEach, describe, expect, test} from 'vitest';
+import {afterEach, describe, expect, test, vi} from 'vitest';
 import {
   escapeTemplateLiteral,
   getDataProperties,
@@ -11,6 +11,7 @@ import {
   getPropertiesWithTags,
   getTypeFromTag,
   removeGeneratedFiles,
+  saveGeneratedFiles,
   toOperationDataType,
   toPathAlias,
   toStringLiteral,
@@ -160,6 +161,25 @@ describe('property helpers', () => {
     // expect
     expect(importName).toBe('IGeneric');
     expect(typeName).toBe('IGeneric<string>');
+  });
+});
+
+describe('saveGeneratedFiles', () => {
+  test('given a project that resolved types, when saved, then only its own files are written', () => {
+    const generator = new Project({useInMemoryFileSystem: true});
+    const source = generator.createSourceFile(
+      '/src/source.ts',
+      'export const a = [1].map(String);'
+    );
+    source.getVariableDeclarationOrThrow('a').getType().getText();
+    generator.createSourceFile('/out/generated.ts', 'export {};');
+    const fileSystem = generator.getFileSystem();
+    const mkdir = vi.spyOn(fileSystem, 'mkdirSync');
+
+    saveGeneratedFiles(generator);
+
+    expect(fileSystem.readFileSync('/out/generated.ts')).toBe('export {};');
+    expect(mkdir.mock.calls.flat().sort()).toEqual(['/out', '/src']);
   });
 });
 

@@ -17,7 +17,12 @@ import {
   getRequestEventNames,
   writeRequestMap,
 } from './event-registry.ts';
-import {escapeTemplateLiteral, getTag, removeGeneratedFiles} from './shared.ts';
+import {
+  escapeTemplateLiteral,
+  getTag,
+  removeGeneratedFiles,
+  saveGeneratedFiles,
+} from './shared.ts';
 
 /**
  * Path alias for eventbus events directory
@@ -348,7 +353,7 @@ toIndexFile(
 // Generate types file (EventMap, EventName, AllEvents)
 toTypesFile(project, allEvents);
 
-project.saveSync();
+saveGeneratedFiles(project);
 
 if (failedFiles.length) {
   console.error(
