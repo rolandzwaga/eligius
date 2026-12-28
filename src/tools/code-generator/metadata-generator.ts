@@ -21,6 +21,7 @@ import {
   getTag,
   getTypeFromTag,
   removeGeneratedFiles,
+  saveGeneratedFiles,
   toOperationDataType,
 } from './shared.ts';
 
@@ -310,7 +311,7 @@ toIndexFile(
   project,
   generatedFiles.map(f => f.getBaseName())
 );
-project.saveSync();
+saveGeneratedFiles(project);
 
 if (failedFiles.length) {
   console.error(
