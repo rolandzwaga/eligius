@@ -255,6 +255,25 @@ export interface IEngineServices {
    * ```
    */
   onDispose(callback: () => void): () => void;
+  /**
+   * Whether this engine has to do without motion: the `motion` option of
+   * `EngineFactory` says so, or with `motion: 'system'` the visitor's own
+   * setting does. Ask at the moment something is about to move, because the
+   * visitor can change the setting while the page is open. Controllers,
+   * renderers and custom operations that move something should follow it. It
+   * is about what moves, grows, turns or scrolls; a fade is fine.
+   *
+   * @returns True to leave out motion. Unlike the lookups it never throws:
+   * without an engine, and after it was destroyed, the answer is `false`
+   *
+   * @example
+   * ```ts
+   * draw({position}: IFrameInfo) {
+   *   this.globe.rotation = this.services.prefersReducedMotion() ? 0 : position / 10;
+   * }
+   * ```
+   */
+  prefersReducedMotion(): boolean;
 }
 
 /**
@@ -297,6 +316,7 @@ export class EngineServices implements IEngineServices {
   private _parameterRegistry: ParameterRegistry | undefined;
   /** The `RouteHistoryAdapter` default, also without one */
   private _routeHashPrefix = '#/';
+  private _isMotionReduced = () => false;
   private _disposed = false;
 
   /**
@@ -338,6 +358,16 @@ export class EngineServices implements IEngineServices {
    */
   setRouteHashPrefix(prefix: string): void {
     this._routeHashPrefix = prefix;
+  }
+
+  /**
+   * Sets what {@link prefersReducedMotion} answers with; without a call it is
+   * `false`.
+   *
+   * @param isMotionReduced - Asked at every call
+   */
+  setMotionPreference(isMotionReduced: () => boolean): void {
+    this._isMotionReduced = isMotionReduced;
   }
 
   /**
@@ -461,6 +491,10 @@ export class EngineServices implements IEngineServices {
     };
   }
 
+  prefersReducedMotion(): boolean {
+    return !this._disposed && this._isMotionReduced();
+  }
+
   private _runDisposeCallbacks(): void {
     // the live set, so a callback that an earlier one removed is skipped;
     // none can be added, because onDispose() throws by now
@@ -494,7 +528,7 @@ export class EngineServices implements IEngineServices {
 /**
  * Creates services for a context that has no engine, such as linting or a
  * scope made by `createDefaultScope`. Every lookup throws an error naming
- * that context.
+ * that context; `prefersReducedMotion` answers `false`.
  *
  * @param context - Who created the services, for the error message
  * @returns Services whose every lookup throws
@@ -519,6 +553,7 @@ export function createUnavailableServices(context: string): IEngineServices {
     navigateToRoute: unavailable,
     getPosition: unavailable,
     onDispose: unavailable,
+    prefersReducedMotion: () => false,
   };
 }
 

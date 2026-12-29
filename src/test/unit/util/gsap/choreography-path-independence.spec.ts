@@ -177,6 +177,7 @@ describe('choreography layer: path independence', () => {
       elements: [element],
       options: {},
       duration: 10,
+      reducedMotion: false,
     });
     layers.push(layer);
     return {layer, element};

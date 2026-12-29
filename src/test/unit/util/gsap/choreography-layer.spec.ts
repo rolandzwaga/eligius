@@ -54,6 +54,7 @@ describe('choreography layer', () => {
       elements: [chart],
       options: {},
       duration: 10,
+      reducedMotion: false,
       ...settings,
     });
     layers.push(layer);

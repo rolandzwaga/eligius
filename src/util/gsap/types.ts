@@ -132,6 +132,12 @@ export interface IChoreographyContext<TGsap = IGsapCore> {
    * has no end
    */
   readonly duration: number | undefined;
+  /**
+   * Whether the visitor asked for reduced motion when the animation is built.
+   * Without `keepMotion` on the operation the engine takes the motion out by
+   * itself; with it, `build` can return a calmer animation.
+   */
+  readonly reducedMotion: boolean;
 }
 
 /**

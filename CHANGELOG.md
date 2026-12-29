@@ -1,5 +1,19 @@
 # Change Log
 
+## Unreleased
+
+### Breaking
+
+- `IEngineServices` has a new required member, `prefersReducedMotion()`. Hand-written services objects (test doubles, scopes built by hand) must implement it; `createUnavailableServices()` and `createDefaultScope()` supply one that answers `false`. The operation `animate` now needs the services on its scope.
+
+### Added
+
+- The `EngineFactory` option `motion` (`'system'`, `'full'` or `'reduced'`) says what happens for a visitor who asked their system for reduced motion. The default is `'full'`: nothing changes for a presentation that does not set it. With reduced motion `animate` shows its end state at once, and in a `tween` or a choreography every step that moves, grows or turns something jumps to its end when it starts. Delays, keyframes and staggers keep their times, and fades and colours play as usual. README "Reduced motion" has the rules.
+
+- `keepMotion` on `tween` and `runChoreography` plays the motion for everyone, for motion that is the content.
+
+- `services.prefersReducedMotion()` lets controllers, renderers and custom operations follow the option, and `reducedMotion` in the context of a choreography's `build` lets it return a calmer animation.
+
 ## 4.9.1 (2026-12-28)
 
 ### Fixed

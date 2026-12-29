@@ -690,6 +690,12 @@ describe('EngineServices', () => {
 });
 
 describe('createUnavailableServices', () => {
+  test('given unavailable services, when asked for reduced motion, then the answer is false', () => {
+    const services = createUnavailableServices('lintConfiguration');
+
+    expect(services.prefersReducedMotion()).toBe(false);
+  });
+
   test('given unavailable services, when anything is looked up, then it throws naming the context', () => {
     const services = createUnavailableServices('lintConfiguration');
     const message =

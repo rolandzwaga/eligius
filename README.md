@@ -530,6 +530,33 @@ showLanguage();
 eventbus.on('language-change', showLanguage);
 ```
 
+## Reduced motion
+
+A visitor can ask their system for less motion, because large movements make them dizzy or ill. With `motion: 'system'` an engine follows that setting, also when it changes while the page is open:
+
+```ts
+new EngineFactory(new EligiusResourceImporter(), window, {motion: 'system'});
+```
+
+| `motion` | Meaning |
+|---|---|
+| `'full'` (default) | all motion, whatever the visitor asked for |
+| `'system'` | what the visitor asked for (`prefers-reduced-motion`) |
+| `'reduced'` | reduced motion for everyone, for a preview or a setting on your page |
+
+With reduced motion:
+
+- **`tween` and `runChoreography`**: a step that moves, grows or turns something shows its end as soon as it starts. A step is one tween, one keyframe or one element of a `stagger`. Delays and lengths stay as they are, so everything appears and leaves at the same position as before, and a seek shows the same as playback. A step that only changes `opacity`, `autoAlpha`, `visibility` or a colour plays as usual. A step that does both, such as `{autoAlpha: 0, y: 40}`, jumps as a whole.
+- **`animate`** shows its end state at once and resolves.
+- **`keepMotion: true`** on a `tween` or a `runChoreography` plays the motion for everyone. Use it only where the motion is the content, such as the orbit of a planet.
+- **`services.prefersReducedMotion()`** is `true`. Follow it in your own controllers, renderers and operations, and ask at the moment something is about to move. A choreography finds `reducedMotion` in the context of `build`; one that builds a calmer version of its own needs `keepMotion: true` on the operation, or the engine takes the motion out as well.
+
+The option does not reach these:
+
+- **Your stylesheet**: use `@media (prefers-reduced-motion: reduce)`. `animateWithClass` is a CSS animation, so it follows that too.
+- **`animateParameter`**: its value often is the content. The renderer decides.
+- **`scrollToElement` and `scrollToPosition` with `behavior: 'smooth'`, `LottieController`, videos and the [Flip recipe](#animated-jumps-with-flip)**: they move as before.
+
 ## Routes and deep links
 
 A linear presentation, where what is on screen follows from the timeline position, can name its places. Each route is a named position on a timeline. The engine reports the route the presentation is in, `engine.navigate(name)` goes to one, and with the `routeHistory` factory option the URL hash follows the route (`page.html#/chapter-2`): a link to that URL opens the presentation at the route (a deep link), and the browser's Back and Forward buttons move between the routes the user went to.
@@ -1302,6 +1329,7 @@ const {engine} = new EngineFactory(importer, window).createEngine(configuration)
 | `elements` | all selected elements |
 | `options` | a frozen copy of `options`, with property chains resolved; keys that could change a prototype are refused |
 | `duration` | the length of the action in seconds, `undefined` when the action has no end |
+| `reducedMotion` | whether the visitor asked for [reduced motion](#reduced-motion) when the animation is built |
 
 **The rules for `build`.** It is your code, so Eligius cannot check most of these for you:
 

@@ -188,6 +188,7 @@ function createServices(root: JQuery): IEngineServices {
     navigateToRoute: unavailable,
     getPosition: unavailable,
     onDispose: unavailable,
+    prefersReducedMotion: () => false,
   } as IEngineServices;
 }
 

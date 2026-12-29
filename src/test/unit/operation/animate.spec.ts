@@ -1,5 +1,6 @@
 import {animate} from '@operation/animate.ts';
-import {applyOperation} from '@util/apply-operation.ts';
+import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
+import {applyOperation, createDefaultScope} from '@util/apply-operation.ts';
 import $ from 'jquery';
 import {describe, expect, test, vi} from 'vitest';
 
@@ -107,5 +108,38 @@ describe('animate', () => {
     // expect
     expect(result).not.toBe('timeout');
     expect((result as any).selectedElement).toBe(selectedElement);
+  });
+
+  describe('given a visitor who asked for reduced motion', () => {
+    const apply = (reducedMotion: boolean, box: JQuery) =>
+      applyOperation(
+        animate,
+        {
+          selectedElement: box,
+          animationProperties: {width: 300},
+          animationDuration: 60_000,
+        },
+        {
+          ...createDefaultScope(),
+          services: createMockServices({reducedMotion}),
+        }
+      );
+
+    test('when run, then the end state is there at once and the operation resolves', async () => {
+      const box = $('<div style="width: 10px"></div>');
+
+      await apply(true, box);
+
+      expect(box[0].style.width).toBe('300px');
+    });
+
+    test('given full motion, when run, then the element is still on its way', () => {
+      const box = $('<div style="width: 10px"></div>');
+
+      void apply(false, box);
+
+      expect(box[0].style.width).not.toBe('300px');
+      box.stop();
+    });
   });
 });

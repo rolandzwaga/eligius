@@ -143,6 +143,29 @@ describe('runChoreography', () => {
       expect(Object.isFrozen(options.sizes[0])).toBe(false);
     });
 
+    test('given reduced motion, when run, then build is told and what moves jumps to its end; with keepMotion it moves', () => {
+      services = createServices(1);
+      services.prefersReducedMotion.mockReturnValue(true);
+      build.mockImplementation(({element}) =>
+        gsap.fromTo(
+          element,
+          {width: '0px'},
+          {width: '100px', duration: 4, ease: 'none'}
+        )
+      );
+      const action = startAction();
+
+      run(action);
+      expect(build.mock.calls[0][0].reducedMotion).toBe(true);
+      expect(chart.style.width).toBe('100px');
+      void action.end();
+
+      const result = run(startAction(), {keepMotion: true});
+      expect(build.mock.calls[1][0].reducedMotion).toBe(true);
+      expect(chart.style.width).toBe('25px');
+      expect(result).not.toHaveProperty('keepMotion');
+    });
+
     test('given an open-ended action and no options, when run, then the duration is undefined and the options are empty', () => {
       run(startAction(2, -1));
 

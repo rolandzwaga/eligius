@@ -56,6 +56,7 @@ import type {
   ISimpleResourceImporter,
   ITimelineProviderInfo,
   TimelineTypes,
+  TMotion,
 } from './types.ts';
 
 /**
@@ -70,6 +71,34 @@ let liveEngineCount = 0;
  * engine.init() rejects, in milliseconds.
  */
 const LOCALE_LOAD_TIMEOUT_MS = 30000;
+
+/**
+ * @param motion - The `motion` option
+ * @param windowRef - Its media query is asked for `'system'`
+ * @returns Whether motion has to be left out at this moment
+ * @throws Error for an unknown value: it would play all motion for a visitor
+ * who cannot stand it, without a word
+ */
+function createMotionPreference(
+  motion: TMotion = 'full',
+  windowRef: Window
+): () => boolean {
+  switch (motion) {
+    case 'full':
+      return () => false;
+    case 'reduced':
+      return () => true;
+    case 'system': {
+      // Live: `matches` follows the setting of the visitor
+      const query = windowRef.matchMedia?.('(prefers-reduced-motion: reduce)');
+      return () => query?.matches ?? false;
+    }
+    default:
+      throw new Error(
+        `EngineFactory: unknown motion '${String(motion)}': use 'system', 'full' or 'reduced'`
+      );
+  }
+}
 
 type TDevtoolsWindow = Window & {__ELIGIUS_DEVTOOLS_HOOK__?: IDevtoolsHook};
 
@@ -104,6 +133,8 @@ export class EngineFactory implements IEngineFactory {
   private _windowRef: Window;
   private _options: IEngineFactoryOptions | undefined;
   private _windowFrameScheduler: IFrameScheduler | undefined;
+  /** Follows the `motion` option */
+  private readonly _isMotionReduced: () => boolean;
 
   /**
    * @param importer - Resolves system names (engine, operations, controllers,
@@ -111,6 +142,7 @@ export class EngineFactory implements IEngineFactory {
    * @param windowRef - The window the engines run in
    * @param options - Optional settings. Without `options.eventbus` every
    * engine gets its own eventbus; see {@link IEngineFactoryOptions.eventbus}.
+   * @throws Error when `options.motion` is not one of its three values
    */
   constructor(
     importer: ISimpleResourceImporter,
@@ -121,6 +153,7 @@ export class EngineFactory implements IEngineFactory {
     this._windowRef = windowRef;
     this._options = options;
     this._sharedEventbus = options?.eventbus;
+    this._isMotionReduced = createMotionPreference(options?.motion, windowRef);
   }
 
   /**
@@ -191,6 +224,7 @@ export class EngineFactory implements IEngineFactory {
       );
     }
     const services = new EngineServices(this._importer, eventbus);
+    services.setMotionPreference(this._isMotionReduced);
 
     // Registrations that belong to this engine. The returned destroy() removes
     // them; they are also tracked factory-wide, so factory.destroy() still

@@ -1,4 +1,5 @@
 import {deepCopy} from '@operation/helper/deep-copy.ts';
+import {CALM_OFFSET_S, calmAnimation, hasMotion} from './calm-animation.ts';
 import {recordInlineStyles} from './inline-styles.ts';
 import {recordSubtrees} from './subtree-state.ts';
 import {createTurningPoints, type TTurningPoints} from './turning-points.ts';
@@ -26,6 +27,11 @@ export interface ITweenLayerSettings {
   fillDuration?: number;
   /** Selector text only matches elements inside this one */
   scope: Element;
+  /**
+   * Asked at every render: while it returns true, what moves jumps to the end
+   * of its step as soon as the step starts. Without it everything moves.
+   */
+  isReduced?: () => boolean;
 }
 
 /**
@@ -53,7 +59,7 @@ export function createTweenLayer(
   gsap: IGsapCore,
   settings: ITweenLayerSettings
 ): ITweenLayer {
-  const {targets, from, to, scope} = settings;
+  const {targets, from, to, scope, isReduced} = settings;
   const groups = getTweenPropertyGroups(from, to);
   const styles = recordInlineStyles(targets, groups);
   let built: IBuiltTimeline | undefined;
@@ -83,7 +89,7 @@ export function createTweenLayer(
   } else {
     build();
   }
-  return createLayer(built, revert);
+  return createLayer(built, revert, {isReduced});
 }
 
 /** What {@link createChoreographyLayer} builds */
@@ -93,6 +99,8 @@ export interface IChoreographyLayerSettings
   choreography: IChoreography;
   /** The registered name, for messages */
   name: string;
+  /** See {@link ITweenLayerSettings.isReduced} */
+  isReduced?: () => boolean;
 }
 
 /**
@@ -119,7 +127,7 @@ export interface IChoreographyLayerSettings
  */
 export function createChoreographyLayer(
   gsap: IGsapCore,
-  {choreography, name, ...settings}: IChoreographyLayerSettings
+  {choreography, name, isReduced, ...settings}: IChoreographyLayerSettings
 ): ITweenLayer {
   const {element, elements} = settings;
   const state = recordSubtrees([element, ...elements]);
@@ -174,7 +182,7 @@ export function createChoreographyLayer(
   // of the page would go on from other values than it writes
   const transformed = new Set(state.getTransformedElements());
   keepTransforms(expired.filter(element => !transformed.has(element)));
-  return createLayer(built, revert, true);
+  return createLayer(built, revert, {rewinds: true, isReduced});
 }
 
 /**
@@ -328,29 +336,47 @@ function renderOnTheWay(
   timeline?.totalTime(time, true);
 }
 
+interface ILayerOptions {
+  /**
+   * True to go back in time by way of the start. A `fromTo` that begins after
+   * a gap leaves its from values behind when GSAP goes back to before it, over
+   * what an earlier step on the same property ended with. Going forwards from
+   * the start shows the end of that earlier step.
+   */
+  rewinds?: boolean;
+  /** See {@link ITweenLayerSettings.isReduced} */
+  isReduced?: () => boolean;
+}
+
 /**
  * @param built - The timeline to render
  * @param revert - Reverts it; called once, at once when the build failed
- * @param rewinds - True to go back in time by way of the start. A `fromTo`
- * that begins after a gap leaves its from values behind when GSAP goes back to
- * before it, over what an earlier step on the same property ended with. Going
- * forwards from the start shows the end of that earlier step.
+ * @param options - How to render it
  * @throws What the build threw
  */
 function createLayer(
   built: IBuiltTimeline | undefined,
   revert: () => void,
-  rewinds = false
+  {rewinds = false, isReduced}: ILayerOptions = {}
 ): ITweenLayer {
   if (built?.failure !== undefined) {
     revert();
     throw built.failure.error;
   }
+  if (isReduced !== undefined && built?.context !== undefined) {
+    for (const {animation, vars, targets} of findAnimations(built.context)) {
+      // Not a timeline: its ease says when the steps inside it start
+      if (targets().length > 0 && hasMotion(vars)) {
+        calmAnimation(animation, isReduced);
+      }
+    }
+  }
   let current = built;
   let shown = 0;
   return {
-    render(time: number): void {
-      if (current !== undefined && Number.isFinite(time)) {
+    render(position: number): void {
+      if (current !== undefined && Number.isFinite(position)) {
+        const time = isReduced?.() ? position + CALM_OFFSET_S : position;
         if (rewinds && time < shown) {
           renderOnTheWay(current, shown, 0);
           shown = 0;
