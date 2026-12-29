@@ -233,6 +233,8 @@ interface IScheduledActionEvent {
 interface IPendingStep {
   action: ITimelineAction;
   phase: TActionPhase;
+  /** Whether a seek asked for this step, see `IActionRunContext.bySeek` */
+  bySeek: boolean;
 }
 
 const noop = () => {};
@@ -245,6 +247,13 @@ const resolved: Promise<void> = Promise.resolve();
  */
 function automaticRun(action: IAction): IActionRunContext {
   return {rootAction: action, automatic: true};
+}
+
+/**
+ * The run context of a timeline action that a seek starts or ends.
+ */
+function seekRun(action: IAction): IActionRunContext {
+  return {rootAction: action, automatic: true, bySeek: true};
 }
 
 /** Default of {@link IEligiusEngineOptions.maxFrameDelta}, in seconds */
@@ -1639,7 +1648,8 @@ export class EligiusEngine implements IEligiusEngine {
       this._updateRoute(position, route.cause, route.history);
       const reconciled = this._reconcileActions(
         this._currentTimelineUri,
-        position
+        position,
+        !navigating
       );
       this._seekCutOff = createSignal();
       step = {
@@ -2716,13 +2726,27 @@ export class EligiusEngine implements IEligiusEngine {
     }
   }
 
+  /** Starts or ends a timeline action, for a seek or for anything else */
+  private _dispatchAction(
+    action: ITimelineAction,
+    phase: TActionPhase,
+    bySeek: boolean
+  ): Promise<void> {
+    return this._runActionMethod(
+      action,
+      phase,
+      bySeek ? seekRun(action) : undefined
+    );
+  }
+
   /**
    * Calls the start or end of an action that the engine dispatches on its
    * own, routing a failure to the `error` event. The returned promise never
    * rejects.
    *
    * @param context - The run context; timeline actions need none (they are
-   * automatic by default), init actions get {@link automaticRun}
+   * automatic by default) unless a seek asks for the run, init actions get
+   * {@link automaticRun}
    */
   private _runActionMethod(
     action: IEndableAction,
@@ -2948,9 +2972,10 @@ export class EligiusEngine implements IEligiusEngine {
   private _addPendingStep(
     action: ITimelineAction,
     phase: TActionPhase,
-    steps: IPendingStep[]
+    steps: IPendingStep[],
+    bySeek = false
   ) {
-    const step: IPendingStep = {action, phase};
+    const step: IPendingStep = {action, phase, bySeek};
     this._pendingSteps(phase).set(action, step);
     steps.push(step);
   }
@@ -2968,11 +2993,12 @@ export class EligiusEngine implements IEligiusEngine {
    */
   private _runEndsThenSteps(
     ends: ITimelineAction[],
-    steps: IPendingStep[]
+    steps: IPendingStep[],
+    bySeek = false
   ): Promise<void> {
     const waitFor: Promise<void>[] = [];
     for (const action of ends) {
-      waitFor.push(this._runActionMethod(action, 'end'));
+      waitFor.push(this._dispatchAction(action, 'end', bySeek));
     }
     if (steps.length && this._startGate) {
       waitFor.push(this._startGate);
@@ -3035,7 +3061,7 @@ export class EligiusEngine implements IEligiusEngine {
     let unfinishedSince = Infinity;
     for (let i = from; i < steps.length; i++) {
       const step = steps[i];
-      const {action, phase} = step;
+      const {action, phase, bySeek} = step;
       if (this._pendingSteps(phase).get(action) !== step) {
         continue;
       }
@@ -3046,7 +3072,7 @@ export class EligiusEngine implements IEligiusEngine {
           );
         }
         this._pendingStarts.delete(action);
-        void this._runActionMethod(action, 'start');
+        void this._dispatchAction(action, 'start', bySeek);
         continue;
       }
 
@@ -3054,9 +3080,9 @@ export class EligiusEngine implements IEligiusEngine {
       // Still pending when a start operation moved the playhead (a pause that
       // latches the position) while the batch of this start is running.
       if (this._pendingStarts.delete(action)) {
-        void this._runActionMethod(action, 'start');
+        void this._dispatchAction(action, 'start', bySeek);
       }
-      const ended = this._runActionMethod(action, 'end');
+      const ended = this._dispatchAction(action, 'end', bySeek);
       if (action.endOperations.length && action.running !== false) {
         unfinishedEnds.push(ended);
         unfinishedSince = Math.min(unfinishedSince, action.duration.start);
@@ -3072,8 +3098,15 @@ export class EligiusEngine implements IEligiusEngine {
    * position updates that arrive meanwhile see the reconciled state. The
    * returned promise settles once the starts have begun and never rejects;
    * failures are reported through the `error` event.
+   *
+   * @param bySeek - Whether a seek asks for it, rather than playback, a
+   * navigation or a timeline change; the runs report it as `bySeek`
    */
-  private _reconcileActions(uri: string, position: number): Promise<void> {
+  private _reconcileActions(
+    uri: string,
+    position: number,
+    bySeek = false
+  ): Promise<void> {
     const timelineActions = this._getTimelineActionsForUri(uri);
     const ends = this._getActiveActions(timelineActions).filter(
       action => !coversPosition(action, position)
@@ -3086,15 +3119,15 @@ export class EligiusEngine implements IEligiusEngine {
         // An active action is ended above, or stays active
         this._pendingEnds.delete(action);
         if (!action.active && covered) {
-          this._addPendingStep(action, 'start', starts);
+          this._addPendingStep(action, 'start', starts, bySeek);
         }
       } else if (covered) {
         this._pendingEnds.delete(action);
       } else if (!this._pendingEnds.has(action)) {
-        this._addPendingStep(action, 'end', skippedEnds);
+        this._addPendingStep(action, 'end', skippedEnds, bySeek);
       }
     }
-    return this._runEndsThenSteps(ends, [...skippedEnds, ...starts]);
+    return this._runEndsThenSteps(ends, [...skippedEnds, ...starts], bySeek);
   }
 }
 

@@ -557,6 +557,17 @@ The option does not reach these:
 - **`animateParameter`**: its value often is the content. The renderer decides.
 - **`scrollToElement` and `scrollToPosition` with `behavior: 'smooth'`, `LottieController`, videos and the [Flip recipe](#animated-jumps-with-flip)**: they move as before.
 
+## Moving the focus
+
+`setFocus` moves the keyboard focus to the selected element, for example to the title of a chapter, so that a screen reader reads it. A heading needs `tabindex="-1"` for that.
+
+| What starts the operation | Focus |
+|---|---|
+| playback, a navigation to a route, a timeline change, a click or a key binding | moves |
+| a seek (a scrubber, `engine.seek()`, `timeline-seek-request`) that enters or leaves the action | stays: a visitor who drags a scrubber keeps it |
+
+The browser scrolls the element into view, unless `preventScroll` is `true`. When the element cannot take the focus (no `tabindex`, hidden, disabled), a warning is logged. An operation of your own finds the same difference in `this.bySeek`.
+
 ## Routes and deep links
 
 A linear presentation, where what is on screen follows from the timeline position, can name its places. Each route is a named position on a timeline. The engine reports the route the presentation is in, `engine.navigate(name)` goes to one, and with the `routeHistory` factory option the URL hash follows the route (`page.html#/chapter-2`): a link to that URL opens the presentation at the route (a deep link), and the browser's Back and Forward buttons move between the routes the user went to.
@@ -2000,7 +2011,7 @@ It runs the real `ConfigurationResolver` with stand-ins for the operations, cont
 | `E120` | a value outside its allowed literals (for example a `calc` operator) |
 | `E130` / `E131` | a `when` expression that does not parse, an unknown operand |
 | `E140` / `E141` | a property chain with `__proto__`, `prototype` or `constructor`, a `__proto__` key in operation data |
-| `E160` / `W160` | an unrecognized `setData` target, a write to a scope field the engine uses (including the run context `action`, `rootAction`, `automatic`, `runId` and `services`, which `setData` refuses at run time) |
+| `E160` / `W160` | an unrecognized `setData` target, a write to a scope field the engine uses (including the run context `action`, `rootAction`, `automatic`, `bySeek`, `runId` and `services`, which `setData` refuses at run time) |
 | `E310` | a `requestAction` name that no action has |
 | `E320` | a `CanvasController` `renderer` that is not in the `customRenderers` option (only checked when that option is given) |
 | `E321` | a `runChoreography` `choreography` that is not in the `customChoreographies` option (only checked when that option is given) |

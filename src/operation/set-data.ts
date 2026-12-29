@@ -45,7 +45,7 @@ export interface ISetDataOperationData {
  * resolves from. Inside a `when` or `forEach` block this updates the action's variables.
  *
  * The run context of the scope (`$scope.action`, `$scope.rootAction`, `$scope.automatic`,
- * `$scope.runId`, `$scope.services`) cannot be written: it says who started the run, and
+ * `$scope.bySeek`, `$scope.runId`, `$scope.services`) cannot be written: it says who started the run, and
  * `navigateToRoute` decides between pushing and replacing history from it.
  *
  * @throws When a target is not `$scope`, `$operationdata` or `$globaldata`, when it contains a
@@ -93,6 +93,7 @@ const RUN_CONTEXT_KEYS: ReadonlySet<string> = new Set([
   'action',
   'rootAction',
   'automatic',
+  'bySeek',
   'runId',
   'services',
 ]);
@@ -152,7 +153,7 @@ function resolveTargets(
       RUN_CONTEXT_KEYS.has(target.property)
     ) {
       throw new Error(
-        `setData: cannot write '${item}': the run context (action, rootAction, automatic, runId, services) is read-only. Use $scope.variables.${target.property} for your own value.`
+        `setData: cannot write '${item}': the run context (action, rootAction, automatic, bySeek, runId, services) is read-only. Use $scope.variables.${target.property} for your own value.`
       );
     }
     const propertyValue = resolveExternalPropertyChain(

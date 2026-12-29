@@ -512,7 +512,14 @@ describe('lintConfiguration', () => {
       ]);
     });
 
-    test.each(['automatic', 'rootAction', 'action', 'runId', 'services'])(
+    test.each([
+      'automatic',
+      'bySeek',
+      'rootAction',
+      'action',
+      'runId',
+      'services',
+    ])(
       "given the run context field '$scope.%s' as target, when linted, then W160 is reported",
       field => {
         const diagnostics = lintConfiguration(

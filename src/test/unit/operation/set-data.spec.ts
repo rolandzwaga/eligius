@@ -155,7 +155,14 @@ describe('setData', () => {
     expect(result.sum).toBe(2);
   });
 
-  test.each(['automatic', 'rootAction', 'action', 'runId', 'services'])(
+  test.each([
+    'automatic',
+    'bySeek',
+    'rootAction',
+    'action',
+    'runId',
+    'services',
+  ])(
     "given setData targeting the run context field '$scope.%s', when it runs, then it throws and the scope keeps its value",
     field => {
       // given
@@ -167,7 +174,7 @@ describe('setData', () => {
 
       // test & expect
       expect(() => applyOperation(setData, operationData, scope)).toThrow(
-        `setData: cannot write '$scope.${field}': the run context (action, rootAction, automatic, runId, services) is read-only. Use $scope.variables.${field} for your own value.`
+        `setData: cannot write '$scope.${field}': the run context (action, rootAction, automatic, bySeek, runId, services) is read-only. Use $scope.variables.${field} for your own value.`
       );
       expect((scope as any)[field]).toBe(original);
     }
