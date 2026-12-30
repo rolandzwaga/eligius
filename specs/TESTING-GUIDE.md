@@ -1213,6 +1213,8 @@ Trade-offs to be aware of (from the Vitest docs, verified against this suite):
 - **The test global *is* the jsdom window.** Non-configurable window properties (`location`) can't be redefined or deleted — use the History API, see [Mocking Globals](#mocking-globals-window-document-fetch-timers).
 - **Native module globals differ from test globals** inside the VM (e.g. `instanceof` checks against Node built-ins across the boundary). Not currently an issue for this codebase.
 
+**Tests that assert on elapsed time do not run in CI**, because its machines are too noisy. Give them `test.skipIf(process.env.CI)` (or `describe.skipIf`); they still run locally. Such a test may hold nothing but timing, or CI would miss the rest.
+
 If a new test only passes under `pool: 'forks'`, it is almost always mutating a global directly; fix the test rather than the pool.
 
 ### Viewing Coverage Reports

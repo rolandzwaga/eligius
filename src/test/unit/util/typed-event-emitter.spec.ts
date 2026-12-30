@@ -249,18 +249,22 @@ describe('TypedEventEmitter', () => {
       expect(handler3).toHaveBeenCalledTimes(2);
     });
 
-    test('emit() overhead is <1ms for 100 handlers', () => {
-      // Register 100 handlers
-      for (let i = 0; i < 100; i++) {
-        emitter.on('simple', () => {});
+    // Not in CI: its machines are too noisy to measure time on
+    test.skipIf(process.env.CI)(
+      'emit() overhead is <1ms for 100 handlers',
+      () => {
+        // Register 100 handlers
+        for (let i = 0; i < 100; i++) {
+          emitter.on('simple', () => {});
+        }
+
+        const start = performance.now();
+        emitter.emit('simple');
+        const elapsed = performance.now() - start;
+
+        expect(elapsed).toBeLessThan(1);
       }
-
-      const start = performance.now();
-      emitter.emit('simple');
-      const elapsed = performance.now() - start;
-
-      expect(elapsed).toBeLessThan(1);
-    });
+    );
   });
 
   describe('removeAllListeners()', () => {

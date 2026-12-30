@@ -8,6 +8,9 @@ import $ from 'jquery';
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
 import {EligiusEngine} from '../../../eligius-engine.ts';
 
+/** Not in CI: its machines are too noisy to measure time on */
+const benchmarks = describe.skipIf(process.env.CI);
+
 /**
  * Performance Benchmarks for Timeline Optimizations (Phase 6 - User Story 4)
  *
@@ -52,7 +55,7 @@ interface BenchmarkContext {
   languageManager: any;
 }
 
-describe<BenchmarkContext>('Timeline Performance Benchmarks', () => {
+benchmarks<BenchmarkContext>('Timeline Performance Benchmarks', () => {
   beforeEach<BenchmarkContext>(context => {
     // Setup DOM container (required by EligiusEngine)
     $('<div class="benchmark-container"/>').appendTo(document.body);
