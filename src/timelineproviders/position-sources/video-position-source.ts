@@ -1,8 +1,10 @@
 import {BasePositionSource} from '@timelineproviders/position-sources/base-position-source.ts';
 import type {
+  ICaptionSource,
   IContainerProvider,
   IFramePositionSource,
   ISeekable,
+  TCaptionsState,
 } from '@timelineproviders/types.ts';
 import $ from 'jquery';
 
@@ -22,6 +24,28 @@ export interface VideoSource {
    * left out without being requested.
    */
   type: string;
+}
+
+/**
+ * A caption file for VideoPositionSource.
+ */
+export interface VideoTrack {
+  /**
+   * URL of a WebVTT file (`.vtt`). On the same origin as the page: the
+   * browser refuses one from elsewhere.
+   */
+  src: string;
+
+  /**
+   * Language of the captions, such as 'en-US' or 'nl'.
+   */
+  srclang: string;
+
+  /**
+   * Name of the captions, such as 'Nederlands', for a player of the system
+   * (full screen on an iPhone) that lists them.
+   */
+  label?: string;
 }
 
 /**
@@ -48,6 +72,23 @@ export interface VideoPositionSourceConfig {
    * Optional poster image URL, shown until the first frame is available.
    */
   poster?: string;
+
+  /**
+   * Caption files, one per language. Each becomes a `<track
+   * kind="captions">` of the video element, and the browser shows the
+   * captions inside the video. The file for the engine's language is used,
+   * and only that one is requested: first the same code (`nl-NL`), then the
+   * same language (`nl`, `nl-BE`), then the first file of the list.
+   */
+  tracks?: VideoTrack[];
+
+  /**
+   * True to show the captions from the start. A `CaptionsToggleController`
+   * or the event `captions-toggle-request` switches them on and off.
+   *
+   * @default false
+   */
+  showCaptions?: boolean;
 
   /**
    * Milliseconds `init()` waits for a source to become playable
@@ -91,6 +132,60 @@ function createSourceElement(
   return element;
 }
 
+function createTrackElement(
+  doc: Document,
+  {src, srclang, label}: VideoTrack
+): HTMLTrackElement {
+  const element = doc.createElement('track');
+  element.kind = 'captions';
+  element.src = src;
+  element.srclang = srclang;
+  if (isNonEmptyString(label)) {
+    element.label = label;
+  }
+  return element;
+}
+
+/** `nl` of `nl-NL` */
+function primaryLanguage(language: string): string {
+  return language.toLowerCase().split('-')[0];
+}
+
+/**
+ * The index of the captions for a language: the same code, else the same
+ * language, else the first ones, because captions in another language are
+ * better than none.
+ */
+function findTrackIndex(tracks: VideoTrack[], language: string): number {
+  const code = language.toLowerCase();
+  const same = tracks.findIndex(({srclang}) => srclang.toLowerCase() === code);
+  if (same !== -1) {
+    return same;
+  }
+  const related = tracks.findIndex(
+    ({srclang}) => primaryLanguage(srclang) === primaryLanguage(language)
+  );
+  return Math.max(related, 0);
+}
+
+/**
+ * What is wrong with the `tracks` setting, or undefined when nothing is.
+ */
+function findTracksProblem(tracks: unknown): string | undefined {
+  if (tracks === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(tracks)) {
+    return "'tracks' must be an array of {src, srclang}";
+  }
+  const invalid = tracks.findIndex(
+    track => !isNonEmptyString(track?.src) || !isNonEmptyString(track?.srclang)
+  );
+  return invalid === -1
+    ? undefined
+    : `tracks[${invalid}] needs a 'src' and a 'srclang', both non-empty strings`;
+}
+
 /**
  * jsdom has no `error` property at all, so read it defensively.
  */
@@ -129,6 +224,10 @@ function describeMediaError(error: MediaError | null | undefined): string {
  * first reports the duration, so the actions up to the end of the media are
  * dispatched before the `'end'` boundary.
  *
+ * `tracks` are caption files the visitor can switch on and off
+ * (`ICaptionSource`). A caption file that does not load is reported with
+ * `console.warn`; the video plays without it.
+ *
  * @example
  * ```typescript
  * const source = new VideoPositionSource({
@@ -154,7 +253,7 @@ function describeMediaError(error: MediaError | null | undefined): string {
  */
 export class VideoPositionSource
   extends BasePositionSource
-  implements ISeekable, IContainerProvider, IFramePositionSource
+  implements ISeekable, IContainerProvider, IFramePositionSource, ICaptionSource
 {
   // ─────────────────────────────────────────────────────────────────────────
   // State
@@ -165,6 +264,10 @@ export class VideoPositionSource
   private _video: HTMLVideoElement | null = null;
   /** Only the appended (playable) source elements, in document order */
   private _sourceElements: HTMLSourceElement[] = [];
+  /** One per entry of `tracks`, in the same order */
+  private _trackElements: HTMLTrackElement[] = [];
+  private _captionsShown: boolean;
+  private _captionsLanguage = '';
   private _initPromise: Promise<void> | null = null;
   private _pendingInit: {
     resolve: () => void;
@@ -191,6 +294,7 @@ export class VideoPositionSource
     // Duration starts at 0 and comes from the media once it is loaded
     super(0);
     this._config = config;
+    this._captionsShown = config.showCaptions === true;
     this._videoElementId = `video-${crypto.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
   }
 
@@ -357,14 +461,46 @@ export class VideoPositionSource
       this._pendingSeeks.add(settle);
       removers.push(
         this._listen(video, 'seeked', onSeeked),
-        // Capture, like init: also sees errors at <source> children
-        this._listen(video, 'error', onAborted, true),
+        // Capture, like init: also sees errors at <source> children. A
+        // caption file that fails does not stop the media.
+        this._listen(
+          video,
+          'error',
+          event => {
+            if (!this._isTrack(event.target)) {
+              onAborted();
+            }
+          },
+          true
+        ),
         this._listen(video, 'emptied', onAborted)
       );
 
       // After the listeners, in case 'seeked' fires synchronously
       video.currentTime = position;
     });
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // ICaptionSource Implementation
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /** `unavailable` without `tracks` */
+  get captionsState(): TCaptionsState {
+    if (!this._config.tracks?.length) {
+      return 'unavailable';
+    }
+    return this._captionsShown ? 'showing' : 'hidden';
+  }
+
+  setCaptionsShown(shown: boolean): void {
+    this._captionsShown = shown;
+    this._showTrack();
+  }
+
+  setCaptionsLanguage(language: string): void {
+    this._captionsLanguage = language;
+    this._showTrack();
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -499,6 +635,12 @@ export class VideoPositionSource
         );
         return;
       }
+      const tracks = this._config.tracks ?? [];
+      const tracksProblem = findTracksProblem(tracks);
+      if (tracksProblem) {
+        reject(new Error(`VideoPositionSource: ${tracksProblem}`));
+        return;
+      }
 
       const doc = container.ownerDocument;
       const video = this._createVideoElement(doc);
@@ -529,6 +671,16 @@ export class VideoPositionSource
       for (const element of this._sourceElements) {
         video.appendChild(element);
       }
+      this._trackElements = tracks.map(track => createTrackElement(doc, track));
+      for (const element of this._trackElements) {
+        this._listen(element, 'error', () =>
+          console.warn(
+            `VideoPositionSource: failed to load the captions '${element.src}'`
+          )
+        );
+        video.appendChild(element);
+      }
+      this._showTrack();
       // In the DOM before loading starts. appendChild on the first match,
       // not jQuery append, so nothing is cloned into other matches.
       container.appendChild(video);
@@ -560,6 +712,33 @@ export class VideoPositionSource
       video.poster = this._config.poster;
     }
     return video;
+  }
+
+  /**
+   * Shows the captions of the current language, or none. The mode of every
+   * track is written, so the browser does not choose one itself. A disabled
+   * track is not requested.
+   */
+  private _showTrack(): void {
+    if (!this._trackElements.length) {
+      return;
+    }
+    const shown = this._captionsShown
+      ? this._trackElements[
+          findTrackIndex(this._config.tracks ?? [], this._captionsLanguage)
+        ]
+      : undefined;
+    for (const element of this._trackElements) {
+      // jsdom has no `track`
+      const {track} = element as {track?: TextTrack};
+      if (track) {
+        track.mode = element === shown ? 'showing' : 'disabled';
+      }
+    }
+  }
+
+  private _isTrack(target: EventTarget | null): boolean {
+    return this._trackElements.some(element => element === target);
   }
 
   /**
@@ -624,7 +803,7 @@ export class VideoPositionSource
       video,
       'error',
       event => {
-        if (current()) {
+        if (current() && !this._isTrack(event.target)) {
           this._handleInitError(event, video);
         }
       },
@@ -724,6 +903,7 @@ export class VideoPositionSource
     }
     this._video = null;
     this._sourceElements = [];
+    this._trackElements = [];
     if (!video) {
       return;
     }

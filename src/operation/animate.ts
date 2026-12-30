@@ -29,6 +29,9 @@ export interface IAnimateOperationData {
  * This operation animates the specified selected element with the given [jQuery animation](https://api.jquery.com/animate/) properties, duration and easing.
  * It resolves after the animation completes, or immediately when the selected element set is empty.
  *
+ * For a visitor who asked for reduced motion (`services.prefersReducedMotion()`)
+ * the elements get their end state at once.
+ *
  * @param operationData
  * @returns
  *
@@ -40,13 +43,11 @@ export const animate: TOperation<
     IAnimateOperationData,
     'animationEasing' | 'animationProperties' | 'animationDuration'
   >
-> = (operationData: IAnimateOperationData) => {
-  const {
-    selectedElement,
-    animationEasing,
-    animationProperties,
-    animationDuration,
-  } = operationData;
+> = function (operationData: IAnimateOperationData) {
+  const {selectedElement, animationEasing, animationProperties} = operationData;
+  const animationDuration = this.services.prefersReducedMotion()
+    ? 0
+    : operationData.animationDuration;
 
   removeProperties(
     operationData,

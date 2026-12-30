@@ -38,6 +38,14 @@ export interface IRunChoreographyOperationData {
    * @erased
    */
   options?: Record<string, unknown>;
+  /**
+   * True to play the motion also when the visitor asked for less of it. For
+   * motion that is the content, such as the course of a ball; not for
+   * decoration.
+   *
+   * @erased
+   */
+  keepMotion?: boolean;
 }
 
 /**
@@ -64,6 +72,12 @@ export interface IRunChoreographyOperationData {
  *
  * Property chains in `options` are resolved, also inside nested values.
  *
+ * For a visitor who asked for reduced motion every step that moves, resizes or
+ * turns something shows its end as soon as it starts, as with `tween`. A
+ * choreography that has a calmer version of its own finds `reducedMotion` in
+ * the context of `build` and sets `keepMotion`, so that version is played as
+ * it is.
+ *
  * The operation never waits. While GSAP is loading, the elements keep their
  * style, and the choreography appears once GSAP is there and the action is
  * still active. What goes wrong after the operation returned (GSAP is not
@@ -71,7 +85,7 @@ export interface IRunChoreographyOperationData {
  * `reportError`, or logged with `console.error` when there is none.
  *
  * @param operationData
- * @returns The operation data without `choreography` and `options`
+ * @returns The operation data without `choreography`, `options` and `keepMotion`
  * @throws Error prefixed with `runChoreography:` when the operation does not
  * run in a timeline action, when no choreography is registered under the name,
  * when `options` is not an object or has a key that could change a prototype,
@@ -92,10 +106,20 @@ export interface IRunChoreographyOperationData {
  */
 export const runChoreography: TOperation<
   IRunChoreographyOperationData,
-  Omit<IRunChoreographyOperationData, 'choreography' | 'options'>
+  Omit<IRunChoreographyOperationData, 'choreography' | 'options' | 'keepMotion'>
 > = function (operationData: IRunChoreographyOperationData) {
-  const {selectedElement, choreography: name, options = {}} = operationData;
-  const result = removeProperties(operationData, 'choreography', 'options');
+  const {
+    selectedElement,
+    choreography: name,
+    options = {},
+    keepMotion = false,
+  } = operationData;
+  const result = removeProperties(
+    operationData,
+    'choreography',
+    'options',
+    'keepMotion'
+  );
 
   const run = getTimelineActionRun(this, 'runChoreography');
   if (!isCurrentRun(run)) {
@@ -121,6 +145,8 @@ export const runChoreography: TOperation<
 
   const [element] = elements;
   const {start, end} = action.duration;
+  const {services} = this;
+  const isReduced = () => services.prefersReducedMotion();
   bindGsapLayer(this, run, {
     operationName: 'runChoreography',
     // build gets all of them
@@ -137,6 +163,8 @@ export const runChoreography: TOperation<
         elements,
         options: frozenOptions,
         duration: end < 0 ? undefined : end - start,
+        reducedMotion: isReduced(),
+        isReduced: keepMotion ? undefined : isReduced,
       }),
     throwsBuildErrors: true,
   });

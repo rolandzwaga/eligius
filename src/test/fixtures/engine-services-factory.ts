@@ -43,6 +43,8 @@ export interface IMockServicesOptions {
    * sets it to the position of that frame; defaults to 0.
    */
   position?: number;
+  /** What `prefersReducedMotion` returns; defaults to `false` */
+  reducedMotion?: boolean;
 }
 
 export type TMockServices = {
@@ -116,6 +118,7 @@ export function createMockServices(
     routes = [],
     currentRoute,
     routeHashPrefix = '#/',
+    reducedMotion = false,
   } = options;
   let {position = 0} = options;
 
@@ -248,6 +251,7 @@ export function createMockServices(
     navigateToRoute: vi.fn(),
     getPosition: vi.fn((): number => position),
     onDispose,
+    prefersReducedMotion: vi.fn((): boolean => reducedMotion),
     emitFrame,
     dispose,
   } as TMockServices & IEngineServices & IMockServicesHelpers;

@@ -1596,3 +1596,174 @@ describe('VideoPositionSource load timeout', () => {
     }
   );
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Captions
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('VideoPositionSource captions', () => {
+  const TRACKS = [
+    {src: 'en.vtt', srclang: 'en-US', label: 'English'},
+    {src: 'nl.vtt', srclang: 'nl'},
+  ];
+
+  // jsdom has no HTMLTrackElement.track
+  beforeEach(() => {
+    const textTracks = new WeakMap<object, {mode: string}>();
+    Object.defineProperty(HTMLTrackElement.prototype, 'track', {
+      configurable: true,
+      get(this: object) {
+        const existing = textTracks.get(this);
+        if (existing) {
+          return existing;
+        }
+        const created = {mode: 'browser default'};
+        textTracks.set(this, created);
+        return created;
+      },
+    });
+  });
+
+  afterEach(() => {
+    delete (HTMLTrackElement.prototype as {track?: unknown}).track;
+  });
+
+  const trackElements = (video: HTMLVideoElement) => [
+    ...video.querySelectorAll('track'),
+  ];
+  const modes = (video: HTMLVideoElement) =>
+    trackElements(video).map(element => element.track.mode);
+
+  test('given tracks, when the source is initialised, then the video has them as hidden caption tracks', async () => {
+    // given
+    const source = new VideoPositionSource(config({tracks: TRACKS}));
+
+    // test
+    const video = await initSource(source);
+
+    // expect
+    expect(
+      trackElements(video).map(element => [
+        element.getAttribute('src'),
+        element.kind,
+        element.srclang,
+        element.label,
+      ])
+    ).toEqual([
+      ['en.vtt', 'captions', 'en-US', 'English'],
+      ['nl.vtt', 'captions', 'nl', ''],
+    ]);
+    expect(modes(video)).toEqual(['disabled', 'disabled']);
+    expect(source.captionsState).toBe('hidden');
+  });
+
+  test.each([
+    ['en-US', ['showing', 'disabled']],
+    ['NL', ['disabled', 'showing']],
+    ['nl-NL', ['disabled', 'showing']],
+    ['en-GB', ['showing', 'disabled']],
+    ['fr-FR', ['showing', 'disabled']],
+  ])(
+    'given language %s, when the captions are shown, then the modes are %j',
+    async (language, expected) => {
+      // given
+      const source = new VideoPositionSource(config({tracks: TRACKS}));
+      source.setCaptionsLanguage(language);
+      const video = await initSource(source);
+
+      // test
+      source.setCaptionsShown(true);
+
+      // expect
+      expect(modes(video)).toEqual(expected);
+      expect(source.captionsState).toBe('showing');
+    }
+  );
+
+  test('given captions shown from the start, when the language changes and they are hidden, then one track shows and then none', async () => {
+    // given
+    const source = new VideoPositionSource(
+      config({tracks: TRACKS, showCaptions: true})
+    );
+    const video = await initSource(source);
+    const atStart = modes(video);
+
+    // test
+    source.setCaptionsLanguage('nl-NL');
+    const inDutch = modes(video);
+    source.setCaptionsShown(false);
+
+    // expect
+    expect(atStart).toEqual(['showing', 'disabled']);
+    expect(inDutch).toEqual(['disabled', 'showing']);
+    expect(modes(video)).toEqual(['disabled', 'disabled']);
+  });
+
+  test('given no tracks, when the captions are shown, then they are unavailable', async () => {
+    // given
+    const source = new VideoPositionSource(config({showCaptions: true}));
+    const video = await initSource(source);
+
+    // test
+    source.setCaptionsShown(true);
+
+    // expect
+    expect(source.captionsState).toBe('unavailable');
+    expect(trackElements(video)).toEqual([]);
+  });
+
+  test('given a caption file that fails while the video loads, then a warning names it and init resolves', async () => {
+    // given
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const source = new VideoPositionSource(config({tracks: TRACKS}));
+    const pending = source.init();
+    const video = getVideoElement();
+    setMediaProperty(video, 'networkState', 3);
+
+    // test
+    emitMediaEvent(trackElements(video)[1], 'error');
+    makeReady(video);
+
+    // expect
+    await expect(pending).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain('nl.vtt');
+  });
+
+  test('given a caption file that fails during a seek, then the seek still waits for the video', async () => {
+    // given
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const source = new VideoPositionSource(config({tracks: TRACKS}));
+    const video = await initSource(source, {duration: 60});
+    setMediaProperty(video, 'seekable', timeRanges([0, 60]));
+    setMediaProperty(video, 'currentTime', 0);
+    const settled = vi.fn();
+    const seek = source.seek(20).then(settled);
+
+    // test
+    emitMediaEvent(trackElements(video)[0], 'error');
+    await Promise.resolve();
+    const settledByTrack = settled.mock.calls.length;
+    emitMediaEvent(video, 'seeked');
+    await seek;
+
+    // expect
+    expect(settledByTrack).toBe(0);
+    expect(settled).toHaveBeenCalledWith(20);
+  });
+
+  test.each([
+    ['no list', 'en.vtt', "'tracks' must be an array"],
+    ['no src', [{srclang: 'en'}], 'tracks[0] needs'],
+    ['no srclang', [TRACKS[0], {src: 'nl.vtt'}], 'tracks[1] needs'],
+  ])(
+    'given tracks with %s, when the source is initialised, then it rejects',
+    async (_name, tracks, message) => {
+      // given
+      const source = new VideoPositionSource(config({tracks: tracks as any}));
+
+      // test & expect
+      await expect(source.init()).rejects.toThrow(message);
+    }
+  );
+});

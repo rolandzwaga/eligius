@@ -821,7 +821,40 @@ export interface IEngineFactoryOptions {
    * ```
    */
   languagePreference?: boolean | ILanguagePreferenceOptions;
+  /**
+   * What happens for a visitor who asked their system for reduced motion;
+   * see {@link TMotion}. Defaults to `'full'`.
+   *
+   * With reduced motion:
+   * - `animate` shows its end state at once and resolves.
+   * - In a `tween` and a choreography, what moves, grows or turns jumps to
+   *   the end of its step when the step starts. Delays, keyframes and staggers
+   *   keep their times, and fades and colours play as usual. `keepMotion` on
+   *   the operation plays the motion for everyone.
+   * - `services.prefersReducedMotion()` returns `true`, for controllers,
+   *   renderers and custom operations.
+   *
+   * The option does not reach the stylesheet, which has its own
+   * `prefers-reduced-motion` media query, nor `animateParameter`, whose
+   * values often are the content: the renderer decides.
+   *
+   * @example
+   * ```ts
+   * new EngineFactory(new EligiusResourceImporter(), window, {motion: 'system'});
+   * ```
+   */
+  motion?: TMotion;
 }
+
+/**
+ * How much motion an engine shows:
+ * - `'system'`: what the visitor's system asks for
+ *   (`prefers-reduced-motion`), also when that changes while the page is open
+ * - `'full'`: all motion, whatever the visitor asked for
+ * - `'reduced'`: reduced motion for everyone, for a preview or a setting on
+ *   the page
+ */
+export type TMotion = 'system' | 'full' | 'reduced';
 
 /**
  * Where the play toggle hotkey of an engine listens:

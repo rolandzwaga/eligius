@@ -1,3 +1,6 @@
+export type {CaptionsChangeEvent} from '@eventbus/events/captions-change.ts';
+export type {CaptionsStateRequestEvent} from '@eventbus/events/captions-state-request.ts';
+export type {CaptionsToggleRequestEvent} from '@eventbus/events/captions-toggle-request.ts';
 export type {DomMutationEvent} from '@eventbus/events/dom-mutation.ts';
 export type {EngineCommandErrorEvent} from '@eventbus/events/engine-command-error.ts';
 export type {EngineErrorEvent} from '@eventbus/events/engine-error.ts';

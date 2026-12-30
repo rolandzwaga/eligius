@@ -44,6 +44,7 @@ const services = {
   navigateToRoute: unavailable,
   getPosition: unavailable,
   onDispose: unavailable,
+  prefersReducedMotion: () => false,
 } as IEngineServices;
 
 function resolved(

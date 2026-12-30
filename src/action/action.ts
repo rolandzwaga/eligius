@@ -143,6 +143,7 @@ export class Action implements IAction {
         action: this,
         rootAction: context?.rootAction ?? this,
         automatic: context?.automatic ?? this._isAutomaticByDefault(),
+        bySeek: context?.bySeek ?? false,
       },
     ];
   }
@@ -183,6 +184,9 @@ export class Action implements IAction {
       },
       get automatic() {
         return parentScope.automatic;
+      },
+      get bySeek() {
+        return parentScope.bySeek;
       },
       get runId() {
         return parentScope.runId;

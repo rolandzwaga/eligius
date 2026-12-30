@@ -37,7 +37,12 @@ export const endAction: TOperation<
   const {actionOperationData = {}, ...callerOperationData} = operationData;
   const rootAction = this.rootAction ?? this.action;
   const context: IActionRunContext | undefined = rootAction
-    ? {rootAction, automatic: this.automatic ?? false, caller: this}
+    ? {
+        rootAction,
+        automatic: this.automatic ?? false,
+        bySeek: this.bySeek ?? false,
+        caller: this,
+      }
     : undefined;
 
   return new Promise<Omit<IEndActionOperationData, 'actionOperationData'>>(

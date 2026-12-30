@@ -127,6 +127,30 @@ Example with all components:
 }
 ```
 
+#### Captions
+
+`tracks` gives a video captions the visitor can switch on and off, from WebVTT files (`.vtt`), one per language:
+
+```json
+{
+  "systemName": "VideoPositionSource",
+  "selector": "#video",
+  "sources": [{"src": "/intro.mp4", "type": "video/mp4"}],
+  "tracks": [
+    {"src": "/intro.en.vtt", "srclang": "en-US", "label": "English"},
+    {"src": "/intro.nl.vtt", "srclang": "nl-NL", "label": "Nederlands"}
+  ]
+}
+```
+
+- The engine's language chooses the file, also when it changes: the same code first, then the same language (`nl` for `nl-NL`), then the first file. Only that file is requested.
+- Captions are hidden until someone switches them on. `"showCaptions": true` shows them from the start.
+- The video has no controls of its own, so give the visitor a button with a [`CaptionsToggleController`](#player-controls). Host code can broadcast `captions-toggle-request` and ask `eventbus.request('captions-state-request')`: `'showing'`, `'hidden'` or `'unavailable'`. The choice holds for every timeline.
+- The browser draws the captions inside the video. Style them with `video::cue`, and keep the bottom of the video free of other elements.
+- The files must be on the same origin as the page. One that does not load is reported as a warning, and the video plays without it.
+
+A position source of your own takes part when it implements `ICaptionSource`.
+
 ### container selector
 
 This is a jQuery selector that points to the root element where the engine will render its output.
@@ -459,12 +483,13 @@ await engine.navigate('chapter-2');  // Go to a route, keeping the play state
 
 ## Player controls
 
-Three built-in controllers make a player out of your own elements. Attach them like any controller (`selectElement`, `getControllerInstance`, `addControllerToElement`), usually in an init action, so one set of controls serves every timeline. They read the engine's state when they attach, so they are also right when a timeline action adds them during playback, and removing them gives the elements back as they were.
+Four built-in controllers make a player out of your own elements. Attach them like any controller (`selectElement`, `getControllerInstance`, `addControllerToElement`), usually in an init action, so one set of controls serves every timeline. They read the engine's state when they attach, so they are also right when a timeline action adds them during playback, and removing them gives the elements back as they were.
 
 ```html
 <button type="button" id="play"></button>
 <input type="range" id="bar" aria-label="Position">
 <span id="time"></span>
+<button type="button" id="captions">CC</button>
 ```
 
 | Controller | On | Settings, all optional |
@@ -472,6 +497,7 @@ Three built-in controllers make a player out of your own elements. Attach them l
 | `PlayToggleController` | one or more buttons | `playTranslationKey`, `pauseTranslationKey`, `replayTranslationKey` |
 | `ScrubberController` | an `<input type="range">` | `translationKey`, `step` (1), `pageStep` (10) |
 | `PositionTextController` | any element | `format` (`{{position}}`), `translationKey` |
+| `CaptionsToggleController` | one or more buttons | `translationKey` |
 
 **`PlayToggleController`** toggles playback on a click. It sets `data-state` to `playing`, `paused` or `ended` for your CSS, and `aria-label` to the translation for that state. At the end a click plays from the start. A program that binds the space key too (`KeyboardController`) toggles once per press, also when the button has the focus. A key handler of your own must call `preventDefault()` for that.
 
@@ -488,6 +514,8 @@ Three built-in controllers make a player out of your own elements. Attach them l
 ```json
 {"en-US": {"player": {"at": "{{seconds}} of {{total}} seconds"}}}
 ```
+
+**`CaptionsToggleController`** switches the [captions of the video](#captions) on and off. It sets `aria-pressed`, and `data-state` to `showing`, `hidden` or `unavailable` for your CSS. On a timeline without captions the button has `aria-disabled="true"`. `translationKey` names the button ("Captions"), not its state: a screen reader adds "pressed" itself.
 
 A host control can ask for the play state with `eventbus.request('timeline-play-state-request')`: `'playing'`, `'paused'`, `'stopped'` or `'ended'`. During the `timeline-complete` event the answer is still `'playing'`, because the engine stops right after it; ask again in a microtask.
 
@@ -529,6 +557,44 @@ const showLanguage = () => {
 showLanguage();
 eventbus.on('language-change', showLanguage);
 ```
+
+## Reduced motion
+
+A visitor can ask their system for less motion, because large movements make them dizzy or ill. With `motion: 'system'` an engine follows that setting, also when it changes while the page is open:
+
+```ts
+new EngineFactory(new EligiusResourceImporter(), window, {motion: 'system'});
+```
+
+| `motion` | Meaning |
+|---|---|
+| `'full'` (default) | all motion, whatever the visitor asked for |
+| `'system'` | what the visitor asked for (`prefers-reduced-motion`) |
+| `'reduced'` | reduced motion for everyone, for a preview or a setting on your page |
+
+With reduced motion:
+
+- **`tween` and `runChoreography`**: a step that moves, grows or turns something shows its end as soon as it starts. A step is one tween, one keyframe or one element of a `stagger`. Delays and lengths stay as they are, so everything appears and leaves at the same position as before, and a seek shows the same as playback. A step that only changes `opacity`, `autoAlpha`, `visibility` or a colour plays as usual. A step that does both, such as `{autoAlpha: 0, y: 40}`, jumps as a whole.
+- **`animate`** shows its end state at once and resolves.
+- **`keepMotion: true`** on a `tween` or a `runChoreography` plays the motion for everyone. Use it only where the motion is the content, such as the orbit of a planet.
+- **`services.prefersReducedMotion()`** is `true`. Follow it in your own controllers, renderers and operations, and ask at the moment something is about to move. A choreography finds `reducedMotion` in the context of `build`; one that builds a calmer version of its own needs `keepMotion: true` on the operation, or the engine takes the motion out as well.
+
+The option does not reach these:
+
+- **Your stylesheet**: use `@media (prefers-reduced-motion: reduce)`. `animateWithClass` is a CSS animation, so it follows that too.
+- **`animateParameter`**: its value often is the content. The renderer decides.
+- **`scrollToElement` and `scrollToPosition` with `behavior: 'smooth'`, `LottieController`, videos and the [Flip recipe](#animated-jumps-with-flip)**: they move as before.
+
+## Moving the focus
+
+`setFocus` moves the keyboard focus to the selected element, for example to the title of a chapter, so that a screen reader reads it. A heading needs `tabindex="-1"` for that.
+
+| What starts the operation | Focus |
+|---|---|
+| playback, a navigation to a route, a timeline change, a click or a key binding | moves |
+| a seek (a scrubber, `engine.seek()`, `timeline-seek-request`) that enters or leaves the action | stays: a visitor who drags a scrubber keeps it |
+
+The browser scrolls the element into view, unless `preventScroll` is `true`. When the element cannot take the focus (no `tabindex`, hidden, disabled), a warning is logged. An operation of your own finds the same difference in `this.bySeek`.
 
 ## Routes and deep links
 
@@ -1302,6 +1368,7 @@ const {engine} = new EngineFactory(importer, window).createEngine(configuration)
 | `elements` | all selected elements |
 | `options` | a frozen copy of `options`, with property chains resolved; keys that could change a prototype are refused |
 | `duration` | the length of the action in seconds, `undefined` when the action has no end |
+| `reducedMotion` | whether the visitor asked for [reduced motion](#reduced-motion) when the animation is built |
 
 **The rules for `build`.** It is your code, so Eligius cannot check most of these for you:
 
@@ -1972,7 +2039,7 @@ It runs the real `ConfigurationResolver` with stand-ins for the operations, cont
 | `E120` | a value outside its allowed literals (for example a `calc` operator) |
 | `E130` / `E131` | a `when` expression that does not parse, an unknown operand |
 | `E140` / `E141` | a property chain with `__proto__`, `prototype` or `constructor`, a `__proto__` key in operation data |
-| `E160` / `W160` | an unrecognized `setData` target, a write to a scope field the engine uses (including the run context `action`, `rootAction`, `automatic`, `runId` and `services`, which `setData` refuses at run time) |
+| `E160` / `W160` | an unrecognized `setData` target, a write to a scope field the engine uses (including the run context `action`, `rootAction`, `automatic`, `bySeek`, `runId` and `services`, which `setData` refuses at run time) |
 | `E310` | a `requestAction` name that no action has |
 | `E320` | a `CanvasController` `renderer` that is not in the `customRenderers` option (only checked when that option is given) |
 | `E321` | a `runChoreography` `choreography` that is not in the `customChoreographies` option (only checked when that option is given) |

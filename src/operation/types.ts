@@ -78,6 +78,18 @@ export interface IOperationScope {
    */
   readonly automatic?: boolean;
   /**
+   * True when the outermost run of this execution was started by a seek: the
+   * engine starts and ends the timeline actions that the new position asks
+   * for, for example while the viewer drags a scrubber. False for playback, a
+   * navigation to a route, a timeline change and user input. `startAction`
+   * and `endAction` pass it on, and scopes pushed for `when` and `forEach`
+   * blocks report the same value. For operations that act on the viewer
+   * rather than on the page, such as `setFocus`: a seek must not take the
+   * focus from the control that caused it. A hand-built scope may leave it
+   * out, which reads as false.
+   */
+  readonly bySeek?: boolean;
+  /**
    * The run of a timeline action these operations belong to: the action's
    * `runId` at the moment `start()` or `end()` was called. It can differ from
    * the action's current `runId` when this run's operations were queued or

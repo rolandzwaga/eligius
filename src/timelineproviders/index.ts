@@ -3,12 +3,14 @@
 // =============================================================================
 
 export type {
+  ICaptionSource,
   IContainerProvider,
   IFramePositionSource,
   IPlaylist,
   IPositionSource,
   ISeekable,
   TBoundary,
+  TCaptionsState,
   TSourceState,
 } from '@timelineproviders/types.ts';
 
@@ -31,6 +33,7 @@ export {ScrollPositionSource} from '@timelineproviders/position-sources/scroll-p
 export type {
   VideoPositionSourceConfig,
   VideoSource,
+  VideoTrack,
 } from '@timelineproviders/position-sources/video-position-source.ts';
 export {VideoPositionSource} from '@timelineproviders/position-sources/video-position-source.ts';
 

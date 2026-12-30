@@ -305,6 +305,20 @@ export interface IPositionSourceConfig {
   poster?: string;
 
   /**
+   * Caption files of `VideoPositionSource` (WebVTT), one per language. The one
+   * for the engine's language is used; see `VideoTrack`.
+   */
+  tracks?: Array<{src: string; srclang: string; label?: string}>;
+
+  /**
+   * True to show the captions of `tracks` from the start. A
+   * `CaptionsToggleController` switches them on and off.
+   *
+   * @default false
+   */
+  showCaptions?: boolean;
+
+  /**
    * Milliseconds `VideoPositionSource` waits for a source to become playable
    * before `init()` rejects. `0` disables the limit.
    *

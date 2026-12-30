@@ -39,6 +39,14 @@ export interface ITweenOperationData {
    * @erased
    */
   to?: Record<string, unknown>;
+  /**
+   * True to play the motion also when the visitor asked for less of it. For
+   * motion that is the content, such as the course of a ball; not for
+   * decoration.
+   *
+   * @erased
+   */
+  keepMotion?: boolean;
 }
 
 /** The checked settings of one `tween` */
@@ -77,6 +85,12 @@ interface ITweenSettings {
  * two active actions want the same one, that of the action with the earlier
  * start is shown and the conflict is reported.
  *
+ * For a visitor who asked for reduced motion (`services.prefersReducedMotion()`)
+ * what moves, grows or turns jumps: as soon as the tween starts, after its
+ * `delay`, it shows its end, and with `keyframes` or a `stagger` each step does
+ * that at its own start. A step that only fades or changes a colour plays as
+ * usual. `keepMotion` plays the motion for everyone.
+ *
  * The operation never waits. While GSAP is loading, the elements keep their
  * style, and the tween appears once GSAP is there and the action is still
  * active. What goes wrong after the operation returned (GSAP is not installed,
@@ -84,7 +98,7 @@ interface ITweenSettings {
  * `console.error` when there is none.
  *
  * @param operationData
- * @returns The operation data without `from` and `to`
+ * @returns The operation data without `from`, `to` and `keepMotion`
  * @throws Error prefixed with `tween:` when the operation does not run in a
  * timeline action, when `from` and `to` are both missing, when a var is refused
  * (with its path), when `from` has a timing setting although `to` is given,
@@ -105,10 +119,10 @@ interface ITweenSettings {
  */
 export const tween: TOperation<
   ITweenOperationData,
-  Omit<ITweenOperationData, 'from' | 'to'>
+  Omit<ITweenOperationData, 'from' | 'to' | 'keepMotion'>
 > = function (operationData: ITweenOperationData) {
-  const {selectedElement, from, to} = operationData;
-  const result = removeProperties(operationData, 'from', 'to');
+  const {selectedElement, from, to, keepMotion = false} = operationData;
+  const result = removeProperties(operationData, 'from', 'to', 'keepMotion');
 
   const run = getTimelineActionRun(this, 'tween');
   if (!isCurrentRun(run)) {
@@ -146,7 +160,8 @@ export const tween: TOperation<
   };
   assertDuration(action, settings);
 
-  const scope = this.services.getEngineRoot()[0];
+  const {services} = this;
+  const scope = services.getEngineRoot()[0];
   const properties = getTweenPropertyGroups(settings.from, settings.to);
   const {start, end} = action.duration;
   bindGsapLayer(this, run, {
@@ -160,6 +175,9 @@ export const tween: TOperation<
         to: settings.to,
         fillDuration: end < 0 ? undefined : end - start,
         scope,
+        isReduced: keepMotion
+          ? undefined
+          : () => services.prefersReducedMotion(),
       }),
   });
   return result;

@@ -35,6 +35,13 @@ export interface IActionRunContext {
    */
   automatic: boolean;
   /**
+   * True when a seek starts or ends the outermost action of the run, because
+   * the position it lands on is inside or outside that action. Not set for
+   * playback, a navigation to a route or a timeline change. `setFocus` leaves
+   * the focus where it is in such a run.
+   */
+  bySeek?: boolean;
+  /**
    * The scope of the `startAction` or `endAction` that starts the run.
    * Only an `IOperationObserver` is told about it; the operations of the run
    * do not see it.

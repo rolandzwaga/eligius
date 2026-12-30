@@ -80,6 +80,7 @@ const RESERVED_SCOPE_KEYS: ReadonlySet<string> = new Set([
   'action',
   'rootAction',
   'automatic',
+  'bySeek',
   'runId',
   'services',
   'eventbus',
