@@ -1657,6 +1657,36 @@ describe('VideoPositionSource captions', () => {
     expect(source.captionsState).toBe('hidden');
   });
 
+  test('given shown captions, when the browser turns the other tracks on, then only the current language stays on', async () => {
+    // given
+    const textTracks = new EventTarget();
+    const own = Object.getOwnPropertyDescriptor(
+      HTMLMediaElement.prototype,
+      'textTracks'
+    );
+    Object.defineProperty(HTMLMediaElement.prototype, 'textTracks', {
+      configurable: true,
+      get: () => textTracks,
+    });
+    const source = new VideoPositionSource(
+      config({tracks: TRACKS, showCaptions: true})
+    );
+    try {
+      const video = await initSource(source);
+
+      // test
+      trackElements(video)[1].track.mode = 'showing';
+      textTracks.dispatchEvent(new Event('change'));
+
+      // expect
+      expect(modes(video)).toEqual(['showing', 'disabled']);
+    } finally {
+      if (own) {
+        Object.defineProperty(HTMLMediaElement.prototype, 'textTracks', own);
+      }
+    }
+  });
+
   test.each([
     ['en-US', ['showing', 'disabled']],
     ['NL', ['disabled', 'showing']],

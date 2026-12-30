@@ -1,5 +1,11 @@
 # Change Log
 
+## Unreleased
+
+### Fixed
+
+- Captions that are shown from the start (`showCaptions`) show in one language only. With more than one entry in `tracks`, Chrome turned them all on when the video loaded.
+
 ## 4.10.0 (2026-12-30)
 
 ### Breaking

@@ -681,6 +681,12 @@ export class VideoPositionSource
         video.appendChild(element);
       }
       this._showTrack();
+      // Chrome turns every track on when a video loads with one of them on.
+      // Writing a mode that is already set fires no event, so this ends.
+      // jsdom has text tracks that take no listeners.
+      if (tracks.length > 1 && 'addEventListener' in (video.textTracks ?? {})) {
+        this._listen(video.textTracks, 'change', () => this._showTrack());
+      }
       // In the DOM before loading starts. appendChild on the first match,
       // not jQuery append, so nothing is cloned into other matches.
       container.appendChild(video);
