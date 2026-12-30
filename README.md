@@ -127,6 +127,30 @@ Example with all components:
 }
 ```
 
+#### Captions
+
+`tracks` gives a video captions the visitor can switch on and off, from WebVTT files (`.vtt`), one per language:
+
+```json
+{
+  "systemName": "VideoPositionSource",
+  "selector": "#video",
+  "sources": [{"src": "/intro.mp4", "type": "video/mp4"}],
+  "tracks": [
+    {"src": "/intro.en.vtt", "srclang": "en-US", "label": "English"},
+    {"src": "/intro.nl.vtt", "srclang": "nl-NL", "label": "Nederlands"}
+  ]
+}
+```
+
+- The engine's language chooses the file, also when it changes: the same code first, then the same language (`nl` for `nl-NL`), then the first file. Only that file is requested.
+- Captions are hidden until someone switches them on. `"showCaptions": true` shows them from the start.
+- The video has no controls of its own, so give the visitor a button with a [`CaptionsToggleController`](#player-controls). Host code can broadcast `captions-toggle-request` and ask `eventbus.request('captions-state-request')`: `'showing'`, `'hidden'` or `'unavailable'`. The choice holds for every timeline.
+- The browser draws the captions inside the video. Style them with `video::cue`, and keep the bottom of the video free of other elements.
+- The files must be on the same origin as the page. One that does not load is reported as a warning, and the video plays without it.
+
+A position source of your own takes part when it implements `ICaptionSource`.
+
 ### container selector
 
 This is a jQuery selector that points to the root element where the engine will render its output.
@@ -459,12 +483,13 @@ await engine.navigate('chapter-2');  // Go to a route, keeping the play state
 
 ## Player controls
 
-Three built-in controllers make a player out of your own elements. Attach them like any controller (`selectElement`, `getControllerInstance`, `addControllerToElement`), usually in an init action, so one set of controls serves every timeline. They read the engine's state when they attach, so they are also right when a timeline action adds them during playback, and removing them gives the elements back as they were.
+Four built-in controllers make a player out of your own elements. Attach them like any controller (`selectElement`, `getControllerInstance`, `addControllerToElement`), usually in an init action, so one set of controls serves every timeline. They read the engine's state when they attach, so they are also right when a timeline action adds them during playback, and removing them gives the elements back as they were.
 
 ```html
 <button type="button" id="play"></button>
 <input type="range" id="bar" aria-label="Position">
 <span id="time"></span>
+<button type="button" id="captions">CC</button>
 ```
 
 | Controller | On | Settings, all optional |
@@ -472,6 +497,7 @@ Three built-in controllers make a player out of your own elements. Attach them l
 | `PlayToggleController` | one or more buttons | `playTranslationKey`, `pauseTranslationKey`, `replayTranslationKey` |
 | `ScrubberController` | an `<input type="range">` | `translationKey`, `step` (1), `pageStep` (10) |
 | `PositionTextController` | any element | `format` (`{{position}}`), `translationKey` |
+| `CaptionsToggleController` | one or more buttons | `translationKey` |
 
 **`PlayToggleController`** toggles playback on a click. It sets `data-state` to `playing`, `paused` or `ended` for your CSS, and `aria-label` to the translation for that state. At the end a click plays from the start. A program that binds the space key too (`KeyboardController`) toggles once per press, also when the button has the focus. A key handler of your own must call `preventDefault()` for that.
 
@@ -488,6 +514,8 @@ Three built-in controllers make a player out of your own elements. Attach them l
 ```json
 {"en-US": {"player": {"at": "{{seconds}} of {{total}} seconds"}}}
 ```
+
+**`CaptionsToggleController`** switches the [captions of the video](#captions) on and off. It sets `aria-pressed`, and `data-state` to `showing`, `hidden` or `unavailable` for your CSS. On a timeline without captions the button has `aria-disabled="true"`. `translationKey` names the button ("Captions"), not its state: a screen reader adds "pressed" itself.
 
 A host control can ask for the play state with `eventbus.request('timeline-play-state-request')`: `'playing'`, `'paused'`, `'stopped'` or `'ended'`. During the `timeline-complete` event the answer is still `'playing'`, because the engine stops right after it; ask again in a microtask.
 

@@ -1,3 +1,4 @@
+export {CaptionsEventbusAdapter} from './captions-eventbus-adapter.ts';
 export {EngineEventbusAdapter} from './engine-eventbus-adapter.ts';
 export {
   EngineInputAdapter,

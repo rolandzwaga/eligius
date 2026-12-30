@@ -293,6 +293,53 @@ export function isFramePositionSource(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// ICaptionSource
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Whether a position source shows its captions. `unavailable` when it has
+ * none.
+ */
+export type TCaptionsState = 'showing' | 'hidden' | 'unavailable';
+
+/**
+ * Interface for position sources with captions of their own, such as the
+ * `<track>` elements of `VideoPositionSource`.
+ *
+ * An engine passes its language to every such source and lets the
+ * `captions-toggle-request` event switch the captions on and off, so the
+ * choice also holds for the next timeline.
+ */
+export interface ICaptionSource {
+  /** Whether the captions are on the screen */
+  readonly captionsState: TCaptionsState;
+
+  /** Shows or hides the captions; also before `init()` */
+  setCaptionsShown(shown: boolean): void;
+
+  /**
+   * Chooses the captions of a language; also before `init()`.
+   *
+   * @param language - A language code such as `nl-NL`
+   */
+  setCaptionsLanguage(language: string): void;
+}
+
+/**
+ * Type guard to check if a position source has captions of its own.
+ *
+ * @param source - Position source to check
+ * @returns True if the source implements ICaptionSource
+ */
+export function isCaptionSource(
+  source: IPositionSource
+): source is IPositionSource & ICaptionSource {
+  return (
+    typeof (source as Partial<ICaptionSource>).setCaptionsShown === 'function'
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // IPlaylist
 // ─────────────────────────────────────────────────────────────────────────────
 

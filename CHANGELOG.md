@@ -18,6 +18,10 @@
 
 - `services.prefersReducedMotion()` lets controllers, renderers and custom operations follow the option, and `reducedMotion` in the context of a choreography's `build` lets it return a calmer animation.
 
+- Captions for videos: `tracks` in the settings of `VideoPositionSource` names WebVTT files, one per language. The file for the engine's language is used, also after `language-change`. They are hidden until switched on, or shown from the start with `showCaptions`.
+
+- `CaptionsToggleController` makes a button switch the captions on and off. The events behind it are `captions-toggle-request`, `captions-change` and the request `captions-state-request`; a position source of your own takes part through `ICaptionSource`.
+
 - `preventScroll` on `setFocus` keeps the page where it is.
 
 - `bySeek` on the operation scope (and on `IActionRunContext`) tells an operation that a seek started the run.

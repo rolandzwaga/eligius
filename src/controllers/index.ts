@@ -1,5 +1,7 @@
 export type {ICanvasControllerOperationData} from '@controllers/canvas-controller.ts';
 export {CanvasController} from '@controllers/canvas-controller.ts';
+export type {ICaptionsToggleControllerOperationData} from '@controllers/captions-toggle-controller.ts';
+export {CaptionsToggleController} from '@controllers/captions-toggle-controller.ts';
 export type {ICssParameterControllerOperationData} from '@controllers/css-parameter-controller.ts';
 export {CssParameterController} from '@controllers/css-parameter-controller.ts';
 export type {IDOMEventListenerControllerOperationData} from '@controllers/dom-event-listener-controller.ts';

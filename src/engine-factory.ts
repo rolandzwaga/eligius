@@ -1,4 +1,5 @@
 import {
+  CaptionsEventbusAdapter,
   EngineEventbusAdapter,
   EngineInputAdapter,
   type IAdapter,
@@ -365,6 +366,12 @@ export class EngineFactory implements IEngineFactory {
       adapters = [
         new EngineEventbusAdapter(engineInstance, eventbus),
         new LocaleEventbusAdapter(localeManager, eventbus, engineInstance),
+        new CaptionsEventbusAdapter(
+          engineInstance,
+          eventbus,
+          localeManager,
+          timelineProvidersByUri
+        ),
         ...(routeHistoryAdapter ? [routeHistoryAdapter] : []),
         engineInputAdapter,
       ];
