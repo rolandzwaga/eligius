@@ -2,6 +2,7 @@ import {EndableAction, TimelineAction} from '@action/index.ts';
 import type {IResolvedOperation} from '@configuration/types.ts';
 import {Eventbus} from '@eventbus/index.ts';
 import type {ILocaleManager} from '@locale/types.ts';
+import {startAction} from '@operation/start-action.ts';
 import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {
   createManualPositionSource,
@@ -1780,5 +1781,122 @@ describe('EligiusEngine transport commands', () => {
     await engine.switchTimeline('t1');
     await engine.switchTimeline('t2', 0);
     expect(second.seek).toHaveBeenCalledWith(0);
+  });
+
+  describe('destroy during running start operations', () => {
+    /** Start operations of which the first one never finishes by itself */
+    function hangingAction(log: string[], start: number, end: number) {
+      const hang = deferred<object>();
+      const action = new TimelineAction(
+        'Hang',
+        [op('hang', () => hang.promise), record(log, 'after-hang')],
+        [record(log, 'hang-end')],
+        {start, end},
+        new Eventbus(),
+        createMockServices()
+      );
+      return {action, release: () => hang.resolve({})};
+    }
+
+    test('given a start operation that does not finish, when destroy() is called, then the end operations run at once and the rest of the start never does', async () => {
+      const log: string[] = [];
+      const {action, release} = hangingAction(log, 0, 10);
+      const source = createManualPositionSource();
+      const engine = createEngine([{uri: 't1', source, actions: [action]}]);
+      await engine.init();
+      await engine.start();
+
+      await engine.destroy();
+      release();
+      await flush();
+
+      expect(log).toEqual(['hang-end']);
+      expect(source.destroy).toHaveBeenCalled();
+    });
+
+    test('given an action that ended while its start still ran, and one that waits to start again, when destroy() is called, then only the end operations run', async () => {
+      const log: string[] = [];
+      const {action, release} = hangingAction(log, 0, 10);
+      const engine = createEngine([
+        {uri: 't1', source: createManualPositionSource(), actions: [action]},
+      ]);
+      await engine.init();
+      await engine.start();
+      void action.end();
+      const restarted = action.start();
+
+      await engine.destroy();
+      await expect(restarted).resolves.toEqual({});
+      release();
+      await flush();
+
+      expect(log).toEqual(['hang-end']);
+      expect(action.active).toBe(false);
+    });
+
+    test('given a start that waits in an action it started, when destroy() is called, then that action does not go on either', async () => {
+      const log: string[] = [];
+      const hang = deferred<object>();
+      const services = createMockServices();
+      const inner = new EndableAction(
+        'Inner',
+        [op('hang', () => hang.promise), record(log, 'inner-after')],
+        [],
+        new Eventbus(),
+        services
+      );
+      const outer = new TimelineAction(
+        'Outer',
+        [
+          {
+            id: 'start',
+            systemName: 'startAction',
+            operationData: {actionInstance: inner},
+            instance: startAction as any,
+          },
+          record(log, 'outer-after'),
+        ],
+        [],
+        {start: 0, end: 10},
+        new Eventbus(),
+        services
+      );
+      const engine = createEngine([
+        {uri: 't1', source: createManualPositionSource(), actions: [outer]},
+      ]);
+      await engine.init();
+      await engine.start();
+
+      await engine.destroy();
+      hang.resolve({});
+      await flush();
+
+      expect(log).toEqual([]);
+    });
+
+    test('given an init action that waits, when destroy() is called, then init() rejects and the rest of the action does not run', async () => {
+      const log: string[] = [];
+      const hang = deferred<object>();
+      const initAction = new EndableAction(
+        'Init',
+        [op('hang', () => hang.promise), record(log, 'after-hang')],
+        [record(log, 'init-end')],
+        new Eventbus(),
+        createMockServices()
+      );
+      const engine = createEngine(
+        [{uri: 't1', source: createManualPositionSource()}],
+        {initActions: [initAction]}
+      );
+      const outcome = engine.init().catch((error: Error) => error.message);
+      await flush();
+
+      await engine.destroy();
+      expect(await outcome).toMatch(/destroyed/);
+      hang.resolve({});
+      await flush();
+
+      expect(log).toEqual(['init-end']);
+    });
   });
 });

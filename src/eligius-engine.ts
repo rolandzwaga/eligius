@@ -2348,8 +2348,10 @@ export class EligiusEngine implements IEligiusEngine {
    * - It cancels the pending display frame and drops every `onFrame`
    *   subscriber, before anything else.
    * - It stops the active position source and cancels pending commands.
+   * - It stops start operations that are still running: a `wait` or an
+   *   `animate` is not waited for, and the operations after it do not run.
    * - It ends the currently active timeline actions and the init actions
-   *   that started.
+   *   that started, and waits for their end operations.
    * - It detaches the controllers still attached to elements inside the
    *   engine root (those that no end operation removed).
    * - It removes all its eventbus listeners.
@@ -2389,6 +2391,13 @@ export class EligiusEngine implements IEligiusEngine {
     const activeSource = this._activePositionSource;
     attempt(() => activeSource?.deactivate());
     this._cancelPendingStarts();
+
+    // A long wait or animation in a start block must not hold up the end
+    // operations and the rest of the clean-up.
+    for (const {timelineActions} of this.configuration.timelines) {
+      timelineActions.forEach(action => action.abandonStart?.());
+    }
+    this.configuration.initActions?.forEach(action => action.abandonStart?.());
 
     await this._endActionsSettled(
       this._getActiveActions(this._getTimelineActionsForCurrentTimeline()),

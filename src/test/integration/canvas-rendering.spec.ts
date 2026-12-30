@@ -758,7 +758,7 @@ describe('Canvas rendering (integration)', () => {
     // then
     expect(outcome).toBeInstanceOf(Error);
     expect((outcome as Error).message).toBe(
-      'CanvasController: detached before renderer setup finished'
+      'EligiusEngine.init(): the engine was destroyed before it completed'
     );
     expect(labelAttach).not.toHaveBeenCalled();
     expect(Sketch.instances).toHaveLength(0);

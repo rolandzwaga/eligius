@@ -11,6 +11,23 @@ import {isPromise} from '@util/guards/is-promise.ts';
 import type {IEngineServices} from '@/engine-services.ts';
 import type {TActionPhase} from '@/types.ts';
 
+/** The first scopes of the runs that were abandoned, see `abandonStart` */
+const abandonedRuns = new WeakSet<IOperationScope>();
+/** The scope of the operation that started a nested run, by the run's first scope */
+const callers = new WeakMap<IOperationScope, IOperationScope>();
+
+/** Whether a run, or a run that it was started from, was abandoned */
+function isAbandoned(rootScope: IOperationScope): boolean {
+  let scope: IOperationScope | undefined = rootScope;
+  while (scope) {
+    if (abandonedRuns.has(scope)) {
+      return true;
+    }
+    scope = scope.parent ?? callers.get(scope);
+  }
+  return false;
+}
+
 export class Action implements IAction {
   public id = '';
   /**
@@ -28,6 +45,12 @@ export class Action implements IAction {
    * again instead of deep-copying the collection on every iteration.
    */
   private _loopOperationData = new WeakMap<IOperationScope, TOperationData>();
+
+  /**
+   * How to settle the start runs that wait for an asynchronous operation, by
+   * their first scope. Undefined until there is one.
+   */
+  private _waitingStarts: Map<IOperationScope, () => void> | undefined;
 
   constructor(
     public name: string,
@@ -60,6 +83,20 @@ export class Action implements IAction {
       undefined,
       context
     );
+  }
+
+  /**
+   * Stops the start operations that are still running. The operation they
+   * wait for cannot be undone, but no operation after it runs, also not in an
+   * action that they started. Their promises resolve at once.
+   */
+  abandonStart(): void {
+    const waiting = this._waitingStarts;
+    this._waitingStarts = undefined;
+    waiting?.forEach((settle, rootScope) => {
+      abandonedRuns.add(rootScope);
+      settle();
+    });
   }
 
   /**
@@ -107,26 +144,40 @@ export class Action implements IAction {
             context?.caller
           );
 
+    const rootScope = scopeStack[0];
+    if (context?.caller !== undefined) {
+      callers.set(rootScope, context.caller);
+    }
+
     return new Promise<TOperationData>((resolve, reject) => {
+      let settled = false;
+      const settle = () => {
+        settled = true;
+        this._waitingStarts?.delete(rootScope);
+        onSettled?.();
+      };
       this.executeOperation(
         operations,
         0,
-        onSettled
-          ? value => {
-              onSettled();
-              resolve(value);
-            }
-          : resolve,
-        onSettled
-          ? reason => {
-              onSettled();
-              reject(reason);
-            }
-          : reject,
+        value => {
+          settle();
+          resolve(value);
+        },
+        reason => {
+          settle();
+          reject(reason);
+        },
         initOperationData,
         scopeStack,
         observed
       );
+      if (!settled && phase === 'start') {
+        this._waitingStarts ??= new Map();
+        this._waitingStarts.set(rootScope, () => {
+          settle();
+          resolve({});
+        });
+      }
     });
   }
 
@@ -297,6 +348,9 @@ export class Action implements IAction {
           operationResult
             .then(
               promisedOperationResult => {
+                if (isAbandoned(scopeStack[0])) {
+                  return;
+                }
                 if (observed !== undefined) {
                   observed.after(
                     asyncOperation,
@@ -317,6 +371,9 @@ export class Action implements IAction {
                 );
               },
               (error: unknown) => {
+                if (isAbandoned(scopeStack[0])) {
+                  return;
+                }
                 const annotated = withOperationContext(
                   error,
                   asyncOperation,
