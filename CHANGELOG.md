@@ -6,6 +6,8 @@
 
 - `IEngineServices` has a new required member, `prefersReducedMotion()`. Hand-written services objects (test doubles, scopes built by hand) must implement it; `createUnavailableServices()` and `createDefaultScope()` supply one that answers `false`. The operation `animate` now needs the services on its scope.
 
+- `CaptionsToggleController` is a new built-in controller name. `EligiusResourceImporter` rejects everything registered under it unless `override: true` is passed, which makes the built-in controller unavailable. `createImporter` has no built-ins and is not affected.
+
 ### Changed
 
 - `setFocus` leaves the focus where it is when a seek starts or ends the action it is in, so a visitor who drags a scrubber keeps the focus on it. Playback, a navigation to a route, a timeline change and user input move the focus, as before. It also logs a warning when the element does not take the focus.
