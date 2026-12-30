@@ -693,4 +693,35 @@ describe('LocaleLoader failed responses', () => {
     expect(retry.data).toEqual({greeting: 'Hello'});
     expect(mockFetch).toHaveBeenCalledTimes(2);
   });
+
+  describe('a file that is itself a reference', () => {
+    async function loadFrom(files: Record<string, unknown>) {
+      const {LocaleLoader} = await import('@locale/locale-loader.ts');
+      const mockFetch: MockFetch = vi.fn((url: string) =>
+        Promise.resolve({ok: true, json: () => Promise.resolve(files[url])})
+      ) as any;
+      const loader = new LocaleLoader({fetch: mockFetch as typeof fetch});
+      return loader.load('en-US' as TLanguageCode, {$ref: './en/main.json'});
+    }
+
+    test('given one at the start and one below it, when loaded, then both are followed from their own directory', async () => {
+      const {data} = await loadFrom({
+        './en/main.json': {$ref: '../common/main.json'},
+        './common/main.json': {nav: {$ref: './nav.json'}},
+        './common/nav.json': {$ref: './real.json'},
+        './common/real.json': {home: 'Home'},
+      });
+
+      expect(data).toEqual({nav: {home: 'Home'}});
+    });
+
+    test('given two files that name each other, when loaded, then it rejects with a circular reference', async () => {
+      await expect(
+        loadFrom({
+          './en/main.json': {$ref: './other.json'},
+          './en/other.json': {$ref: './main.json'},
+        })
+      ).rejects.toThrow('Circular reference detected');
+    });
+  });
 });

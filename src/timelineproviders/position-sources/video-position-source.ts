@@ -952,7 +952,17 @@ export class VideoPositionSource
       this.setPosition(duration);
     }
 
+    const endTime = this._video?.currentTime ?? 0;
     this.emitBoundary('end');
+
+    if (this._video && this._video.currentTime < endTime) {
+      // A callback stopped the source or seeked it: it goes on from there.
+      // The browser paused the media when it ended.
+      if (this.state === 'active') {
+        this._video.play()?.catch(() => {});
+      }
+      return;
+    }
 
     if (!this.loop) {
       // No-op when a boundary listener already stopped or destroyed it

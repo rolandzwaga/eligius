@@ -58,7 +58,8 @@ export interface ILintOptions {
   templates?: Readonly<Record<string, string>> | readonly string[];
   /**
    * The JSON values `json:` placeholders may name, as a map of name to value
-   * or as a list of names. When left out, every `json:` name is accepted.
+   * or as a list of names. When left out, every `json:` name is accepted. Only
+   * a map lets the resolver check the values themselves.
    */
   json?: Readonly<Record<string, unknown>> | readonly string[];
 }

@@ -418,6 +418,64 @@ describe('RafPositionSource', () => {
     });
   });
 
+  describe('what a callback does at the end', () => {
+    async function playToEnd(
+      loop: boolean,
+      atEnd: (source: RafPositionSource) => void
+    ) {
+      const source = new RafPositionSource({duration: 3});
+      source.loop = loop;
+      const boundaries: TBoundary[] = [];
+      source.onBoundaryReached(boundary => {
+        boundaries.push(boundary);
+        if (boundary === 'end') {
+          atEnd(source);
+        }
+      });
+      await source.init();
+      await source.activate();
+      vi.mocked(animationInterval).mock.calls.at(-1)?.[2](3000);
+      const tick = vi.mocked(animationInterval).mock.calls.at(-1)?.[2];
+      return {source, boundaries, tick};
+    }
+
+    test.each([true, false])(
+      'given loop %s and a seek, then it plays on from there',
+      async loop => {
+        const {source, boundaries, tick} = await playToEnd(loop, active => {
+          void active.seek(1);
+        });
+
+        expect(source.state).toBe('active');
+        expect(source.getPosition()).toBe(1);
+        expect(boundaries).toEqual(['end']);
+        tick?.(500);
+        expect(source.getPosition()).toBe(1.5);
+      }
+    );
+
+    test('given loop and a pause, then it stays paused at the end', async () => {
+      const {source, boundaries} = await playToEnd(true, active =>
+        active.suspend()
+      );
+
+      expect(source.state).toBe('suspended');
+      expect(source.getPosition()).toBe(3);
+      expect(boundaries).toEqual(['end']);
+    });
+
+    test('given loop and a pause with a resume, then the new clock starts the next round at 0', async () => {
+      const {source, tick} = await playToEnd(true, active => {
+        active.suspend();
+        void active.activate();
+      });
+
+      expect(source.getPosition()).toBe(0);
+      tick?.(500);
+      expect(source.getPosition()).toBe(0.5);
+    });
+  });
+
   // ─────────────────────────────────────────────────────────────────────────
   // T010: Seek functionality tests
   // ─────────────────────────────────────────────────────────────────────────

@@ -1043,6 +1043,29 @@ describe('VideoPositionSource end of media', () => {
     expect(video.currentTime).toBe(0);
   });
 
+  test.each([true, false])(
+    'given loop %s and an end callback that seeks back, when ended fires, then it plays on from there',
+    async loop => {
+      const {source, video} = await activeSource();
+      source.loop = loop;
+      const boundaries: TBoundary[] = [];
+      source.onBoundaryReached(boundary => {
+        boundaries.push(boundary);
+        if (boundary === 'end') {
+          video.currentTime = 5;
+        }
+      });
+      video.currentTime = 60;
+
+      emitMediaEvent(video, 'ended');
+
+      expect(boundaries).toEqual(['end']);
+      expect(video.currentTime).toBe(5);
+      expect(source.state).toBe('active');
+      expect(media.play).toHaveBeenCalledTimes(2);
+    }
+  );
+
   test('given loop true set after init, when ended fires, then end and start boundaries are emitted in order, currentTime and position are 0, play() is called again and the source stays active', async () => {
     const {source, video} = await activeSource();
     source.loop = true;

@@ -1156,12 +1156,14 @@ export class EligiusEngine implements IEligiusEngine {
    */
   pause(): void {
     this._haltToken++;
+    // Before the check: during init there is no source yet, but a start()
+    // can be waiting
+    this._playToken++;
     const source = this._activePositionSource;
     if (!source || this._destroyed) {
       return;
     }
 
-    this._playToken++;
     if (source.state !== 'active') {
       return;
     }
@@ -1185,12 +1187,13 @@ export class EligiusEngine implements IEligiusEngine {
    */
   stop(): Promise<void> {
     this._haltToken++;
+    // Also when there is no source yet, see pause()
+    this._playToken++;
     const source = this._activePositionSource;
     if (!source || this._destroyed) {
       return resolved;
     }
 
-    this._playToken++;
     const token = this._bumpPositionToken();
     this._endedAt = undefined;
     // the source is reset: a superseded seek's position is gone with it
@@ -1790,11 +1793,12 @@ export class EligiusEngine implements IEligiusEngine {
    * {@link IJump}.
    *
    * @param uri - Timeline URI to switch to
-   * @param position - Optional starting position
+   * @param position - The starting position. Left out, the timeline starts at
+   * 0, or, for a scroll source, where its element is scrolled to
    * @throws Error (rejects) when the engine is not initialised or no timeline
    * has the URI
    */
-  switchTimeline(uri: string, position: number = 0): Promise<void> {
+  switchTimeline(uri: string, position?: number): Promise<void> {
     if (this._destroyed) {
       return resolved;
     }
@@ -1828,7 +1832,7 @@ export class EligiusEngine implements IEligiusEngine {
 
   private async _switchTimeline(
     timelineConfig: IResolvedTimelineConfiguration,
-    position: number,
+    position: number | undefined,
     playToken: number,
     options: ISwitchOptions = SWITCH_OPTIONS
   ): Promise<void> {
@@ -1874,7 +1878,7 @@ export class EligiusEngine implements IEligiusEngine {
       navigating ? 'navigate' : 'switch',
       previousSource.getPosition(),
       timelineConfig.uri,
-      position,
+      position ?? 0,
       navigating ? options.route?.name : undefined
     );
     if (this._destroyed) {
@@ -1923,17 +1927,16 @@ export class EligiusEngine implements IEligiusEngine {
 
       let target = source.getPosition();
       if (navigating) {
-        // The route position was checked above. A source left mid-way
-        // earlier is rewound, also to 0.
-        target = position;
-        if (isSeekable(source) && source.getPosition() !== target) {
-          await this._seekSource(source, target);
-          if (this._destroyed) {
-            return;
-          }
+        // The route position was checked above. Always seek: a scroll source
+        // reports 0 while its element is still scrolled.
+        target = position ?? 0;
+        await this._seekSource(source, target);
+        if (this._destroyed) {
+          return;
         }
       } else if (
-        position > 0 &&
+        position !== undefined &&
+        position >= 0 &&
         Number.isFinite(position) &&
         isSeekable(source)
       ) {
@@ -2232,7 +2235,7 @@ export class EligiusEngine implements IEligiusEngine {
         return;
       }
       const uri = uris[target];
-      this.switchTimeline(uri, 0).catch(error => {
+      this.switchTimeline(uri).catch(error => {
         this._reportActionError(
           {id: TIMELINE_CHANGE_REQUEST_ID, name: `switchTimeline('${uri}')`},
           'start',

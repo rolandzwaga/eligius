@@ -1,5 +1,6 @@
 import {
   assertParsedChainSafe,
+  expandSegments,
   findForbiddenSegment,
   type IParsedSegments,
   parseSegments,
@@ -74,7 +75,7 @@ interface IParsedTarget {
   rootTarget: string;
   /** The chain before the written property */
   path: IParsedSegments;
-  /** The first segment of `path` as written, for {@link findDeclaringScope} */
+  /** The first segment of `path`, for {@link findDeclaringScope} */
   head: string | undefined;
   pathLength: number;
   /** The property that is written */
@@ -115,17 +116,20 @@ function parseTarget(item: string): IParsedTarget {
       )}`
     );
   }
+  // `items[0]` is written to index 0 of `items`, as it is read
+  const segments = expandSegments(path);
   // Guard every segment, including the property that is written, against
   // prototype pollution before anything is resolved or assigned.
-  const forbiddenSegment = findForbiddenSegment(path);
-  const property = path.pop() ?? '';
+  const forbiddenSegment =
+    findForbiddenSegment(path) ?? findForbiddenSegment(segments);
+  const property = segments.pop() ?? '';
   const parsed: IParsedTarget = {
     rootTarget,
-    path: parseSegments(path),
-    head: path[0],
-    pathLength: path.length,
+    path: parseSegments(segments),
+    head: segments[0],
+    pathLength: segments.length,
     property,
-    targetText: [`$${rootTarget}`, ...path].join('.'),
+    targetText: [`$${rootTarget}`, ...segments].join('.'),
     forbiddenSegment,
   };
   if (parsedTargets.size >= MAX_CACHED_TARGETS) {

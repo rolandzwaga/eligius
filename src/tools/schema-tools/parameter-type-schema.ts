@@ -1,50 +1,5 @@
+import {PARAMETER_JSON_TYPES} from '@operation/metadata/parameter-types.ts';
 import type {TParameterTypeName} from '@operation/metadata/types.ts';
-
-/**
- * Maps the `ParameterType` names used in `@type=ParameterType:<name>` tags to
- * JSON Schema types. ParameterTypes are editor hints, several of them share one
- * JSON type.
- */
-const parameterTypeMap: Readonly<Record<TParameterTypeName, string>> = {
-  // String-like types
-  htmlElementName: 'string',
-  className: 'string',
-  selector: 'string',
-  string: 'string',
-  eventTopic: 'string',
-  eventName: 'string',
-  systemName: 'string',
-  actionName: 'string',
-  controllerName: 'string',
-  url: 'string',
-  htmlContent: 'string',
-  labelId: 'string',
-  ImagePath: 'string',
-  QuadrantPosition: 'string',
-  expression: 'string',
-  mathfunction: 'string',
-  languagecode: 'string',
-  // Primitive types
-  number: 'number',
-  boolean: 'boolean',
-  // Complex types
-  object: 'object',
-  array: 'array',
-  dimensions: 'object',
-  dimensionsModifier: 'object',
-  jQuery: 'object',
-  cssProperties: 'object',
-  function: 'string', // Functions are typically passed as strings in JSON config
-  Date: 'string', // Dates are typically passed as ISO strings in JSON config
-  // Runtime values: JSON can't hold them literally, they arrive through the
-  // operation data of an earlier operation
-  RegExp: 'object',
-  Element: 'object',
-  Text: 'object',
-  Comment: 'object',
-  Document: 'object',
-  DocumentFragment: 'object',
-};
 
 /**
  * A union that contains all of these accepts any JSON value in practice, so it
@@ -81,8 +36,8 @@ export function parameterTypeTagToJsonSchemaType(
 
   const types: string[] = [];
   for (const part of parts) {
-    const type = Object.hasOwn(parameterTypeMap, part)
-      ? parameterTypeMap[part as TParameterTypeName]
+    const type = Object.hasOwn(PARAMETER_JSON_TYPES, part)
+      ? PARAMETER_JSON_TYPES[part as TParameterTypeName]
       : undefined;
     if (!type) {
       return undefined;

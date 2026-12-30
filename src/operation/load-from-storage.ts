@@ -1,3 +1,4 @@
+import {chooseStorage} from '@operation/helper/choose-storage.ts';
 import {removeProperties} from '@operation/helper/remove-operation-properties.ts';
 import type {TOperation} from '@operation/types.ts';
 
@@ -61,19 +62,7 @@ export const loadFromStorage: TOperation<
     throw new Error('loadFromStorage: key is required');
   }
 
-  // A missing storageType keeps the long-standing localStorage default; any other
-  // value, such as a typo, must not silently read from the wrong storage
-  if (
-    storageType !== undefined &&
-    storageType !== 'local' &&
-    storageType !== 'session'
-  ) {
-    throw new Error(
-      `loadFromStorage: storageType must be 'local' or 'session', got "${String(storageType)}"`
-    );
-  }
-
-  const storage = storageType === 'session' ? sessionStorage : localStorage;
+  const storage = chooseStorage('loadFromStorage', storageType);
   const stored = storage.getItem(key);
 
   if (stored === null) {

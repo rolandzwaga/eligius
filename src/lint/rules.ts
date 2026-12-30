@@ -36,8 +36,12 @@ import type {ILintDiagnostic, TLintSeverity} from './types.ts';
  */
 export interface ILintContext {
   diagnostics: ILintDiagnostic[];
-  /** `actions[].name` and `eventActions[].name`, the names `requestAction` accepts */
-  actionNames: ReadonlySet<string>;
+  /**
+   * `actions[].name` and `eventActions[].name`, the names `requestAction`
+   * accepts; `undefined` when a placeholder may hold more of them (the names
+   * are then not checked)
+   */
+  actionNames: ReadonlySet<string> | undefined;
   /** `routes[].name`, the names `navigateToRoute` accepts */
   routeNames: ReadonlySet<string>;
   /**
@@ -99,6 +103,24 @@ const DATA_TARGETS = ['scope', 'operationdata', 'globaldata'];
 /** A string the resolver replaces, possibly with an object */
 const PLACEHOLDER_PATTERN = /^(?:config|json|template):/;
 
+/** Whether the resolver replaces a value by one the linter does not see */
+export function isPlaceholder(value: unknown): boolean {
+  return typeof value === 'string' && PLACEHOLDER_PATTERN.test(value);
+}
+
+/**
+ * Whether a value is a text the operation gets as it is written: not a property
+ * chain, and not a placeholder. Only such a value can be compared with the
+ * names or values that are allowed.
+ */
+export function isLiteralText(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    !PLACEHOLDER_PATTERN.test(value) &&
+    getParsedChain(value) === null
+  );
+}
+
 /**
  * Whether the operation data as a whole is a placeholder. The resolver replaces
  * it by an object the linter does not see, so nothing is certainly missing.
@@ -149,6 +171,11 @@ class DataFlow {
 
   has(key: string): boolean {
     return this._known.has(key);
+  }
+
+  /** Records an operation the linter does not see */
+  afterUnknown(): void {
+    this._unknown = true;
   }
 
   /**
@@ -236,11 +263,20 @@ export function lintOperationList(
     context.diagnostics.push({code, severity, path, message});
   };
 
+  // An operation from a placeholder can be of any kind, also a closing one
+  const hasUnknownOperation = list.operations.some(
+    operation =>
+      isPlaceholder(operation) ||
+      (isPlainObject(operation) && isPlaceholder(operation.systemName))
+  );
+
   // E101: control-flow blocks must be balanced and nested
   const systemNames = list.operations.map(operation =>
     isOperationConfiguration(operation) ? operation.systemName : ''
   );
-  for (const problem of findFlowControlProblems(systemNames)) {
+  for (const problem of hasUnknownOperation
+    ? []
+    : findFlowControlProblems(systemNames)) {
     report(
       'E101',
       'error',
@@ -255,6 +291,11 @@ export function lintOperationList(
   let controller: string | undefined;
 
   list.operations.forEach((operation, index) => {
+    if (isPlaceholder(operation)) {
+      flow.afterUnknown();
+      controller = undefined;
+      return;
+    }
     if (!isOperationConfiguration(operation)) {
       return;
     }
@@ -380,10 +421,7 @@ export function lintOperationList(
     }
     if (systemName === 'getControllerInstance') {
       const name = data?.systemName;
-      controller =
-        typeof name === 'string' && getParsedChain(name) === null
-          ? name
-          : undefined;
+      controller = isLiteralText(name) ? name : undefined;
     }
     if (
       systemName === 'addControllerToElement' &&
@@ -411,8 +449,7 @@ export function lintOperationList(
         const value = data?.[key];
         if (
           values !== undefined &&
-          typeof value === 'string' &&
-          getParsedChain(value) === null &&
+          isLiteralText(value) &&
           !values.includes(value)
         ) {
           report(
@@ -462,7 +499,7 @@ function lintWhen(
   reportUnknownRead: TReportUnknownRead
 ): void {
   const expression = data?.expression;
-  if (expression === undefined) {
+  if (expression === undefined || isPlaceholder(expression)) {
     return; // E111 reports the missing expression
   }
   const path = childPath(dataPath, 'expression');
@@ -571,8 +608,8 @@ function lintRequestAction(
 ): void {
   const name = data?.systemName;
   if (
-    typeof name !== 'string' ||
-    getParsedChain(name) !== null ||
+    !isLiteralText(name) ||
+    context.actionNames === undefined ||
     context.actionNames.has(name)
   ) {
     return;
@@ -612,11 +649,7 @@ function lintNavigateToRoute(
     );
   }
   const name = data?.routeName;
-  if (
-    typeof name !== 'string' ||
-    getParsedChain(name) !== null ||
-    context.routeNames.has(name)
-  ) {
+  if (!isLiteralText(name) || context.routeNames.has(name)) {
     return;
   }
   const didYouMean = formatDidYouMean(
@@ -667,12 +700,7 @@ function lintChoreographyName(
   report: TReport
 ): void {
   const name = data?.choreography;
-  if (
-    typeof name !== 'string' ||
-    getParsedChain(name) !== null ||
-    PLACEHOLDER_PATTERN.test(name) ||
-    customChoreographies.has(name)
-  ) {
+  if (!isLiteralText(name) || customChoreographies.has(name)) {
     return;
   }
   const didYouMean = formatDidYouMean(
@@ -703,8 +731,7 @@ function lintTween(
     const vars = data?.[key];
     if (
       vars === undefined ||
-      (typeof vars === 'string' &&
-        (getParsedChain(vars) !== null || PLACEHOLDER_PATTERN.test(vars)))
+      (typeof vars === 'string' && !isLiteralText(vars))
     ) {
       continue;
     }
@@ -764,11 +791,7 @@ function lintCanvasRenderer(
   report: TReport
 ): void {
   const renderer = data?.renderer;
-  if (
-    typeof renderer !== 'string' ||
-    getParsedChain(renderer) !== null ||
-    customRenderers.has(renderer)
-  ) {
+  if (!isLiteralText(renderer) || customRenderers.has(renderer)) {
     return;
   }
   const didYouMean = formatDidYouMean(

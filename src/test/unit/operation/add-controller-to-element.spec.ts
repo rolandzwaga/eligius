@@ -21,18 +21,6 @@ import {applyOperation, createDefaultScope} from '@util/apply-operation.ts';
 import $ from 'jquery';
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 
-function createMockElement() {
-  const storedData: any[] = [];
-  return {
-    data: vi.fn((name: string, list?: any[]) => {
-      if (list) {
-        storedData.push(...list);
-      }
-      return storedData;
-    }),
-  };
-}
-
 function createMockController(returnPromise?: Promise<any>) {
   return {
     init: vi.fn(),
@@ -46,7 +34,7 @@ describe('addControllerToElement', () => {
     // given
     const mockController = createMockController();
     const operationData = {
-      selectedElement: createMockElement(),
+      selectedElement: $('<div/>'),
       controllerInstance: mockController,
     };
     const eventbus = {} as any;
@@ -71,7 +59,7 @@ describe('addControllerToElement', () => {
     const mockController = createMockController(promise);
 
     const operationData = {
-      selectedElement: createMockElement(),
+      selectedElement: $('<div/>'),
       controllerInstance: mockController,
     };
 

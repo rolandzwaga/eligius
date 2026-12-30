@@ -1,5 +1,43 @@
 # Change Log
 
+## 4.11.0 (2026-12-30)
+
+### Changed
+
+- `createElement` leaves out an attribute only when its value is `undefined` or `null`. An empty text and 0 are written: `alt=""`, `tabindex="0"`. `false` removes a boolean attribute such as `disabled`, and is written as `false` for `aria-*`.
+
+- A date without a time (`2024-01-05`) is midnight on the clock of the visitor, in `formatDate` and `compareDate`, like a date with a time already was. West of UTC it was shown as the day before.
+
+- `switchTimeline(uri, 0)` goes to 0. Before, a position of 0 was the same as none, and a scroll timeline stayed where its element was scrolled to. Leave the position out for that. A navigation to a route at 0 also scrolls back now.
+
+- `clearStorage` throws for a `storageType` that is not `local` or `session`, like `saveToStorage` and `loadFromStorage`. Before, it cleared local storage.
+
+- A video that seeks from an `end` callback plays on from there.
+
+- `SubtitleImporter` counts the frames of a timecode (`HH:MM:SS:FF`), at 25 frames a second. Give another frame rate to its constructor.
+
+### Fixed
+
+- A callback that seeks, pauses or restarts a `raf` or `video` timeline at its end is no longer undone by the end of the timeline or by its loop.
+
+- `pause()` and `stop()` cancel a `start()` that still waits for `init()`.
+
+- A controller that is added to several elements: each element keeps a list of its own, a second controller no longer overwrites or duplicates the lists, `removeControllerFromElement` takes the controller away from all of them, and it is detached once, when its last element goes.
+
+- `setData` takes an index at the end of a target (`$scope.variables.items[0]`).
+
+- `animateWithClass` waits for the longest of several animations. With `includeDescendants` it no longer waits forever when nothing animates, or when an animation is cut short.
+
+- `eligius/lint` no longer compares a `json:`, `config:` or `template:` placeholder with the names and values that are allowed, and reports nothing about a `json:` value it does not know. It used to reject `actions: 'json:shared'` without the `json` option.
+
+- A locale file that is itself a `$ref` is followed.
+
+- The schema says that `modifier` of `getElementDimensions` is a text.
+
+### Added
+
+- `eligius/metadata` exports `PARAMETER_JSON_TYPES` (the JSON type of each parameter type), `findFlowControlProblems`, and `findLanguage`, which finds the available language for `en` or `en-GB`.
+
 ## 4.10.1 (2026-12-30)
 
 ### Fixed

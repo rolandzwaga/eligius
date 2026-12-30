@@ -1,3 +1,5 @@
+import type {TParameterTypeName} from './types.ts';
+
 /**
  * Every parameter type the operation and controller metadata may use. The
  * metadata generator fails on a type name that is not in this list.
@@ -45,3 +47,55 @@ export const PARAMETER_TYPES = [
   'ParameterType:Document',
   'ParameterType:DocumentFragment',
 ] as const;
+
+/** The JSON types a parameter type can have */
+export type TParameterJsonType =
+  'string' | 'number' | 'boolean' | 'object' | 'array';
+
+/**
+ * Maps the `ParameterType` names used in `@type=ParameterType:<name>` tags to
+ * the JSON type a configuration writes them in. ParameterTypes are editor hints, several of them share one
+ * JSON type.
+ */
+export const PARAMETER_JSON_TYPES: Readonly<
+  Record<TParameterTypeName, TParameterJsonType>
+> = {
+  // String-like types
+  htmlElementName: 'string',
+  className: 'string',
+  selector: 'string',
+  string: 'string',
+  eventTopic: 'string',
+  eventName: 'string',
+  systemName: 'string',
+  actionName: 'string',
+  controllerName: 'string',
+  url: 'string',
+  htmlContent: 'string',
+  labelId: 'string',
+  ImagePath: 'string',
+  QuadrantPosition: 'string',
+  expression: 'string',
+  mathfunction: 'string',
+  languagecode: 'string',
+  // Primitive types
+  number: 'number',
+  boolean: 'boolean',
+  // Complex types
+  object: 'object',
+  array: 'array',
+  dimensions: 'object',
+  dimensionsModifier: 'string',
+  jQuery: 'object',
+  cssProperties: 'object',
+  function: 'string', // Functions are typically passed as strings in JSON config
+  Date: 'string', // Dates are typically passed as ISO strings in JSON config
+  // Runtime values: JSON can't hold them literally, they arrive through the
+  // operation data of an earlier operation
+  RegExp: 'object',
+  Element: 'object',
+  Text: 'object',
+  Comment: 'object',
+  Document: 'object',
+  DocumentFragment: 'object',
+};

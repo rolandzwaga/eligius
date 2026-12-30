@@ -1,4 +1,5 @@
 import {removeProperties} from '@operation/helper/remove-operation-properties.ts';
+import {toDate} from '@operation/helper/to-date.ts';
 import type {TOperation} from '@operation/types.ts';
 
 export interface IFormatDateOperationData {
@@ -50,7 +51,7 @@ export const formatDate: TOperation<
     throw new Error('formatDate: date is required');
   }
 
-  const dateObj = date instanceof Date ? date : new Date(date);
+  const dateObj = toDate(date);
 
   if (Number.isNaN(dateObj.getTime())) {
     throw new Error('formatDate: invalid date');

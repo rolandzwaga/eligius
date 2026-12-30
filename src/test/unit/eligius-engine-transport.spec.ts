@@ -1742,4 +1742,43 @@ describe('EligiusEngine transport commands', () => {
       ]);
     });
   });
+
+  test.each(['pause', 'stop'] as const)(
+    'given a start() that waits for init(), when %s() is called, then the start is dropped',
+    async command => {
+      const source = createManualPositionSource();
+      const locales = deferred();
+      const engine = createEngine([{uri: 't1', source}], {
+        localesReady: locales.promise,
+      });
+      const starts = vi.fn();
+      engine.on('start', starts);
+
+      const initialising = engine.init();
+      const starting = engine.start().catch(() => {});
+      void engine[command]();
+      locales.resolve();
+      await initialising;
+      await starting;
+
+      expect(source.state).not.toBe('active');
+      expect(starts).not.toHaveBeenCalled();
+    }
+  );
+
+  test('given a target source that is not at 0, when switchTimeline is called, then only a given position is seeked, also 0', async () => {
+    const second = createManualPositionSource();
+    const engine = createEngine([
+      {uri: 't1', source: createManualPositionSource()},
+      {uri: 't2', source: second},
+    ]);
+    await engine.init();
+
+    await engine.switchTimeline('t2');
+    expect(second.seek).not.toHaveBeenCalled();
+
+    await engine.switchTimeline('t1');
+    await engine.switchTimeline('t2', 0);
+    expect(second.seek).toHaveBeenCalledWith(0);
+  });
 });

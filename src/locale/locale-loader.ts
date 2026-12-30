@@ -206,15 +206,48 @@ export class LocaleLoader implements ILocaleLoader {
       );
     }
 
+    return {locale, data: await this._loadFile(url, visitedPaths)};
+  }
+
+  /**
+   * The content of a file, with its references followed. A file that is itself
+   * a reference gives the content of the file it names.
+   *
+   * @param visitedPaths - The files on the way here. The file itself is in it
+   * only while its own references are followed, so a file that is referenced
+   * from two places (a diamond) is not a cycle.
+   */
+  private async _loadFile(
+    url: string,
+    visitedPaths: Set<string>
+  ): Promise<TLocaleData> {
+    const key = toKey(url);
     visitedPaths.add(key);
+    try {
+      // A copy, so the cached data is never mutated
+      const data = deepCopy(await this._fetchWithCache(url));
+      if (this._isReference(data)) {
+        return await this._followReference(data, url, visitedPaths);
+      }
+      await this._resolveNestedRefs(data, url, visitedPaths);
+      return data;
+    } finally {
+      visitedPaths.delete(key);
+    }
+  }
 
-    // Resolve nested refs on a copy so the cached data is never mutated
-    const data = deepCopy(await this._fetchWithCache(url));
-
-    // Check for nested $ref in loaded data (recursive references)
-    await this._resolveNestedRefs(data, url, visitedPaths);
-
-    return {locale, data};
+  private async _followReference(
+    reference: ILocaleReference,
+    parentUrl: string,
+    visitedPaths: Set<string>
+  ): Promise<TLocaleData> {
+    const url = this._resolveRelativeToParent(reference.$ref, parentUrl);
+    if (visitedPaths.has(toKey(url))) {
+      throw new Error(
+        `[LocaleLoader] Circular reference detected: ${url} has already been visited (referenced from ${parentUrl})`
+      );
+    }
+    return this._loadFile(url, visitedPaths);
   }
 
   /**
@@ -388,27 +421,7 @@ export class LocaleLoader implements ILocaleLoader {
       const value = data[key];
 
       if (this._isReference(value)) {
-        const nestedUrl = this._resolveRelativeToParent(value.$ref, parentUrl);
-        const nestedKey = toKey(nestedUrl);
-
-        // visitedPaths holds only the ancestors of the current branch, so a
-        // file referenced from two places (a diamond) is not a cycle.
-        if (visitedPaths.has(nestedKey)) {
-          throw new Error(
-            `[LocaleLoader] Circular reference detected: ${nestedUrl} has already been visited (referenced from ${parentUrl})`
-          );
-        }
-
-        visitedPaths.add(nestedKey);
-        try {
-          const nestedData = deepCopy(await this._fetchWithCache(nestedUrl));
-          await this._resolveNestedRefs(nestedData, nestedUrl, visitedPaths);
-
-          // Replace the $ref with actual data
-          data[key] = nestedData;
-        } finally {
-          visitedPaths.delete(nestedKey);
-        }
+        data[key] = await this._followReference(value, parentUrl, visitedPaths);
       } else if (
         typeof value === 'object' &&
         value !== null &&

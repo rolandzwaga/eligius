@@ -5,11 +5,13 @@ import {Eventbus} from '@eventbus/eventbus.ts';
 import {deepCopy} from '@operation/helper/deep-copy.ts';
 import {isPlainObject} from '@util/guards/is-plain-object.ts';
 import {createUnavailableServices} from '@/engine-services.ts';
+import type {IResourceImporter} from '../types.ts';
 import {findAutomaticLists} from './automatic-lists.ts';
 import {createLintImporter, type IPlaceholderNames} from './lint-importer.ts';
 import {collectOperationLists} from './operation-lists.ts';
-import {type ILintContext, lintOperationList} from './rules.ts';
+import {type ILintContext, isPlaceholder, lintOperationList} from './rules.ts';
 import type {ILintDiagnostic, ILintOptions} from './types.ts';
+import {UnknownJson} from './unknown-json.ts';
 
 /**
  * Checks a configuration without a DOM and without running it, and returns
@@ -57,6 +59,10 @@ import type {ILintDiagnostic, ILintOptions} from './types.ts';
  * init actions), and never after an operation whose effect on the data is
  * not described (a custom operation, `customFunction`, `startAction`).
  *
+ * A value that comes from a placeholder is not compared with allowed values or
+ * names. The value of a `json:` placeholder that the `json` option does not
+ * give is unknown, and nothing is reported about it.
+ *
  * The configuration is not changed.
  *
  * @param configuration - The configuration to check
@@ -94,29 +100,27 @@ export function lintConfiguration(
 
   const diagnostics: ILintDiagnostic[] = [];
 
-  // The resolver replaces placeholders in place, so it gets a copy
-  const copy = deepCopy(configuration);
-  const importer = createLintImporter(options, collectPlaceholderNames(copy));
-  // The resolved actions never run, so they get services that only throw
-  const resolver = new ConfigurationResolver(
-    importer,
-    new Eventbus(),
-    createUnavailableServices('lintConfiguration'),
-    {
-      // The structural problems are reported as E101 below
-      onWarning: () => {},
-    }
+  const importer = createLintImporter(
+    options,
+    collectPlaceholderNames(configuration)
   );
-  try {
-    resolver.process(copy, new ActionRegistryEventbusListener());
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    diagnostics.push({
-      code: 'E001',
-      severity: 'error',
-      path: extractPath(message),
-      message,
-    });
+  const unknownJson = new UnknownJson(configuration, options.json);
+  for (let retry = true; retry; ) {
+    retry = false;
+    try {
+      // The resolver replaces placeholders in place, so it gets a copy
+      const copy = deepCopy(configuration);
+      unknownJson.fill(copy);
+      resolve(copy, importer);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const path = extractPath(message);
+      const outcome = unknownJson.handleError(path);
+      if (outcome === 'report') {
+        diagnostics.push({code: 'E001', severity: 'error', path, message});
+      }
+      retry = outcome === 'retry';
+    }
   }
 
   const lists = collectOperationLists(configuration);
@@ -140,6 +144,20 @@ export function lintConfiguration(
   }
 
   return diagnostics;
+}
+
+function resolve(
+  configuration: IEngineConfiguration,
+  importer: IResourceImporter
+): void {
+  // The resolved actions never run, so they get services that only throw
+  new ConfigurationResolver(
+    importer,
+    new Eventbus(),
+    createUnavailableServices('lintConfiguration'),
+    // The structural problems are reported as E101
+    {onWarning: () => {}}
+  ).process(configuration, new ActionRegistryEventbusListener());
 }
 
 function describeKind(value: unknown): string {
@@ -187,16 +205,25 @@ export function extractPath(message: string): string {
   return '';
 }
 
+/** The names of the actions, or `undefined` when a placeholder may hold more */
 function collectActionNames(
   configuration: IEngineConfiguration
-): ReadonlySet<string> {
+): ReadonlySet<string> | undefined {
   const names = new Set<string>();
   for (const list of [configuration.actions, configuration.eventActions]) {
-    if (Array.isArray(list)) {
-      for (const action of list) {
-        if (isPlainObject(action) && typeof action.name === 'string') {
-          names.add(action.name);
-        }
+    if (isPlaceholder(list)) {
+      return undefined;
+    }
+    if (!Array.isArray(list)) {
+      continue;
+    }
+    for (const action of list) {
+      const name = isPlainObject(action) ? action.name : undefined;
+      if (isPlaceholder(action) || isPlaceholder(name)) {
+        return undefined;
+      }
+      if (typeof name === 'string') {
+        names.add(name);
       }
     }
   }

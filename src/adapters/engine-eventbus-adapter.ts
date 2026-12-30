@@ -189,7 +189,7 @@ export class EngineEventbusAdapter implements IAdapter {
     // Timeline management
     this._onEventbusEvent(
       'request-timeline-uri',
-      (uri: string, position: number = 0) => {
+      (uri: string, position?: number) => {
         this._handleRejection(
           'switchTimeline',
           this._engine.switchTimeline(uri, position)

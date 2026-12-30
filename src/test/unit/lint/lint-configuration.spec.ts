@@ -2001,4 +2001,113 @@ describe('lintConfiguration', () => {
       ).toEqual([]);
     });
   });
+
+  describe('placeholders', () => {
+    const configure = (change: (configuration: any) => void) => {
+      const configuration = withTimelineAction([]);
+      change(configuration);
+      return configuration;
+    };
+
+    test('given placeholders where a name or a value is expected, when linted, then they are not compared with the allowed ones', () => {
+      const configuration = withTimelineAction([
+        op('selectElement', {selector: 'json:x'}),
+        op('requestAction', {systemName: 'json:x'}),
+        op('navigateToRoute', {routeName: 'config:language'}),
+        op('createElement', {elementName: 'json:x'}),
+        op('setElementContent', {insertionType: 'json:x', template: 'x'}),
+        op('when', {expression: 'json:x'}),
+        op('endWhen'),
+        op('getControllerInstance', {systemName: 'CanvasController'}),
+        op('addControllerToElement', {renderer: 'json:x'}),
+      ]);
+
+      expect(
+        lintConfiguration(configuration, {
+          json: {x: 'known'},
+          customRenderers: ['Globe'],
+        }).filter(({severity}) => severity === 'error')
+      ).toEqual([]);
+    });
+
+    test.each<[string, (configuration: any) => void]>([
+      [
+        'actions',
+        configuration => {
+          configuration.actions = 'json:x';
+        },
+      ],
+      [
+        'an operation list',
+        configuration => {
+          configuration.timelines[0].timelineActions[0].startOperations =
+            'json:x';
+        },
+      ],
+      [
+        'a duration',
+        configuration => {
+          configuration.timelines[0].timelineActions[0].duration = 'json:x';
+        },
+      ],
+      [
+        'the end of a duration, through config:',
+        configuration => {
+          configuration.shared = {end: 'json:x'};
+          configuration.timelines[0].timelineActions[0].duration = {
+            start: 1,
+            end: 'config:shared.end',
+          };
+        },
+      ],
+      [
+        'the positions of two routes',
+        configuration => {
+          const {uri} = configuration.timelines[0];
+          configuration.routes = ['a', 'b'].map(name => ({
+            name,
+            timelineUri: uri,
+            position: `json:${name}`,
+          }));
+        },
+      ],
+      [
+        'a timeline that a route names',
+        configuration => {
+          configuration.timelines.push('json:x');
+          configuration.routes = [
+            {name: 'a', timelineUri: 'other', position: 1},
+          ];
+        },
+      ],
+    ])(
+      'given %s from an unknown json: value, when linted, then nothing is reported',
+      (_where, change) => {
+        expect(lintConfiguration(configure(change))).toEqual([]);
+      }
+    );
+
+    test('given actions from an unknown json: value and a mistake after it, when linted, then the mistake is found and the names of the actions are not checked', () => {
+      const configuration = withTimelineAction([
+        op('requestAction', {systemName: 'fromJson'}),
+        op('selectElemen', {selector: '#a'}),
+      ]);
+      (configuration as any).actions = 'json:x';
+
+      const diagnostics = lintConfiguration(configuration, {json: ['x']});
+
+      expect(codes(diagnostics)).toEqual(['E001']);
+      expect(diagnostics[0].message).toContain("'selectElemen'");
+    });
+
+    test('given a json: value of the wrong kind in the json option, when linted, then it is reported', () => {
+      const configuration = configure(value => {
+        value.actions = 'json:x';
+      });
+
+      expect(
+        only(lintConfiguration(configuration, {json: {x: {}}}), 'E001').path
+      ).toBe('actions');
+    });
+  });
 });

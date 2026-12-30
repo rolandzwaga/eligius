@@ -293,15 +293,28 @@ export class RafPositionSource
     if (newPosition >= duration) {
       // Report the final position while still active, so actions keyed at
       // the duration run before the end boundary (and also when looping).
+      const session = this._abortController;
       this.setPosition(duration);
       this.emitBoundary('end');
 
+      if (this.getPosition() !== duration) {
+        // A callback stopped the source or seeked it: it goes on from there
+        return;
+      }
+
       if (this.loop) {
+        if (this.state !== 'active') {
+          // An 'end' listener paused or destroyed the source
+          return;
+        }
         // Next iteration starts at 0 from this tick onwards. Anchor it to
         // the scheduler's tick grid, not to this frame's jittered timestamp,
         // or every tick of the next iteration inherits this frame's jitter.
+        // A session that a callback started (pause and resume) begins now.
         this._sessionElapsedOffset =
-          Math.round(elapsed / this._tickInterval) * this._tickInterval;
+          session === this._abortController
+            ? Math.round(elapsed / this._tickInterval) * this._tickInterval
+            : 0;
         this._sessionStartPosition = 0;
         // Reset to start and emit start boundary
         this.setPosition(0);
