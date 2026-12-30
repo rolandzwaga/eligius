@@ -1,13 +1,10 @@
+import {
+  findLanguage,
+  type IConfiguredLanguages,
+  primaryLanguage,
+} from '@locale/find-language.ts';
 import type {ILocaleManager, TLanguageCode} from '@locale/types.ts';
 import type {ILanguagePreferenceOptions} from '@/types.ts';
-
-/** The languages of a configuration */
-export interface IConfiguredLanguages {
-  /** The configured `language` */
-  readonly configured: TLanguageCode;
-  /** The keys of the configured `locales` */
-  readonly available: readonly TLanguageCode[];
-}
 
 /** One engine per window reads and writes its language */
 const owners = new WeakMap<Window, LanguagePreference>();
@@ -109,22 +106,8 @@ export class LanguagePreference {
     }
   }
 
-  /**
-   * The available language that `wanted` names, as a code (`nl-NL`) or as a
-   * language (`nl`). When several regions fit, the configured one goes first.
-   */
   private _find(wanted: string | null): TLanguageCode | undefined {
-    if (!wanted) {
-      return undefined;
-    }
-    const {configured, available} = this._languages;
-    const name = wanted.toLowerCase();
-    return (
-      available.find(code => code.toLowerCase() === name) ??
-      [configured, ...available].find(
-        code => primaryLanguage(code) === name && available.includes(code)
-      )
-    );
+    return wanted ? findLanguage(wanted, this._languages) : undefined;
   }
 
   /** `nl`, or `en-GB` when there are other kinds of English */
@@ -204,10 +187,6 @@ export class LanguagePreference {
       // Blocked or full: the choice lasts as long as the page
     }
   }
-}
-
-function primaryLanguage(code: string): string {
-  return code.split('-')[0].toLowerCase();
 }
 
 function readName(

@@ -363,4 +363,22 @@ describe('createElement with hostile names and values', () => {
     );
     expect(operationData.template).toBeUndefined();
   });
+
+  test('given attributes with an empty text, 0 and false, when createElement is called, then only what has no value is left out', () => {
+    const result = applyOperation(createElement, {
+      elementName: 'button',
+      attributes: {
+        title: '',
+        tabindex: 0,
+        disabled: false,
+        'aria-expanded': false,
+        name: undefined,
+        value: null,
+      } as any,
+    });
+
+    expect(result.template[0].outerHTML).toBe(
+      '<button title="" tabindex="0" aria-expanded="false"></button>'
+    );
+  });
 });

@@ -1,3 +1,4 @@
+import {chooseStorage} from '@operation/helper/choose-storage.ts';
 import {removeProperties} from '@operation/helper/remove-operation-properties.ts';
 import type {TOperation} from '@operation/types.ts';
 
@@ -56,7 +57,7 @@ export const clearStorage: TOperation<
     throw new Error('clearStorage: key must be a non-empty string');
   }
 
-  const storage = storageType === 'session' ? sessionStorage : localStorage;
+  const storage = chooseStorage('clearStorage', storageType);
 
   if (key === undefined) {
     storage.clear();

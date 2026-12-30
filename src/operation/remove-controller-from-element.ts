@@ -1,6 +1,11 @@
 import type {IController} from '@controllers/types.ts';
+import {
+  releaseController,
+  releaseControllerEverywhere,
+} from '@operation/helper/attach-controller-to-element.ts';
 import {getElementControllers} from '@operation/helper/get-element-data.ts';
 import type {TOperation} from '@operation/types.ts';
+import $ from 'jquery';
 
 export interface IRemoveControllerFromElementOperationData {
   /**
@@ -17,6 +22,7 @@ export interface IRemoveControllerFromElementOperationData {
 
 /**
  * This operation removes the controller with the specified name from the given selected element.
+ * A controller that was added to several elements at once is removed from all of them.
  *
  * @param operationData
  * @returns
@@ -31,15 +37,23 @@ export const removeControllerFromElement: TOperation<
 
   delete (operationData as any).controllerName;
 
-  const controllers = getElementControllers(selectedElement);
-  const controller = controllers?.find(
-    (ctrl: IController<any>) => ctrl.name === controllerName
-  );
+  const found = new Set<IController<any>>();
+  selectedElement.each((_index, element) => {
+    const controller = getElementControllers($(element))?.find(
+      ctrl => ctrl.name === controllerName
+    );
+    if (controller) {
+      releaseController(element, controller);
+      found.add(controller);
+    }
+  });
 
-  if (controller && controllers) {
-    const idx = controllers.indexOf(controller);
-    controllers.splice(idx, 1);
-    controller.detach(this.eventbus);
+  if (found.size > 0) {
+    for (const controller of found) {
+      // It cannot be detached from one of its elements only
+      releaseControllerEverywhere(controller);
+      controller.detach(this.eventbus);
+    }
   } else {
     console.warn(
       `controller for name '${controllerName}' was not found on the given element`

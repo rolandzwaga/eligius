@@ -1,4 +1,5 @@
 import type {IEventbus} from '@eventbus/types.ts';
+import {releaseController} from '@operation/helper/attach-controller-to-element.ts';
 import {getElementControllers} from '@operation/helper/get-element-data.ts';
 import $ from 'jquery';
 
@@ -8,6 +9,9 @@ import $ from 'jquery';
  * and removes it from its element. Controllers that were already removed with
  * `removeControllerFromElement` are not touched, so calling this again detaches
  * nothing twice.
+ *
+ * A controller that was attached to several elements at once is detached when
+ * the last of them goes.
  *
  * Every controller is attempted even when one of them throws.
  *
@@ -34,8 +38,12 @@ export function detachControllersWithin(
       if (!controllers?.length) {
         return;
       }
-      // Empty the stored list in place, so the element no longer holds them.
-      controllers.splice(0).forEach(controller => {
+      // A copy: releasing takes each one from the stored list.
+      [...controllers].forEach(controller => {
+        if (!releaseController(element, controller)) {
+          // Another element of its selection still has it
+          return;
+        }
         try {
           controller.detach(eventbus);
         } catch (error) {

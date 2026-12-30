@@ -1,11 +1,14 @@
 /**
  * Metadata-only entry point (`eligius/metadata`).
  *
- * This re-exports ONLY the operation / controller / event metadata namespaces
+ * This re-exports the operation / controller / event metadata namespaces
  * and their types. The metadata is pure data — each descriptor file imports the
  * operation's data interface as a `type` (erased at build), never the operation
  * implementation — so this entry is bundled into its own chunk that does NOT
  * import jquery / lottie-web.
+ *
+ * It also has the small, DOM-free rules such tooling needs without the linter
+ * and its `ConfigurationResolver`: `findFlowControlProblems` and `findLanguage`.
  *
  * Importing from the main `eligius` entry evaluates the full engine bundle,
  * which pulls in jquery@4 — and jquery@4 throws `jQuery requires a window with a
@@ -17,6 +20,18 @@ export * as ctrlmetadata from '@controllers/metadata/index.ts';
 export * from '@controllers/metadata/types.ts';
 export * as eventmetadata from '@eventbus/events/metadata/index.ts';
 export * from '@eventbus/events/metadata/types.ts';
+export {
+  findLanguage,
+  type IConfiguredLanguages,
+} from '@locale/find-language.ts';
+export {
+  findFlowControlProblems,
+  type IFlowControlProblem,
+} from '@operation/helper/flow-control-structure.ts';
 export * as metadata from '@operation/metadata/index.ts';
-export {PARAMETER_TYPES} from '@operation/metadata/parameter-types.ts';
+export {
+  PARAMETER_JSON_TYPES,
+  PARAMETER_TYPES,
+  type TParameterJsonType,
+} from '@operation/metadata/parameter-types.ts';
 export * from '@operation/metadata/types.ts';

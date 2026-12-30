@@ -1,3 +1,4 @@
+import {chooseStorage} from '@operation/helper/choose-storage.ts';
 import {removeProperties} from '@operation/helper/remove-operation-properties.ts';
 import type {TOperation} from '@operation/types.ts';
 
@@ -63,25 +64,13 @@ export const saveToStorage: TOperation<
     throw new Error('saveToStorage: key is required');
   }
 
-  // A missing storageType keeps the long-standing localStorage default; any other
-  // value, such as a typo, must not silently write to persistent storage
-  if (
-    storageType !== undefined &&
-    storageType !== 'local' &&
-    storageType !== 'session'
-  ) {
-    throw new Error(
-      `saveToStorage: storageType must be 'local' or 'session', got "${String(storageType)}"`
-    );
-  }
-
   // JSON.stringify(undefined) is undefined, which setItem would store as the
   // string 'undefined' that loadFromStorage cannot parse
   if (value === undefined) {
     throw new Error(`saveToStorage: value is required (key "${key}")`);
   }
 
-  const storage = storageType === 'session' ? sessionStorage : localStorage;
+  const storage = chooseStorage('saveToStorage', storageType);
   const serialized = JSON.stringify(value);
   storage.setItem(key, serialized);
 

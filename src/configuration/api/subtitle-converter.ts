@@ -6,8 +6,23 @@ import type {IStrictDuration, ISubtitle} from '../../types.ts';
  *
  * Every subtitle gets a unique `id`. The lines of a multi-line caption are
  * joined with a newline (`\n`), never with HTML.
+ *
+ * The last part of an AVID timecode (`HH:MM:SS:FF`) counts frames, and the file
+ * does not say how many frames a second has. Give the frame rate of the video.
  */
 export class SubtitleImporter {
+  /**
+   * @param framesPerSecond - The frame rate of the timecodes
+   * @throws When `framesPerSecond` is not a positive finite number
+   */
+  constructor(private readonly framesPerSecond: number = 25) {
+    if (!(Number.isFinite(framesPerSecond) && framesPerSecond > 0)) {
+      throw new Error(
+        `[SubtitleImporter] framesPerSecond must be a positive finite number, got ${framesPerSecond}`
+      );
+    }
+  }
+
   importSubtitles(rawLines: string[]): ISubtitle[] {
     const result: ISubtitle[] = [];
     const lines: string[] = [];
@@ -74,7 +89,8 @@ export class SubtitleImporter {
     return (
       parseInt(parts[0], 10) * 3600 +
       parseInt(parts[1], 10) * 60 +
-      parseInt(parts[2], 10)
+      parseInt(parts[2], 10) +
+      parseInt(parts[3] ?? '0', 10) / this.framesPerSecond
     );
   }
 }

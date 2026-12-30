@@ -1,6 +1,8 @@
 import type {IController} from '@controllers/types.ts';
-import {attachControllerToElement} from '@operation/helper/attach-controller-to-element.ts';
-import {getElementControllers} from '@operation/helper/get-element-data.ts';
+import {
+  attachControllerToElement,
+  releaseControllerEverywhere,
+} from '@operation/helper/attach-controller-to-element.ts';
 import {internalResolve} from '@operation/helper/internal-resolve.ts';
 import type {
   IOperationScope,
@@ -20,17 +22,6 @@ export type IAddControllerToElementOperationData<
    */
   controllerInstance: IController<T>;
 } & T;
-
-function unregisterController(
-  element: JQuery,
-  controller: IController<any>
-): void {
-  const controllers = getElementControllers(element);
-  const index = controllers?.indexOf(controller) ?? -1;
-  if (index > -1) {
-    controllers?.splice(index, 1);
-  }
-}
 
 /**
  * Detaches a controller whose `attach` failed, so listeners, frame
@@ -104,6 +95,9 @@ function eraseKeys(keys: string[], operationData: TOperationData): void {
  * that promise settles (so detaching the element can still reach it) and is removed from
  * the element again when the promise rejects.
  *
+ * With several selected elements the one controller belongs to all of them: it is detached when the
+ * last of them is removed.
+ *
  * When `attach` throws or its promise rejects, the controller is detached before the
  * error is passed on, so whatever it registered before failing is released. This holds
  * for every controller, built in or host provided; `detach` must therefore be safe to
@@ -159,7 +153,7 @@ export const addControllerToElement: TOperation<IAddControllerToElementOperation
             internalResolve(resolve, operationData, newOperationData);
           },
           (error: unknown) => {
-            unregisterController(selectedElement, controllerInstance);
+            releaseControllerEverywhere(controllerInstance);
             detachFailedController(controllerInstance, eventbus);
             reject(error);
           }

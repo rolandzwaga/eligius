@@ -71,4 +71,15 @@ describe('detachControllersWithin', () => {
     expect(errors).toEqual([error]);
     expect(other.detach).toHaveBeenCalledTimes(1);
   });
+
+  test('given a controller of two elements, when one of them goes, then it is detached only when the last one goes', () => {
+    const controller = createController('Shared');
+    attachControllerToElement($('#root, #outside'), controller);
+
+    detachControllersWithin($('#root'), createMockEventbus());
+    expect(controller.detach).not.toHaveBeenCalled();
+
+    detachControllersWithin($('#outside'), createMockEventbus());
+    expect(controller.detach).toHaveBeenCalledTimes(1);
+  });
 });

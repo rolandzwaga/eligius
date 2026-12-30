@@ -1,4 +1,5 @@
 import {removeProperties} from '@operation/helper/remove-operation-properties.ts';
+import {toDate} from '@operation/helper/to-date.ts';
 import type {TOperation} from '@operation/types.ts';
 
 export interface ICompareDateOperationData {
@@ -46,8 +47,8 @@ export const compareDate: TOperation<
     throw new Error('compareDate: both dates are required');
   }
 
-  const dateObj1 = date1 instanceof Date ? date1 : new Date(date1);
-  const dateObj2 = date2 instanceof Date ? date2 : new Date(date2);
+  const dateObj1 = toDate(date1);
+  const dateObj2 = toDate(date2);
 
   if (Number.isNaN(dateObj1.getTime()) || Number.isNaN(dateObj2.getTime())) {
     throw new Error('compareDate: invalid date');

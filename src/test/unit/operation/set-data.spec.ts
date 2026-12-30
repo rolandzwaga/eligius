@@ -207,4 +207,30 @@ describe('setData', () => {
       "setData: cannot write '$scope.variables.sum': '$scope.variables' does not resolve to an object"
     );
   });
+
+  test('given a target that ends in an index, when setData runs, then that item is written', () => {
+    const variables = {items: [1, 2]} as Record<string, any>;
+
+    applyOperation(
+      setData,
+      {properties: {'$scope.variables.items[0]': 9} as any},
+      {
+        currentIndex: -1,
+        eventbus: new Eventbus(),
+        services: createMockServices(),
+        operations: [],
+        variables,
+      }
+    );
+
+    expect(variables).toEqual({items: [9, 2]});
+  });
+
+  test('given a forbidden segment after an index, when setData runs, then it throws', () => {
+    expect(() =>
+      applyOperation(setData, {
+        properties: {'$operationdata.items[0].__proto__': 9} as any,
+      })
+    ).toThrow('forbidden segment');
+  });
 });

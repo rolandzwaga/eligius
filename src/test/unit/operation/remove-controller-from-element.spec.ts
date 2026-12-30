@@ -1,9 +1,10 @@
+import {attachControllerToElement} from '@operation/helper/attach-controller-to-element.ts';
 import type {IRemoveControllerFromElementOperationData} from '@operation/remove-controller-from-element.js';
 import {removeControllerFromElement} from '@operation/remove-controller-from-element.js';
 import {createMockServices} from '@test/fixtures/engine-services-factory.ts';
 import {createMockEventbus} from '@test/fixtures/eventbus-factory.js';
-import {createMockJQueryElement} from '@test/fixtures/jquery-factory.js';
 import {applyOperation} from '@util/apply-operation.js';
+import $ from 'jquery';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
 describe('remove-controller-from-element operation', () => {
@@ -13,7 +14,7 @@ describe('remove-controller-from-element operation', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockElement = createMockJQueryElement();
+    mockElement = $('<div/>');
     mockEventbus = createMockEventbus();
 
     // Create mock controller
@@ -86,7 +87,6 @@ describe('remove-controller-from-element operation', () => {
 
   it('should handle edge case when element has no controllers', () => {
     // No controllers attached
-    mockElement.data('eligiusEngineControllers', undefined);
 
     const operationData: IRemoveControllerFromElementOperationData = {
       selectedElement: mockElement,
@@ -173,5 +173,24 @@ describe('remove-controller-from-element operation', () => {
     expect(controllers[0]).toBe(controller2);
     expect(controller1.detach).toHaveBeenCalledWith(mockEventbus);
     expect(controller2.detach).not.toHaveBeenCalled();
+  });
+
+  it('should remove a controller of several elements from all of them and detach it once', () => {
+    const other = $('<div/>');
+    attachControllerToElement(mockElement.add(other), mockController);
+
+    applyOperation(
+      removeControllerFromElement,
+      {selectedElement: mockElement, controllerName: 'TestController'},
+      {
+        currentIndex: -1,
+        services: createMockServices(),
+        eventbus: mockEventbus,
+        operations: [],
+      }
+    );
+
+    expect(other.data('eligiusEngineControllers')).toEqual([]);
+    expect(mockController.detach).toHaveBeenCalledTimes(1);
   });
 });

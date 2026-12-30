@@ -293,4 +293,53 @@ describe('animateWithClass', () => {
     expect(selectedElement.hasClass('children-only')).toBe(false);
     expect(Object.keys(getBoundEvents(selectedElement))).toEqual([]);
   });
+
+  test('given two animations on an element, when the shorter one ends, then the class stays until the longer one ends', async () => {
+    document.head.innerHTML =
+      '<style>.both { animation-name: p, q; animation-duration: .3s, 2s; }</style>';
+    const selectedElement = $('#title');
+    const state = trackSettled(
+      applyOperation(animateWithClass, {selectedElement, className: 'both'})
+    );
+    const end = (animationName: string) =>
+      selectedElement[0].dispatchEvent(
+        Object.assign(new Event('animationend'), {animationName})
+      );
+
+    end('p');
+    end('other');
+    await flushMicrotasks();
+    expect(state.settled).toBe(false);
+
+    end('q');
+    await flushMicrotasks();
+    expect(state.settled).toBe(true);
+  });
+
+  test('given includeDescendants and a class that animates nothing, when animateWithClass runs, then it resolves at once', async () => {
+    const selectedElement = $('#title');
+    await applyOperation(animateWithClass, {
+      selectedElement,
+      className: 'still',
+      includeDescendants: true,
+    });
+    expect(selectedElement.hasClass('still')).toBe(false);
+  });
+
+  test('given includeDescendants and an animation in the subtree whose animationend never fires, when it should have ended, then the operation resolves', async () => {
+    vi.useFakeTimers();
+    document.head.innerHTML =
+      '<style>.in #child { animation-name: p; animation-duration: 1s; }</style>';
+    const state = trackSettled(
+      applyOperation(animateWithClass, {
+        selectedElement: $('#title'),
+        className: 'in',
+        includeDescendants: true,
+      })
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(state.settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(state.settled).toBe(true);
+  });
 });

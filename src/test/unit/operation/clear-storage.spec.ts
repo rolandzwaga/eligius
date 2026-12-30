@@ -188,4 +188,14 @@ describe('clearStorage', () => {
     }).toThrow('clearStorage: key must be a non-empty string');
     expect(localStorage.getItem('a')).toBe('1');
   });
+
+  test('should refuse an unknown storageType without clearing anything', () => {
+    localStorage.setItem('kept', '1');
+
+    expect(() =>
+      applyOperation(clearStorage, {storageType: 'sesion'} as any)
+    ).toThrow("clearStorage: storageType must be 'local' or 'session'");
+
+    expect(localStorage.getItem('kept')).toBe('1');
+  });
 });

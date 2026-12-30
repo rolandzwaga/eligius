@@ -96,4 +96,18 @@ describe('SubtitleImporter blank line runs', () => {
       {text: 'Next caption', duration: {start: 65, end: 67}},
     ]);
   });
+
+  test('given timecodes with frames, when importSubtitles is called, then the frames count as parts of a second', () => {
+    const lines = ['00:00:01:00 00:00:01:20', 'one'];
+
+    expect(
+      [new SubtitleImporter(), new SubtitleImporter(30)].map(
+        importer => importer.importSubtitles(lines)[0].duration.end
+      )
+    ).toEqual([1.8, 1 + 20 / 30]);
+  });
+
+  test('given a frame rate of 0, when a SubtitleImporter is made, then it throws', () => {
+    expect(() => new SubtitleImporter(0)).toThrow('framesPerSecond');
+  });
 });

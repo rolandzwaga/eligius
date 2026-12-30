@@ -88,8 +88,8 @@ export const createElement: TOperation<
     );
   }
 
-  const entries = Object.entries(attributes ?? {}).filter(([_, value]) =>
-    Boolean(value)
+  const entries = Object.entries(attributes ?? {}).filter(
+    ([_, value]) => value !== undefined && value !== null
   );
   // Check every attribute before the element is created
   entries.forEach(([key, value]) => {
@@ -99,7 +99,12 @@ export const createElement: TOperation<
   const template = $<HTMLElement>(document.createElement(elementName));
 
   entries.forEach(([key, value]) => {
-    template.attr(key, String(value));
+    // jQuery decides about false: no attribute, except for aria-*
+    if (value === false) {
+      template.attr({[key]: false} as JQuery.PlainObject);
+    } else {
+      template.attr(key, String(value));
+    }
   });
 
   if (text) {
