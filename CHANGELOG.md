@@ -1,6 +1,6 @@
 # Change Log
 
-## Unreleased
+## 4.10.0 (2026-12-30)
 
 ### Breaking
 
