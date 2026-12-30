@@ -16,6 +16,14 @@ interface IRunCleanup {
   cleanup: (() => void) | undefined;
 }
 
+/** A start or end that waits for the operations before it */
+interface IWaitingRun {
+  isStart: boolean;
+  run: () => void;
+  /** Resolves its promise without running it */
+  skip: () => void;
+}
+
 function noop(): void {}
 
 export class TimelineAction extends EndableAction implements ITimelineAction {
@@ -24,7 +32,7 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
   /** True while start or end operations of this action are running */
   private _running = false;
   /** Starts and ends called while operations were running, in call order */
-  private _waiting: Array<() => void> = [];
+  private _waiting: IWaitingRun[] = [];
   /**
    * Finishes the run that `_execute` is starting; handed to the operations
    * run (see `_runOperations`) so it is called the moment they settle.
@@ -115,7 +123,9 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
 
     this._active = true;
     const runId = ++this._runId;
-    return this._sequence(runId, () => super.start(initOperationData, context));
+    return this._sequence(runId, true, () =>
+      super.start(initOperationData, context)
+    );
   }
 
   /**
@@ -143,7 +153,26 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
     this._active = false;
     const runId = this._runId;
     this._runRunCleanups();
-    return this._sequence(runId, () => super.end(initOperationData, context));
+    return this._sequence(runId, false, () =>
+      super.end(initOperationData, context)
+    );
+  }
+
+  /**
+   * Stops the start operations that are still running, so that the end
+   * operations no longer wait for them (see `Action.abandonStart`). A start
+   * that waits for earlier operations does not run at all, and the action is
+   * then no longer active.
+   */
+  override abandonStart(): void {
+    const firstStart = this._waiting.findIndex(({isStart}) => isStart);
+    if (firstStart !== -1) {
+      const skipped = this._waiting.splice(firstStart);
+      this._active = false;
+      this._runRunCleanups();
+      skipped.forEach(({skip}) => skip());
+    }
+    super.abandonStart();
   }
 
   /**
@@ -222,15 +251,24 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
   /**
    * @param runId - The run the operations belong to, captured when `start()`
    * or `end()` was called; the operation scopes report it as `runId`
+   * @param isStart - Whether they are the start operations
    * @param run - Runs the operations
    */
-  private _sequence(runId: number, run: TRun): Promise<TOperationData> {
+  private _sequence(
+    runId: number,
+    isStart: boolean,
+    run: TRun
+  ): Promise<TOperationData> {
     if (!this._running) {
       return this._execute(runId, run);
     }
     return new Promise<TOperationData>((resolve, reject) => {
-      this._waiting.push(() => {
-        this._execute(runId, run).then(resolve, reject);
+      this._waiting.push({
+        isStart,
+        run: () => {
+          this._execute(runId, run).then(resolve, reject);
+        },
+        skip: () => resolve({}),
       });
     });
   }
@@ -248,7 +286,7 @@ export class TimelineAction extends EndableAction implements ITimelineAction {
       }
       finished = true;
       this._running = false;
-      this._waiting.shift()?.();
+      this._waiting.shift()?.run();
     };
 
     this._running = true;

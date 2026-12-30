@@ -43,8 +43,8 @@ export interface IActionRunContext {
   bySeek?: boolean;
   /**
    * The scope of the `startAction` or `endAction` that starts the run.
-   * Only an `IOperationObserver` is told about it; the operations of the run
-   * do not see it.
+   * An `IOperationObserver` is told about it, and the run stops when the run
+   * of its caller is abandoned; the operations of the run do not see it.
    */
   caller?: IOperationScope;
 }
@@ -63,6 +63,12 @@ export interface IAction {
     initOperationData?: TOperationData,
     context?: IActionRunContext
   ): Promise<TOperationData>;
+  /**
+   * Stops start operations that are still running: no operation runs after
+   * the one they wait for. `EligiusEngine.destroy()` calls it, so that it does
+   * not wait for them; without it, it does.
+   */
+  abandonStart?(): void;
 }
 
 export interface IEndableAction extends IAction {

@@ -1,5 +1,11 @@
 # Change Log
 
+## Unreleased
+
+### Changed
+
+- `destroy()` no longer waits for start operations that are still running, such as a long `wait` or `animate`. It runs the end operations at once, and the operations after the one that was running never run, also not in an action that was started from there. An `init()` that waits for an init action then always rejects because the engine was destroyed, not with the error of the operation that was cut short.
+
 ## 4.11.0 (2026-12-30)
 
 ### Changed
