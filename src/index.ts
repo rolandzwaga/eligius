@@ -43,6 +43,8 @@ export * from '@util/typed-event-emitter.ts';
 export type {
   IDevtoolsEngine,
   IDevtoolsHook,
+  IDroppedMessage,
+  IMessageObserver,
   IOperationExecution,
   IOperationObserver,
   IOperationRun,

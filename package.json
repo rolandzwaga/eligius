@@ -1,7 +1,7 @@
 {
   "name": "eligius",
   "author": "Roland Zwaga <rbzwaga@gmail.com>",
-  "version": "4.13.0",
+  "version": "4.14.0",
   "license": "MIT",
   "homepage": "https://rolandzwaga.github.io/eligius/",
   "bugs": {
@@ -33,6 +33,10 @@
       "types": "./dist/lint.d.mts",
       "default": "./dist/lint.mjs"
     },
+    "./messages": {
+      "types": "./dist/messages.d.mts",
+      "default": "./dist/messages.mjs"
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {
@@ -48,6 +52,9 @@
       ],
       "lint": [
         "dist/lint.d.mts"
+      ],
+      "messages": [
+        "dist/messages.d.mts"
       ]
     }
   },

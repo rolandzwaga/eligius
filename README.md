@@ -652,6 +652,7 @@ The other side has an event action on the event `message`, with the name of the 
 - **Messages that arrive before `init()` is done** wait until it is.
 - **What does not fit is dropped** with a warning in the console: an unknown name, another number of arguments, another type, a text of more than 10,000 characters. The other side can be an older version, or another page altogether. What you send yourself is an error when it does not fit.
 - **At most 200 messages a second** leave a presentation. Two presentations that answer each other's messages would otherwise keep each other busy for ever.
+- **Who sent it** comes after the arguments: `eventArgs[1]` of a `vote` is a text that is the same for every message of one engine, and different for another. It only tells senders apart, and a page can make one up. A server can put a `from` there that it knows to be true, for example to count one vote per phone.
 - Your own controllers and operations send with `services.sendMessage(name, args)`.
 
 Messages travel through a [`BroadcastChannel`](https://developer.mozilla.org/en-US/docs/Web/API/BroadcastChannel): between the windows, tabs and frames of one browser, on the same origin (the same protocol, host and port). They are not secret: any page on that origin can read and send them.
@@ -673,6 +674,8 @@ const transport = (channel: string): IMessageTransport => {
 
 new EngineFactory(new EligiusResourceImporter(), window, {messages: {transport}});
 ```
+
+A server between devices should not pass on whatever it gets. `readMessageEnvelope(data, declarations)` from `eligius/messages`, which runs in plain Node, compares it with the declarations by the rules of the engine. It gives the envelope without anything extra, or `{refused}` with the reason.
 
 ## Routes and deep links
 
@@ -2165,6 +2168,10 @@ services.operationObserver = {
   operationFailed(execution, error) {},
 };
 ```
+
+**Watching messages.** `services.messageObserver` does the same for the [messages](#messages-between-presentations) to and from other presentations: `messageSent(name, args)` when one goes out, and `messageDropped({direction, reason, name, args})` when one does not go out or arrives and is not accepted. A message that is accepted is the event `message` on the eventbus.
+
+About `operationObserver`:
 
 - `run` is one execution of an action's start or end operations. It is the same object in every report about that execution, and `run.caller` names the `startAction` or `endAction` that started it.
 - `operationData` is the live object the operations share. Copy what you want to keep during the call.

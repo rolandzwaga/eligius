@@ -4,7 +4,7 @@ import type {IEventbus} from '@eventbus/types.ts';
 import {unknownMessage} from '@messages/message-declarations.ts';
 import {findClosestNames, formatDidYouMean} from '@util/find-closest-names.ts';
 import {ParameterRegistry} from '@util/parameter-registry.ts';
-import type {IOperationObserver} from './devtools-types.ts';
+import type {IMessageObserver, IOperationObserver} from './devtools-types.ts';
 import type {
   IEligiusEngine,
   IFrameSubscriptionOptions,
@@ -31,6 +31,12 @@ export interface IEngineServices {
    * speed. It is removed when the engine is destroyed.
    */
   operationObserver?: IOperationObserver;
+  /**
+   * Watches the messages to and from other presentations while it is set; for
+   * developer tools, see {@link IMessageObserver}. It is removed when the
+   * engine is destroyed.
+   */
+  messageObserver?: IMessageObserver;
   /**
    * Returns the configured action (from `actions` or `eventActions`) with
    * this name.
@@ -334,6 +340,7 @@ type TServicesEngine = Pick<
  */
 export class EngineServices implements IEngineServices {
   operationObserver: IOperationObserver | undefined = undefined;
+  messageObserver: IMessageObserver | undefined = undefined;
   private _actions: Record<string, IAction> | undefined;
   private _engine: TServicesEngine | undefined;
   /**
@@ -426,6 +433,7 @@ export class EngineServices implements IEngineServices {
     }
     this._disposed = true;
     this.operationObserver = undefined;
+    this.messageObserver = undefined;
     this._runDisposeCallbacks();
     this._parameterRegistry?.dispose();
     this._parameterRegistry = undefined;

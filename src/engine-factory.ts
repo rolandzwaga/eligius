@@ -372,7 +372,8 @@ export class EngineFactory implements IEngineFactory {
           engineInstance,
           eventbus,
           configuration.messages,
-          this._messageTransport()
+          this._messageTransport(),
+          () => services.messageObserver
         );
         services.setMessageSender(messageAdapter);
       }

@@ -2,6 +2,7 @@ import type {IAction} from '@action/types.ts';
 import type {
   IEngineConfiguration,
   IResolvedOperation,
+  TMessageArgument,
 } from '@configuration/types.ts';
 import type {IEventbus} from '@eventbus/types.ts';
 import type {IOperationScope, TOperationData} from '@operation/types.ts';
@@ -108,6 +109,40 @@ export interface IOperationObserver {
   operationFailed?(execution: IOperationExecution, error: Error): void;
 }
 
+/** A message that did not get through, as reported to an {@link IMessageObserver}. */
+export interface IDroppedMessage {
+  /** Whether this engine did not send it, or did not accept it */
+  readonly direction: 'send' | 'receive';
+  /** Why, in English */
+  readonly reason: string;
+  /** Undefined when what arrived has no name */
+  readonly name?: string;
+  /**
+   * What came along. For a message that arrived this is whatever the other
+   * side put there: do not trust its shape
+   */
+  readonly args?: unknown;
+}
+
+/**
+ * Watches the messages of an engine to and from other presentations; see
+ * `IEngineConfiguration.messages`. Meant for developer tools.
+ *
+ * Assign it to `services.messageObserver` to start and set that to `undefined`
+ * to stop. A message that arrives and is accepted is not reported here: it is
+ * the event `message` on the eventbus. One that is sent with a wrong name or
+ * wrong arguments is not either: that throws.
+ *
+ * The methods are called synchronously. One that throws is logged with
+ * `console.error`; the messages continue.
+ */
+export interface IMessageObserver {
+  /** Called when a message goes to the channel */
+  messageSent?(name: string, args: readonly TMessageArgument[]): void;
+  /** Called when a message does not go out, or arrives and is not accepted */
+  messageDropped?(message: IDroppedMessage): void;
+}
+
 /** What `EngineFactory.createEngine` hands to an {@link IDevtoolsHook}. */
 export interface IDevtoolsEngine {
   /** Raised when a change of this interface breaks existing tools */
@@ -115,7 +150,10 @@ export interface IDevtoolsEngine {
   readonly engine: IEligiusEngine;
   readonly eventbus: IEventbus;
   readonly localeManager: ILocaleManager;
-  /** Set `services.operationObserver` to watch the operations */
+  /**
+   * Set `services.operationObserver` to watch the operations, and
+   * `services.messageObserver` to watch the messages
+   */
   readonly services: IEngineServices;
   /** The configuration `createEngine` was called with; do not change it */
   readonly configuration: IEngineConfiguration;

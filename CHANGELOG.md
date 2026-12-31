@@ -1,5 +1,15 @@
 # Change Log
 
+## 4.14.0 (2026-12-31)
+
+### Added
+
+- `services.messageObserver` lets a developer tool watch the messages between presentations: `messageSent` for one that goes out, and `messageDropped`, with the reason, for one that does not go out or that arrives and does not fit. Eligius DevTools uses it. See *Developer tools* in the README.
+
+- An event action on `message` gets the sender after the arguments of the message: an anonymous text that is the same for every message of one engine. A server that passes messages on can put its own in the `from` of the envelope.
+
+- `eligius/messages`, for a server that passes messages on: `readMessageEnvelope` compares what arrives with the declarations, by the rules of the engine and without a DOM.
+
 ## 4.13.0 (2026-12-31)
 
 ### Added

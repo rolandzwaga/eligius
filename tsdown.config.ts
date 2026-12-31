@@ -39,7 +39,7 @@ const base = {
   plugins: [aliasPlugin],
 };
 
-// Four INDEPENDENT builds: index+runtime, metadata, configuration-api and lint (the
+// Five INDEPENDENT builds: index+runtime, metadata, configuration-api, lint and messages (the
 // `build` npm script `rimraf`s dist first, so none of them needs `clean`). They are intentionally separate so the metadata entry gets its
 // OWN bundle and can never share a rolldown chunk with the engine: a single
 // multi-entry build co-locates the metadata namespaces with the operation /
@@ -54,6 +54,8 @@ const base = {
 // ConfigurationResolver and the action classes, whose import graph must stay
 // free of jquery (src/test/unit/lint/node-environment.spec.ts guards that), and
 // the generated metadata, never the operation implementations.
+//
+// `messages` is a DOM-free entry for a server that passes messages on.
 //
 // `configuration-api` is a DOM-free entry for the fluent ConfigurationFactory, for
 // build tools that run in Node. It is its own build for the same reason as
@@ -71,7 +73,7 @@ const base = {
 //   to it.
 // lottie-web types never reach the declarations: the public API uses the
 // structural types in src/controllers/types.ts.
-// `npm run check:types` type-checks all three entries in consumer projects.
+// `npm run check:types` type-checks all entries in consumer projects.
 const mainDtsBanner = '/// <reference types="jquery" />';
 
 const domFreeDtsBanner = `/**
@@ -106,4 +108,6 @@ export default defineConfig([
     banner: {dts: domFreeDtsBanner},
   },
   {...base, entry: ['./src/lint.ts'], banner: {dts: domFreeDtsBanner}},
+  // No stand-in for jQuery: nothing in it uses one, and it would need DOM types
+  {...base, entry: ['./src/messages.ts']},
 ]);

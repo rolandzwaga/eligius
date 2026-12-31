@@ -300,6 +300,17 @@ export {
 };
 `;
 
+const messagesConsumer = `
+import {readMessageEnvelope, type TMessageEnvelope} from 'eligius/messages';
+
+const read = readMessageEnvelope({}, [{name: 'vote', argumentTypes: ['string']}]);
+export const envelope: TMessageEnvelope | undefined =
+  'refused' in read ? undefined : read;
+// @ts-expect-error the messages entry does not expose the engine
+import {EngineFactory} from 'eligius/messages';
+export type _ = typeof EngineFactory;
+`;
+
 const lintConsumer = `
 import {lintConfiguration, findFlowControlProblems} from 'eligius/lint';
 import type {
@@ -373,6 +384,12 @@ const scenarios: TScenario[] = [
     name: 'configuration-api, no jquery, no lottie-web',
     source: configurationApiConsumer,
     lib: ['ES2022', 'DOM'],
+    packages: [],
+  },
+  {
+    name: 'messages, no jquery, no lottie-web',
+    source: messagesConsumer,
+    lib: ['ES2022'],
     packages: [],
   },
   {
@@ -489,6 +506,7 @@ function main(): number {
     'metadata',
     'configuration-api',
     'lint',
+    'messages',
   ].filter(entry => !fs.existsSync(path.join(distDir, `${entry}.d.mts`)));
   if (missing.length) {
     console.error(
