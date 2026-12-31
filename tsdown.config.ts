@@ -108,5 +108,6 @@ export default defineConfig([
     banner: {dts: domFreeDtsBanner},
   },
   {...base, entry: ['./src/lint.ts'], banner: {dts: domFreeDtsBanner}},
-  {...base, entry: ['./src/messages.ts'], banner: {dts: domFreeDtsBanner}},
+  // No stand-in for jQuery: nothing in it uses one, and it would need DOM types
+  {...base, entry: ['./src/messages.ts']},
 ]);
