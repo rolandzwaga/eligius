@@ -1,5 +1,8 @@
 import {ConfigurationResolver} from '@configuration/configuration-resolver.ts';
-import type {IEngineConfiguration} from '@configuration/types.ts';
+import type {
+  IEngineConfiguration,
+  IMessageDeclaration,
+} from '@configuration/types.ts';
 import {ActionRegistryEventbusListener} from '@eventbus/actionregistry-eventbus-listener.ts';
 import {Eventbus} from '@eventbus/eventbus.ts';
 import {deepCopy} from '@operation/helper/deep-copy.ts';
@@ -9,7 +12,12 @@ import type {IResourceImporter} from '../types.ts';
 import {findAutomaticLists} from './automatic-lists.ts';
 import {createLintImporter, type IPlaceholderNames} from './lint-importer.ts';
 import {collectOperationLists} from './operation-lists.ts';
-import {type ILintContext, isPlaceholder, lintOperationList} from './rules.ts';
+import {
+  type ILintContext,
+  isPlaceholder,
+  lintMessageEventActions,
+  lintOperationList,
+} from './rules.ts';
 import type {ILintDiagnostic, ILintOptions} from './types.ts';
 import {UnknownJson} from './unknown-json.ts';
 
@@ -43,6 +51,8 @@ import {UnknownJson} from './unknown-json.ts';
  *   whatever element is animated, such as a callback, or a missing `duration`
  *   in an action without an end
  * - `E342` a `tween` with neither `from` nor `to`
+ * - `E350` a `sendMessage` `messageName` that is not declared in `messages`
+ * - `E351` `sendMessage` arguments that do not fit the declaration
  * - `W110` a dependency on an earlier operation that no earlier operation provides
  * - `W150` a property chain in a field the operation does not resolve
  * - `W151` an `$operationdata` read of a property that nothing provides
@@ -52,6 +62,8 @@ import {UnknownJson} from './unknown-json.ts';
  *   one of those requests by a literal `requestAction` name. Event actions,
  *   also on playback events such as `timeline-complete`, are not reported:
  *   the engine runs those as automatic runs, which replace history
+ * - `W352` in a configuration with `messages`, an event action on `message`
+ *   without a topic, or with a topic that is not a declared message
  *
  * Errors are certain: the engine throws, or the operation fails when it
  * runs. Warnings are likely mistakes. Data-flow warnings are only reported
@@ -128,6 +140,7 @@ export function lintConfiguration(
     diagnostics,
     actionNames: collectActionNames(configuration),
     routeNames: collectRouteNames(configuration),
+    messages: collectMessages(configuration),
     automaticLists: findAutomaticLists(lists),
     customOperations: new Set(options.customOperations ?? []),
     customRenderers:
@@ -142,6 +155,7 @@ export function lintConfiguration(
   for (const list of lists) {
     lintOperationList(list, context);
   }
+  lintMessageEventActions(configuration, context);
 
   return diagnostics;
 }
@@ -184,6 +198,7 @@ const TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([
   'eventActions',
   'timelines',
   'routes',
+  'messages',
   'locales',
 ]);
 
@@ -247,6 +262,30 @@ function collectRouteNames(
     }
   }
   return names;
+}
+
+/**
+ * The declared messages by name. Tolerates values of the wrong shape; the
+ * resolver reports those as `E001`.
+ */
+function collectMessages(
+  configuration: IEngineConfiguration
+): ReadonlyMap<string, IMessageDeclaration> {
+  const messages: unknown = configuration.messages;
+  const declarations = isPlainObject(messages) ? messages.declarations : [];
+  const byName = new Map<string, IMessageDeclaration>();
+  if (Array.isArray(declarations)) {
+    for (const declaration of declarations) {
+      if (isPlainObject(declaration) && typeof declaration.name === 'string') {
+        const {name, argumentTypes} = declaration;
+        byName.set(name, {
+          name,
+          ...(Array.isArray(argumentTypes) && {argumentTypes}),
+        });
+      }
+    }
+  }
+  return byName;
 }
 
 /**

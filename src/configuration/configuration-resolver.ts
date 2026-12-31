@@ -24,6 +24,7 @@ import type {
 } from '@configuration/types.ts';
 import type {ActionRegistryEventbusListener} from '@eventbus/index.ts';
 import type {IEventbus} from '@eventbus/types.ts';
+import {assertMessages} from '@messages/message-declarations.ts';
 import {deepCopy} from '@operation/helper/deep-copy.ts';
 import {findFlowControlProblems} from '@operation/helper/flow-control-structure.ts';
 import {resolvePropertyChain} from '@operation/helper/resolve-property-chain.ts';
@@ -118,6 +119,8 @@ export class ConfigurationResolver implements IConfigurationResolver {
     // before placeholders are resolved, so the linter, which stubs json:
     // imports, reports exactly what the runtime reports.
     assertRouteShapes(configuration.routes);
+    // Nor can anything in the messages
+    assertMessages(configuration.messages);
 
     // Resolve the imported placeholders (template:, json:) first, so that a config:
     // placeholder always sees the resolved value, regardless of property order.

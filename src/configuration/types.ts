@@ -99,6 +99,11 @@ export interface IEngineConfiguration {
    * unique and are what a URL hash points to (`#/<name>`).
    */
   routes?: TRouteConfiguration[];
+  /**
+   * Optional messages that this presentation exchanges with others, see
+   * {@link IMessagesConfiguration}.
+   */
+  messages?: IMessagesConfiguration;
   /** Locale configuration for rosetta-based translations */
   locales?: ILocalesConfiguration;
 }
@@ -132,6 +137,63 @@ export interface IResolvedActionConfiguration {
 export interface IResolvedEndableActionConfiguration
   extends IResolvedActionConfiguration {
   endOperations: IResolvedOperation[];
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Message Configuration Types
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The types a message argument can have; every transport can carry them */
+export type TMessageArgumentType = 'string' | 'number' | 'boolean';
+
+/** The value of a message argument */
+export type TMessageArgument = string | number | boolean;
+
+/**
+ * One message that a presentation sends, receives or both.
+ */
+export interface IMessageDeclaration {
+  /** Unique among the declarations */
+  name: string;
+  /** The type of each argument, in order. Leave it out for no arguments */
+  argumentTypes?: TMessageArgumentType[];
+  /**
+   * Whether the message says how things are, such as the current question,
+   * instead of that something happened, such as a vote. A presentation that
+   * opens later receives the last one, as long as the one that sent it is
+   * open. Defaults to `false`.
+   */
+  kept?: boolean;
+}
+
+/**
+ * The messages a presentation exchanges with the other presentations on the
+ * same channel. The `sendMessage` operation sends one, and an event action
+ * with `eventName: 'message'` and the name of the message as its `eventTopic`
+ * runs when one arrives.
+ *
+ * Every presentation on the channel declares the messages it sends and
+ * receives. One that arrives and does not fit is dropped with a warning.
+ *
+ * @example
+ * ```json
+ * {
+ *   "channel": "quiz-night",
+ *   "declarations": [
+ *     {"name": "vote", "argumentTypes": ["string"]},
+ *     {"name": "question", "argumentTypes": ["number"], "kept": true}
+ *   ]
+ * }
+ * ```
+ */
+export interface IMessagesConfiguration {
+  /**
+   * The name of the channel. Everything with this name on the same origin
+   * hears each other, so give two talks two names.
+   */
+  channel: string;
+  /** The messages this presentation knows */
+  declarations: IMessageDeclaration[];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -42,6 +42,7 @@ const services = {
   getCurrentRoute: unavailable,
   getRouteHref: unavailable,
   navigateToRoute: unavailable,
+  sendMessage: unavailable,
   getPosition: unavailable,
   onDispose: unavailable,
   prefersReducedMotion: () => false,

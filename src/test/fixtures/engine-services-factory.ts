@@ -99,7 +99,8 @@ interface IMockFrameSubscriber {
  * its bindings. `getRoutes` returns the `routes` option and `getCurrentRoute`
  * the `currentRoute` option; `getRouteHref(name)` returns the
  * `routeHashPrefix` option (`'#/'`) plus the name; `navigateToRoute` only
- * records calls. Neither checks the name. `getPosition` returns the
+ * records calls. Neither checks the name. `sendMessage` only records calls
+ * too. `getPosition` returns the
  * `position` option, then the position of the last emitted frame; the
  * `onDispose` callbacks run in {@link IMockServicesHelpers.dispose}.
  *
@@ -252,6 +253,7 @@ export function createMockServices(
     getPosition: vi.fn((): number => position),
     onDispose,
     prefersReducedMotion: vi.fn((): boolean => reducedMotion),
+    sendMessage: vi.fn(),
     emitFrame,
     dispose,
   } as TMockServices & IEngineServices & IMockServicesHelpers;

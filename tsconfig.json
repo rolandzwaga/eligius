@@ -10,6 +10,7 @@
       "@importer/*": ["./src/importer/*"],
       "@lint/*": ["./src/lint/*"],
       "@locale/*": ["./src/locale/*"],
+      "@messages/*": ["./src/messages/*"],
       "@operation/*": ["./src/operation/*"],
       "@timelineproviders/*": ["./src/timelineproviders/*"],
       "@util/*": ["./src/util/*"],

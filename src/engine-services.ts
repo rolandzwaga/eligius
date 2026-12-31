@@ -1,6 +1,7 @@
 import type {IAction} from '@action/types.ts';
 import type {IResolvedRoute} from '@configuration/types.ts';
 import type {IEventbus} from '@eventbus/types.ts';
+import {unknownMessage} from '@messages/message-declarations.ts';
 import {findClosestNames, formatDidYouMean} from '@util/find-closest-names.ts';
 import {ParameterRegistry} from '@util/parameter-registry.ts';
 import type {IOperationObserver} from './devtools-types.ts';
@@ -9,6 +10,7 @@ import type {
   IFrameSubscriptionOptions,
   INavigateOptions,
   IParameterRegistry,
+  ISendMessageOptions,
   ISimpleResourceImporter,
   TFrameHandler,
 } from './types.ts';
@@ -274,6 +276,37 @@ export interface IEngineServices {
    * ```
    */
   prefersReducedMotion(): boolean;
+  /**
+   * Sends a message to the other presentations on the channel, see
+   * `IEngineConfiguration.messages`. The `sendMessage` operation, controllers
+   * and custom operations use it. This engine does not get the message.
+   *
+   * @param name - The name of a declared message
+   * @param args - The arguments. Defaults to none
+   * @param options - Whether a seek sends it; an operation passes `bySeek` of
+   * its scope
+   * @throws Error when the message is not declared, when the arguments do not
+   * fit the declaration, or when the engine is destroyed
+   *
+   * @example
+   * ```ts
+   * this.services.sendMessage('vote', ['A']);
+   * ```
+   */
+  sendMessage(
+    name: string,
+    args?: readonly unknown[],
+    options?: ISendMessageOptions
+  ): void;
+}
+
+/** Sends the messages of {@link EngineServices}, a `MessageAdapter` */
+interface IMessageSender {
+  send(
+    name: string,
+    args: readonly unknown[],
+    options?: ISendMessageOptions
+  ): void;
 }
 
 /**
@@ -317,6 +350,7 @@ export class EngineServices implements IEngineServices {
   /** The `RouteHistoryAdapter` default, also without one */
   private _routeHashPrefix = '#/';
   private _isMotionReduced = () => false;
+  private _messageSender: IMessageSender | undefined;
   private _disposed = false;
 
   /**
@@ -368,6 +402,16 @@ export class EngineServices implements IEngineServices {
    */
   setMotionPreference(isMotionReduced: () => boolean): void {
     this._isMotionReduced = isMotionReduced;
+  }
+
+  /**
+   * Sets what {@link sendMessage} sends with. Without a call the configuration
+   * has no messages.
+   *
+   * @param sender - The engine's `MessageAdapter`
+   */
+  setMessageSender(sender: IMessageSender): void {
+    this._messageSender = sender;
   }
 
   /**
@@ -495,6 +539,18 @@ export class EngineServices implements IEngineServices {
     return !this._disposed && this._isMotionReduced();
   }
 
+  sendMessage(
+    name: string,
+    args: readonly unknown[] = [],
+    options?: ISendMessageOptions
+  ): void {
+    this._assertLive();
+    if (this._messageSender === undefined) {
+      throw new Error(unknownMessage(name, undefined));
+    }
+    this._messageSender.send(name, args, options);
+  }
+
   private _runDisposeCallbacks(): void {
     // the live set, so a callback that an earlier one removed is skipped;
     // none can be added, because onDispose() throws by now
@@ -554,6 +610,7 @@ export function createUnavailableServices(context: string): IEngineServices {
     getPosition: unavailable,
     onDispose: unavailable,
     prefersReducedMotion: () => false,
+    sendMessage: unavailable,
   };
 }
 

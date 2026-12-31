@@ -4,6 +4,7 @@ import {
   EngineInputAdapter,
   type IAdapter,
   LocaleEventbusAdapter,
+  MessageAdapter,
   RouteHistoryAdapter,
 } from '@adapters/index.ts';
 import {LanguagePreference} from '@adapters/language-preference.ts';
@@ -28,6 +29,7 @@ import {
   type IEventbus,
   type TEventbusRemover,
 } from '@eventbus/index.ts';
+import {createBroadcastChannelTransport} from '@messages/broadcast-channel-transport.ts';
 import {clearChainCache} from '@operation/helper/chain-cache.ts';
 import {clearExpressionCache} from '@operation/helper/expression-cache.ts';
 import {clearGlobals} from '@operation/helper/globals.ts';
@@ -54,6 +56,7 @@ import type {
   IEngineFactoryOptions,
   IEngineFactoryResult,
   IFrameScheduler,
+  IMessageTransport,
   ISimpleResourceImporter,
   ITimelineProviderInfo,
   TimelineTypes,
@@ -278,6 +281,7 @@ export class EngineFactory implements IEngineFactory {
     let engineInputAdapter: EngineInputAdapter;
     let routeHistoryAdapter: RouteHistoryAdapter | undefined;
     let languagePreference: LanguagePreference | undefined;
+    let messageAdapter: MessageAdapter | undefined;
     try {
       // Resolve first: it throws on unknown names and duplicate actions, and
       // nothing is registered on the eventbus yet.
@@ -363,6 +367,15 @@ export class EngineFactory implements IEngineFactory {
         // Menu links (services.getRouteHref) use the hash the URL follows
         services.setRouteHashPrefix(routeHistoryAdapter.prefix);
       }
+      if (configuration.messages !== undefined) {
+        messageAdapter = new MessageAdapter(
+          engineInstance,
+          eventbus,
+          configuration.messages,
+          this._messageTransport()
+        );
+        services.setMessageSender(messageAdapter);
+      }
       adapters = [
         new EngineEventbusAdapter(engineInstance, eventbus),
         new LocaleEventbusAdapter(localeManager, eventbus, engineInstance),
@@ -373,6 +386,7 @@ export class EngineFactory implements IEngineFactory {
           timelineProvidersByUri
         ),
         ...(routeHistoryAdapter ? [routeHistoryAdapter] : []),
+        ...(messageAdapter ? [messageAdapter] : []),
         engineInputAdapter,
       ];
       adapters.forEach(adapter => adapter.connect());
@@ -385,6 +399,7 @@ export class EngineFactory implements IEngineFactory {
         engineInputAdapter.disconnect();
         routeHistoryAdapter?.disconnect();
         languagePreference?.disconnect();
+        messageAdapter?.disconnect();
         queueMicrotask(releaseEngine);
       });
     } catch (error) {
@@ -408,6 +423,8 @@ export class EngineFactory implements IEngineFactory {
       engineInputAdapter.disconnect();
       routeHistoryAdapter?.disconnect();
       languagePreference?.disconnect();
+      // The end operations can still send a message, but nothing reacts to one
+      messageAdapter?.stopReceiving();
       // A pending locale load must not resume after destroy.
       localeLoads.abort();
 
@@ -443,6 +460,20 @@ export class EngineFactory implements IEngineFactory {
         return destroyPromise;
       },
     };
+  }
+
+  /** What opens the channel of an engine, `undefined` for no channel */
+  private _messageTransport():
+    | ((channel: string) => IMessageTransport)
+    | undefined {
+    const option = this._options?.messages;
+    if (option === false) {
+      return undefined;
+    }
+    return (
+      option?.transport ??
+      (channel => createBroadcastChannelTransport(this._windowRef, channel))
+    );
   }
 
   private _createLanguagePreference({
