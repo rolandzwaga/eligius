@@ -133,11 +133,15 @@ This is a list of all the available operations with links to their respective do
 
 - [selectElement](https://rolandzwaga.github.io/eligius/variables/selectElement.html "This operation selects one or more elements using the specified selector.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/select-element.json))
 
+- [sendMessage](https://rolandzwaga.github.io/eligius/variables/sendMessage.html "This operation sends a message to the other presentations on the channel of the configuration (`messages.channel`).") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/send-message.json))
+
 - [setData](https://rolandzwaga.github.io/eligius/variables/setData.html "This operation assigns the specified properties to the specified data targets.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/set-data.json))
 
 - [setElementAttributes](https://rolandzwaga.github.io/eligius/variables/setElementAttributes.html "This operation sets the specified set of attributes on the given selected element.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/set-element-attributes.json))
 
 - [setElementContent](https://rolandzwaga.github.io/eligius/variables/setElementContent.html "This operation sets the specified content defined by the value assigned to the template property to the given selected element.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/set-element-content.json))
+
+- [setElementText](https://rolandzwaga.github.io/eligius/variables/setElementText.html "Replaces the content of the selected element by a text.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/set-element-text.json))
 
 - [setFocus](https://rolandzwaga.github.io/eligius/variables/setFocus.html "Sets focus to the selected element.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/set-focus.json))
 

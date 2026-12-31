@@ -17,6 +17,7 @@ const aliasPlugin = alias({
     {find: /^@importer\/(.*)/, replacement: `${srcDir}/importer/$1`},
     {find: /^@lint\/(.*)/, replacement: `${srcDir}/lint/$1`},
     {find: /^@importer\/(.*)/, replacement: `${srcDir}/importer/$1`},
+    {find: /^@messages\/(.*)/, replacement: `${srcDir}/messages/$1`},
     {find: /^@operation\/(.*)/, replacement: `${srcDir}/operation/$1`},
     {
       find: /^@timelineproviders\/(.*)/,

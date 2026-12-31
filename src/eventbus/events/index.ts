@@ -5,6 +5,7 @@ export type {DomMutationEvent} from '@eventbus/events/dom-mutation.ts';
 export type {EngineCommandErrorEvent} from '@eventbus/events/engine-command-error.ts';
 export type {EngineErrorEvent} from '@eventbus/events/engine-error.ts';
 export type {LanguageChangeEvent} from '@eventbus/events/language-change.ts';
+export type {PresentationMessageEvent} from '@eventbus/events/message.ts';
 export type {RequestCurrentLanguageEvent} from '@eventbus/events/request-current-language.ts';
 export type {RequestCurrentTimelinePositionEvent} from '@eventbus/events/request-current-timeline-position.ts';
 export type {RequestLabelCollectionEvent} from '@eventbus/events/request-label-collection.ts';

@@ -844,6 +844,72 @@ export interface IEngineFactoryOptions {
    * ```
    */
   motion?: TMotion;
+  /**
+   * How the engines the factory creates exchange the messages of their
+   * configuration (`IEngineConfiguration.messages`). A configuration without
+   * messages opens no channel, whatever this option says.
+   *
+   * Leave it out for a `BroadcastChannel` of the factory window: it reaches
+   * the other windows, tabs and frames of the same browser on the same origin.
+   * An {@link IMessageOptions} object gives another transport, such as a
+   * server that connects several devices. `false` opens no channel, for a
+   * preview or a recording: the messages are still checked, but go nowhere.
+   */
+  messages?: false | IMessageOptions;
+}
+
+/** See {@link IEngineFactoryOptions.messages} */
+export interface IMessageOptions {
+  /**
+   * Opens the channel with this name. Called once per engine, when it is
+   * created. When it throws, the engine warns and works on its own.
+   */
+  transport: (channel: string) => IMessageTransport;
+}
+
+/**
+ * Carries messages between presentations.
+ *
+ * What it carries is a plain object of texts, numbers, booleans and arrays of
+ * them, so it can go through `JSON`. It does not have to look inside.
+ *
+ * @example
+ * ```ts
+ * // a server that passes on what it receives to everyone else
+ * const transport = (channel: string): IMessageTransport => {
+ *   const url = `/messages/${encodeURIComponent(channel)}`;
+ *   const source = new EventSource(url);
+ *   return {
+ *     send: data => void fetch(url, {method: 'POST', body: JSON.stringify(data)}),
+ *     onReceive: handler => {
+ *       source.onmessage = event => handler(JSON.parse(event.data));
+ *     },
+ *     close: () => source.close(),
+ *   };
+ * };
+ * new EngineFactory(new EligiusResourceImporter(), window, {messages: {transport}});
+ * ```
+ */
+export interface IMessageTransport {
+  /**
+   * Gives `data` to everyone else on the channel, in the order of the calls,
+   * and not to the sender. A transport that is still connecting keeps it until
+   * it can.
+   */
+  send(data: unknown): void;
+  /** Called once: `handler` gets everything the others send from now on */
+  onReceive(handler: (data: unknown) => void): void;
+  /** Called once, when the engine is destroyed */
+  close(): void;
+}
+
+/** See {@link IEngineServices.sendMessage} */
+export interface ISendMessageOptions {
+  /**
+   * Whether a seek sends the message (`IOperationScope.bySeek`). It then only
+   * goes out when it is declared as `kept`. Defaults to `false`.
+   */
+  bySeek?: boolean;
 }
 
 /**

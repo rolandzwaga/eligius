@@ -590,6 +590,103 @@ describe('lintConfiguration', () => {
     });
   });
 
+  describe('messages (E350, E351, W352)', () => {
+    const withMessages = (configuration: IEngineConfiguration) => ({
+      ...configuration,
+      messages: {
+        channel: 'quiz',
+        declarations: [{name: 'vote', argumentTypes: ['string' as const]}],
+      },
+    });
+    const send = (operationData: Record<string, unknown>) =>
+      withTimelineAction([op('sendMessage', operationData)]);
+
+    test('given declared messages that are sent and received, when linted, then there are no diagnostics', () => {
+      const configuration = withMessages(
+        send({messageName: 'vote', messageArgs: ['A']})
+      );
+      configuration.eventActions = [
+        {...eventAction([], 'message'), eventTopic: 'vote'},
+      ];
+      expect(lintConfiguration(configuration)).toEqual([]);
+    });
+
+    test('given arguments from a property chain, when linted, then their type is not judged', () => {
+      expect(
+        lintConfiguration(
+          withMessages(
+            send({
+              messageName: 'vote',
+              messageArgs: ['$globaldata.choice'],
+            })
+          )
+        )
+      ).toEqual([]);
+    });
+
+    test('given a misspelled message, when linted, then E350 suggests the declared one', () => {
+      const diagnostic = only(
+        lintConfiguration(
+          withMessages(send({messageName: 'vot', messageArgs: ['A']}))
+        ),
+        'E350'
+      );
+      expect(diagnostic).toMatchObject({
+        severity: 'error',
+        path: `${OPS}[0].operationData.messageName`,
+      });
+      expect(diagnostic.message).toContain("Did you mean 'vote'?");
+    });
+
+    test('given a configuration without messages, when it sends one, then E350 says so', () => {
+      expect(
+        only(lintConfiguration(send({messageName: 'vote'})), 'E350').message
+      ).toContain('the configuration declares no messages');
+    });
+
+    test.each([
+      [[1], 'takes a string as argument 1, got a number'],
+      [undefined, 'takes 1 argument, got 0'],
+    ])(
+      'given the arguments %j, when linted, then E351 tells what is wrong',
+      (messageArgs, expected) => {
+        const diagnostic = only(
+          lintConfiguration(
+            withMessages(send({messageName: 'vote', messageArgs}))
+          ),
+          'E351'
+        );
+        expect(diagnostic.path).toBe(`${OPS}[0].operationData.messageArgs`);
+        expect(diagnostic.message).toContain(expected);
+      }
+    );
+
+    test.each([
+      [undefined, 'eventActions[0]'],
+      ['vot', 'eventActions[0].eventTopic'],
+    ])(
+      "given an event action on 'message' with the topic %j, when linted, then W352, and nothing without messages",
+      (eventTopic, path) => {
+        const configuration = createValidConfiguration();
+        configuration.eventActions = [
+          {...eventAction([], 'message'), eventTopic},
+        ];
+        expect(
+          only(lintConfiguration(withMessages(configuration)), 'W352')
+        ).toMatchObject({severity: 'warning', path});
+        expect(lintConfiguration(configuration)).toEqual([]);
+      }
+    );
+
+    test('given messages of the wrong shape, when linted, then E001 has the path', () => {
+      const configuration = createValidConfiguration();
+      configuration.messages = {channel: '', declarations: []};
+      expect(only(lintConfiguration(configuration), 'E001').message).toContain(
+        'messages.channel'
+      );
+    });
+  });
+
   describe('navigateToRoute (E330, W331)', () => {
     const withLookupAction = (routeName: unknown) => {
       const configuration = createValidConfiguration();

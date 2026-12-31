@@ -71,4 +71,5 @@ export type TOperationCategory =
   | 'HTTP' //HTTP requests (POST, PUT, DELETE)
   | 'Action' //Action lifecycle operations
   | 'Utility' //Logging, math, events, and miscellaneous
-  | 'Accessibility'; //Screen reader announcements
+  | 'Accessibility' //Screen reader announcements
+  | 'Messages'; //Messages between presentations

@@ -685,7 +685,27 @@ describe('EngineServices', () => {
     const destroyed = 'EngineServices: the engine was destroyed';
     expect(() => services.getPosition()).toThrow(destroyed);
     expect(() => services.onDispose(callback)).toThrow(destroyed);
+    expect(() => services.sendMessage('vote')).toThrow(destroyed);
     expect(callback).not.toHaveBeenCalled();
+  });
+});
+
+describe('sendMessage of EngineServices', () => {
+  test('given a sender, when a message is sent, then the sender gets it; without one it throws', () => {
+    const {services} = createServices();
+    expect(() => services.sendMessage('vote')).toThrow(
+      "there is no message named 'vote': the configuration declares no messages."
+    );
+
+    const send = vi.fn();
+    services.setMessageSender({send});
+    services.sendMessage('vote', ['A'], {bySeek: true});
+    services.sendMessage('start');
+
+    expect(send.mock.calls).toEqual([
+      ['vote', ['A'], {bySeek: true}],
+      ['start', [], undefined],
+    ]);
   });
 });
 

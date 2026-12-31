@@ -1,5 +1,15 @@
 # Change Log
 
+## 4.13.0 (2026-12-31)
+
+### Added
+
+- Presentations can exchange messages. The configuration names a channel and declares the messages (`messages`), the operation `sendMessage` sends one, and an event action on the event `message`, with the name of the message as its topic, runs when one arrives in another window, tab or frame of the same browser. A message declared as `kept` also reaches a presentation that opens later. `EngineFactory` has the option `messages` for another transport (`IMessageTransport`), such as a server that connects several devices, or `false` for no channel. Controllers and operations of your own send with `services.sendMessage`. See *Messages between presentations* in the README.
+
+- The operation `setElementText` replaces the content of an element by a plain text. HTML in it is shown as it is written, so use it for a text that comes from outside, such as a form field or a message.
+
+- `eligius/lint` checks messages: a name that is not declared (`E350`), arguments that do not fit (`E351`), and an event action that no message starts (`W352`).
+
 ## 4.12.0 (2026-12-30)
 
 ### Changed

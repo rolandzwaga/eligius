@@ -356,6 +356,24 @@ This a list of actions that are triggered by an eventbus broadcast of `eventName
 }
 ```
 
+### messages
+
+The messages this presentation exchanges with others in the same browser, by default. See [Messages between presentations](#messages-between-presentations).
+
+```json
+{
+    ...
+    "messages": {
+        "channel": "quiz-night",
+        "declarations": [
+            {"name": "vote", "argumentTypes": ["string"]},
+            {"name": "question", "argumentTypes": ["number"], "kept": true}
+        ]
+    }
+    ...
+}
+```
+
 ### locales
 
 The textual content of the presentation, per language code. Translations can be nested and are looked up with dot-notation keys; `{{name}}` placeholders are filled from parameters. A language can also point to an external JSON file with `$ref`, which is loaded when the engine is created.
@@ -378,7 +396,7 @@ Translations are rendered by the [`LabelController`](https://rolandzwaga.github.
 
 ### Security
 
-Configurations cannot run arbitrary code: operations, functions and controllers are looked up by name in the resource importer, and property chains cannot reach `window` or object prototypes. Translations and subtitles are sanitized, and `createElement`/`setElementAttributes` refuse event-handler attributes and `javascript:` URLs. `setElementContent` string templates are inserted as HTML, so build those from configuration only, never from user input.
+Configurations cannot run arbitrary code: operations, functions and controllers are looked up by name in the resource importer, and property chains cannot reach `window` or object prototypes. Translations and subtitles are sanitized, and `createElement`/`setElementAttributes` refuse event-handler attributes and `javascript:` URLs. `setElementContent` string templates are inserted as HTML, so build those from configuration only, never from user input. Show a text that comes from outside, such as a form field or a [message](#messages-between-presentations), with `setElementText`: it never reads HTML.
 
 ## Running the engine
 
@@ -595,6 +613,66 @@ The option does not reach these:
 | a seek (a scrubber, `engine.seek()`, `timeline-seek-request`) that enters or leaves the action | stays: a visitor who drags a scrubber keeps it |
 
 The browser scrolls the element into view, unless `preventScroll` is `true`. When the element cannot take the focus (no `tabindex`, hidden, disabled), a warning is logged. An operation of your own finds the same difference in `this.bySeek`.
+
+## Messages between presentations
+
+Two presentations can talk to each other: a speaker's window and the big screen, or a quiz and its score board. Both name the same channel and declare the messages they know ([configuration](#messages)):
+
+| | |
+|---|---|
+| `channel` | everything with this name on the same origin hears each other, so give two talks two names |
+| `name` | the name of a message, unique among the declarations |
+| `argumentTypes` | the type of each argument: `string`, `number` or `boolean`. Leave it out for none |
+| `kept` | `true` for a message that says how things are, such as the current question. Default `false`: something happened, such as a vote |
+
+One side sends with the `sendMessage` operation:
+
+```json
+{"systemName": "sendMessage", "operationData": {"messageName": "vote", "messageArgs": ["A"]}}
+```
+
+The other side has an event action on the event `message`, with the name of the message as its topic:
+
+```json
+{
+    "name": "ShowVote",
+    "eventName": "message",
+    "eventTopic": "vote",
+    "startOperations": [
+        {"systemName": "setOperationData", "operationData": {"properties": {"text": "$operationdata.eventArgs[0]"}}},
+        {"systemName": "selectElement", "operationData": {"selector": "#vote"}},
+        {"systemName": "setElementText"}
+    ]
+}
+```
+
+- **The sender does not get its own message.** Nothing waits for an answer either, and there is no sign whether anyone was there.
+- **A presentation that opens later** gets the last `kept` message of each name, as long as the presentation that sent it is open. It gets nothing else of what it missed.
+- **A seek sends only `kept` messages.** It runs actions that may have run before, and nobody votes again because of that. Playback, a navigation, a timeline change and user input send everything.
+- **Messages that arrive before `init()` is done** wait until it is.
+- **What does not fit is dropped** with a warning in the console: an unknown name, another number of arguments, another type, a text of more than 10,000 characters. The other side can be an older version, or another page altogether. What you send yourself is an error when it does not fit.
+- **At most 200 messages a second** leave a presentation. Two presentations that answer each other's messages would otherwise keep each other busy for ever.
+- Your own controllers and operations send with `services.sendMessage(name, args)`.
+
+Messages travel through a [`BroadcastChannel`](https://developer.mozilla.org/en-US/docs/Web/API/BroadcastChannel): between the windows, tabs and frames of one browser, on the same origin (the same protocol, host and port). They are not secret: any page on that origin can read and send them.
+
+To reach other devices, give the factory a transport of your own. It has to pass on what it gets to everyone else on the channel, in order, and nothing more; `messages: false` opens no channel, for a preview or a recording:
+
+```ts
+const transport = (channel: string): IMessageTransport => {
+  const url = `/messages/${encodeURIComponent(channel)}`; // your server
+  const source = new EventSource(url);
+  return {
+    send: data => void fetch(url, {method: 'POST', body: JSON.stringify(data)}),
+    onReceive: handler => {
+      source.onmessage = event => handler(JSON.parse(event.data));
+    },
+    close: () => source.close(),
+  };
+};
+
+new EngineFactory(new EligiusResourceImporter(), window, {messages: {transport}});
+```
 
 ## Routes and deep links
 
@@ -2047,10 +2125,13 @@ It runs the real `ConfigurationResolver` with stand-ins for the operations, cont
 | `E340` | a `tween` or `runChoreography` outside the start operations of a timeline action |
 | `E341` | a GSAP var in the `from` or `to` of a `tween` that is certainly refused (see [Tween vars](#tween-vars)), a timing key in `from` next to a `to`, or a missing `duration` in an action without an end; a property chain is never checked |
 | `E342` | a `tween` with neither `from` nor `to` |
+| `E350` | a `sendMessage` `messageName` that is not declared in `messages` |
+| `E351` | `sendMessage` arguments that do not fit the declaration of the message; a property chain is never checked |
 | `W110` | a dependency (such as `selectedElement`) that no earlier operation provides |
 | `W150` | a property chain in a field the operation does not resolve, so it is passed on as text |
 | `W151` | an `$operationdata` read of a property that nothing provides |
 | `W331` | a `navigateToRoute` in a list that re-runs on every seek or deep link: the start operations of a timeline action (again on every seek or deep link into its range), its end operations (whenever one leaves the range), an init action (against the deep link), an event action on `timeline-time`, `timeline-route-change`, `timeline-current-timeline-change` or `timeline-firstframe`, an action one of those requests by a literal `requestAction` name, or an event action on an event one of those broadcasts with a literal `broadcastEvent` name. Event actions on `timeline-complete` and `timeline-restart` (the way to chain chapters) are not reported |
+| `W352` | in a configuration with `messages`, an event action on `message` without an `eventTopic`, or with one that is not a declared message: no message starts it |
 
 Errors are certain. Warnings are likely mistakes; the data-flow warnings are only reported for timeline actions and init actions, which start with empty operation data, and never after an operation whose effect on the data is not described (a custom operation, `customFunction`, `startAction`). The options name the custom operations, controllers, providers and functions the host registers, and optionally the templates and JSON values `template:` and `json:` placeholders may use. `customRenderers` names the renderer classes the host registers under `renderers`: when it is given, a `CanvasController` `renderer` outside it is `E320`, with the closest name as a suggestion, and a declared renderer named as an operation `systemName` gets the runtime's "is a renderer, not an operation" message as `E001`; when it is left out, renderer names are not checked. A renderer named by a property chain is never checked. `customChoreographies` does the same for the names under `choreographies`: a `runChoreography` with another literal `choreography` is `E321`, a declared choreography named as an operation or timeline provider `systemName` gets the runtime's message as `E001`, and a property chain is never checked.
 

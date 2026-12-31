@@ -1,4 +1,12 @@
-import type {IOperationConfiguration} from '@configuration/types.ts';
+import type {
+  IEngineConfiguration,
+  IMessageDeclaration,
+  IOperationConfiguration,
+} from '@configuration/types.ts';
+import {
+  findArgumentsProblem,
+  unknownMessage,
+} from '@messages/message-declarations.ts';
 import {
   findForbiddenSegment,
   getParsedChain,
@@ -44,6 +52,8 @@ export interface ILintContext {
   actionNames: ReadonlySet<string> | undefined;
   /** `routes[].name`, the names `navigateToRoute` accepts */
   routeNames: ReadonlySet<string>;
+  /** `messages.declarations` by name, empty without `messages` */
+  messages: ReadonlyMap<string, IMessageDeclaration>;
   /**
    * The lists the engine runs on its own, with the reason in words (see
    * `findAutomaticLists`); W331 reports a navigation in them
@@ -395,6 +405,9 @@ export function lintOperationList(
       );
     }
     // A host operation may replace the built-in one and have other rules
+    if (systemName === 'sendMessage' && !isCustom) {
+      lintSendMessage(data, dataPath, context, report);
+    }
     if (systemName === 'runChoreography' && !isCustom) {
       lintGsapPlacement(systemName, list, operationPath, report);
       if (context.customChoreographies !== undefined) {
@@ -661,6 +674,89 @@ function lintNavigateToRoute(
     childPath(dataPath, 'routeName'),
     `navigateToRoute: there is no route named '${name}'. ${didYouMean || 'Route names come from routes[].name.'}`
   );
+}
+
+/**
+ * E350 for a literal message name that is not declared, E351 for arguments
+ * that do not fit the declaration.
+ */
+function lintSendMessage(
+  data: Record<string, unknown> | undefined,
+  dataPath: string,
+  context: ILintContext,
+  report: TReport
+): void {
+  const name = data?.messageName;
+  if (!isLiteralText(name)) {
+    return;
+  }
+  const declaration = context.messages.get(name);
+  if (declaration === undefined) {
+    report(
+      'E350',
+      'error',
+      childPath(dataPath, 'messageName'),
+      `sendMessage: ${undeclaredMessage(name, context)}`
+    );
+    return;
+  }
+  const args = data?.messageArgs ?? [];
+  if (!Array.isArray(args)) {
+    return;
+  }
+  const problem = findArgumentsProblem(
+    declaration,
+    args,
+    arg => typeof arg === 'string' && !isLiteralText(arg)
+  );
+  if (problem !== undefined) {
+    report(
+      'E351',
+      'error',
+      childPath(dataPath, 'messageArgs'),
+      `sendMessage: message '${name}' ${problem}.`
+    );
+  }
+}
+
+function undeclaredMessage(name: string, {messages}: ILintContext): string {
+  return unknownMessage(name, [...messages.values()]);
+}
+
+/**
+ * W352 for an event action on `message` that no message can start: the engine
+ * broadcasts every message for its name as the topic. Without `messages` in the
+ * configuration, `message` is an event of the host and none of our business.
+ */
+export function lintMessageEventActions(
+  configuration: IEngineConfiguration,
+  context: ILintContext
+): void {
+  const eventActions: unknown = configuration.eventActions;
+  if (configuration.messages === undefined || !Array.isArray(eventActions)) {
+    return;
+  }
+  eventActions.forEach((action: unknown, index) => {
+    if (!isPlainObject(action) || action.eventName !== 'message') {
+      return;
+    }
+    const {eventTopic} = action;
+    const hasTopic = eventTopic !== undefined && eventTopic !== '';
+    if (hasTopic && !isLiteralText(eventTopic)) {
+      return;
+    }
+    if (hasTopic && context.messages.has(eventTopic as string)) {
+      return;
+    }
+    context.diagnostics.push({
+      code: 'W352',
+      severity: 'warning',
+      path: `eventActions[${index}]${hasTopic ? '.eventTopic' : ''}`,
+      message: hasTopic
+        ? `No message starts this event action: ${undeclaredMessage(eventTopic as string, context)}`
+        : "No message starts this event action: an event action on 'message' needs the name of the message as its 'eventTopic'.",
+    });
+  });
 }
 
 /**

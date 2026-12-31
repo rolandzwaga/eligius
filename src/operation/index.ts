@@ -122,12 +122,16 @@ export type {IScrollToPositionOperationData} from '@operation/scroll-to-position
 export {scrollToPosition} from '@operation/scroll-to-position.ts';
 export type {ISelectElementOperationData} from '@operation/select-element.ts';
 export {selectElement} from '@operation/select-element.ts';
+export type {ISendMessageOperationData} from '@operation/send-message.ts';
+export {sendMessage} from '@operation/send-message.ts';
 export type {ISetDataOperationData} from '@operation/set-data.ts';
 export {setData} from '@operation/set-data.ts';
 export type {ISetElementAttributesOperationData} from '@operation/set-element-attributes.ts';
 export {setElementAttributes} from '@operation/set-element-attributes.ts';
 export type {ISetElementContentOperationData} from '@operation/set-element-content.ts';
 export {setElementContent} from '@operation/set-element-content.ts';
+export type {ISetElementTextOperationData} from '@operation/set-element-text.ts';
+export {setElementText} from '@operation/set-element-text.ts';
 export type {ISetFocusOperationData} from '@operation/set-focus.ts';
 export {setFocus} from '@operation/set-focus.ts';
 export type {ISetFormValueOperationData} from '@operation/set-form-value.ts';
