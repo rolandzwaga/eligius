@@ -28,7 +28,10 @@ describe('MessageAdapter', () => {
     vi.restoreAllMocks();
   });
 
-  /** An adapter with its own eventbus; `received` has what it broadcasts */
+  /**
+   * An adapter with its own eventbus; `received` has what it broadcasts,
+   * `senders` the ids after the arguments
+   */
   function createMember({
     transport = channels.transport as
       | ((channel: string) => IMessageTransport)
@@ -39,8 +42,16 @@ describe('MessageAdapter', () => {
   } = {}) {
     const eventbus = new Eventbus();
     const received: unknown[][] = [];
-    for (const {name} of messages.declarations) {
-      eventbus.on('message', (...args) => received.push([name, ...args]), name);
+    const senders: unknown[] = [];
+    for (const {name, argumentTypes = []} of messages.declarations) {
+      eventbus.on(
+        'message',
+        (...args) => {
+          received.push([name, ...args.slice(0, argumentTypes.length)]);
+          senders.push(args[argumentTypes.length]);
+        },
+        name
+      );
     }
     let initialize = () => {};
     const engine = {
@@ -62,7 +73,13 @@ describe('MessageAdapter', () => {
     if (initialized) {
       initialize();
     }
-    return {adapter, eventbus, received, initialize: () => initialize()};
+    return {
+      adapter,
+      eventbus,
+      received,
+      senders,
+      initialize: () => initialize(),
+    };
   }
 
   /** A transport whose other side is the test */
@@ -299,6 +316,32 @@ describe('MessageAdapter', () => {
     expect(channels.size('quiz')).toBe(1);
   });
 
+  test('given two members, when they send, then a third can tell them apart', () => {
+    const [a, b, c] = [createMember(), createMember(), createMember()];
+
+    a.adapter.send('vote', ['A']);
+    b.adapter.send('vote', ['A']);
+    a.adapter.send('question', [1]);
+
+    const [first, second, third] = c.senders;
+    expect(first).toEqual(expect.any(String));
+    expect(second).not.toBe(first);
+    expect(third).toBe(first);
+  });
+
+  test('given a sender that does not say who it is, when it sends, then only the arguments arrive', () => {
+    const {received, senders} = createMember();
+
+    createStranger().send({
+      eligius: 1,
+      kind: 'message',
+      name: 'vote',
+      args: ['A'],
+    });
+
+    expect([received, senders]).toEqual([[['vote', 'A']], [undefined]]);
+  });
+
   describe('the observer', () => {
     /** Notes what an observer is told: `sent vote A`, `send vote: <reason>` */
     function createObserver() {
@@ -358,7 +401,7 @@ describe('MessageAdapter', () => {
       stranger.send({eligius: 1, kind: 'message', name: 'vote', args: ['A']});
 
       expect(reports).toEqual([
-        'receive undefined: something that is not a message of Eligius',
+        'receive undefined: it is not a message of Eligius',
         'receive vot: it is not declared here',
         'receive vote: it takes a string as argument 1, got a number',
       ]);

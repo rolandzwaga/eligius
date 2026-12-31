@@ -9,7 +9,12 @@ import {
   findArgumentsProblem,
   unknownMessage,
 } from '@messages/message-declarations.ts';
-import {isPlainObject} from '@util/guards/is-plain-object.ts';
+import {
+  type IRefusedEnvelope,
+  MESSAGE_PROTOCOL,
+  readMessageEnvelope,
+  type TMessageEnvelope,
+} from '@messages/message-envelope.ts';
 import type {IDroppedMessage, IMessageObserver} from '../devtools-types.ts';
 import type {
   IEligiusEngine,
@@ -25,23 +30,6 @@ const MAX_WAITING = 1000;
 /** Anyone on the channel can send nonsense, so the console gets a few lines */
 const MAX_WARNINGS = 10;
 
-/** The version of the envelopes below */
-const PROTOCOL = 1;
-
-/**
- * What travels over a transport: plain values only, so that it can also be
- * JSON.
- *
- * - `message`: a message for everyone
- * - `hello`: an engine that has just connected asks for the kept messages
- * - `kept`: the answer, for the engine that asked
- */
-type TEnvelope = {eligius: typeof PROTOCOL} & (
-  | {kind: 'message'; name: string; args: TMessageArgument[]}
-  | {kind: 'hello'; from: string}
-  | {kind: 'kept'; to: string; name: string; args: TMessageArgument[]}
-);
-
 /**
  * Connects an engine to the other engines on its channel; see
  * `IEngineConfiguration.messages`.
@@ -50,7 +38,8 @@ type TEnvelope = {eligius: typeof PROTOCOL} & (
  * - Sends the messages of the `sendMessage` operation, after comparing them
  *   with their declaration
  * - Broadcasts a message that arrives as the eventbus event `message`, with
- *   the name of the message as the topic. One that does not fit its
+ *   the name of the message as the topic, and its arguments followed by the id
+ *   of the engine that sent it. One that does not fit its
  *   declaration is dropped with a warning: the other side can be an older
  *   version, or no presentation at all
  * - Holds messages that arrive before the engine is initialized until the
@@ -120,7 +109,7 @@ export class MessageAdapter implements IAdapter {
       this._releaseWaiting()
     );
     this._transport.onReceive(data => this._receive(data));
-    this._post({eligius: PROTOCOL, kind: 'hello', from: this._id});
+    this._post({kind: 'hello'});
   }
 
   /**
@@ -193,7 +182,7 @@ export class MessageAdapter implements IAdapter {
       this._reportDropped({direction: 'send', name, args, reason});
       return;
     }
-    this._post({eligius: PROTOCOL, kind: 'message', name, args: [...args]});
+    this._post({kind: 'message', name, args: [...args]});
     this._report(observer => observer.messageSent?.(name, [...args]));
   }
 
@@ -217,9 +206,18 @@ export class MessageAdapter implements IAdapter {
     return this._sentThisSecond <= MAX_MESSAGES_PER_SECOND;
   }
 
-  private _post(envelope: TEnvelope): void {
+  private _post(
+    content:
+      | {kind: 'hello'}
+      | {kind: 'message'; name: string; args: TMessageArgument[]}
+      | {kind: 'kept'; to: string; name: string; args: TMessageArgument[]}
+  ): void {
     try {
-      this._transport?.send(envelope);
+      this._transport?.send({
+        eligius: MESSAGE_PROTOCOL,
+        from: this._id,
+        ...content,
+      } satisfies TMessageEnvelope);
     } catch (error) {
       this._eventbus.reportError?.(error, {
         source: 'MessageAdapter',
@@ -232,34 +230,30 @@ export class MessageAdapter implements IAdapter {
     if (!this._receiving) {
       return;
     }
-    if (!isPlainObject(data) || data.eligius !== PROTOCOL) {
-      this._dropReceived('something that is not a message of Eligius');
+    const envelope = readMessageEnvelope(data, this._messages.declarations);
+    if ('refused' in envelope) {
+      this._refuse(envelope);
       return;
     }
-    switch (data.kind) {
+    switch (envelope.kind) {
       case 'hello':
-        this._answer(data.from);
+        this._answer(envelope.from);
         break;
       case 'message':
-        this._accept(data.name, data.args, false);
+        this._accept(envelope, false);
         break;
       case 'kept':
-        if (data.to === this._id) {
-          this._accept(data.name, data.args, true);
+        if (envelope.to === this._id) {
+          this._accept(envelope, true);
         }
         break;
-      default:
-        this._dropReceived('a message of a kind that is not known here');
     }
   }
 
   /** Gives an engine that has just connected the kept messages of this one */
-  private _answer(to: unknown): void {
-    if (typeof to !== 'string') {
-      return;
-    }
+  private _answer(to: string): void {
     for (const [name, args] of this._kept) {
-      this._post({eligius: PROTOCOL, kind: 'kept', to, name, args});
+      this._post({kind: 'kept', to, name, args});
     }
   }
 
@@ -267,38 +261,24 @@ export class MessageAdapter implements IAdapter {
    * @param isAnswer - Whether this is a kept message this engine asked for.
    * One it has sent or received in the meantime is newer
    */
-  private _accept(name: unknown, args: unknown, isAnswer: boolean): void {
-    const declaration =
-      typeof name === 'string' ? this._declarations.get(name) : undefined;
-    if (declaration === undefined) {
-      this._dropReceived('a message that is not declared here', {
-        name,
-        args,
-        reason: 'it is not declared here',
-      });
-      return;
-    }
-    if (!areMessageArguments(declaration, args)) {
-      const problem = Array.isArray(args)
-        ? findArgumentsProblem(declaration, args)
-        : 'has no list of arguments';
-      this._dropReceived(`message '${declaration.name}': it ${problem}`, {
-        name,
-        args,
-        reason: `it ${problem}`,
-      });
-      return;
-    }
-    if (declaration.kept) {
-      if (isAnswer && this._current.has(declaration.name)) {
+  private _accept(
+    {name, args, from}: Exclude<TMessageEnvelope, {kind: 'hello'}>,
+    isAnswer: boolean
+  ): void {
+    if (this._declarations.get(name)?.kept) {
+      if (isAnswer && this._current.has(name)) {
         return;
       }
-      this._current.add(declaration.name);
+      this._current.add(name);
       // The other engine was the last to send it, so that one answers for it
-      this._kept.delete(declaration.name);
+      this._kept.delete(name);
     }
     this._deliver(() =>
-      this._eventbus.broadcastForTopic('message', declaration.name, [...args])
+      this._eventbus.broadcastForTopic(
+        'message',
+        name,
+        from === undefined ? args : [...args, from]
+      )
     );
   }
 
@@ -324,23 +304,13 @@ export class MessageAdapter implements IAdapter {
   }
 
   /** Warns about something that arrived, and reports it */
-  private _dropReceived(
-    what: string,
-    {
-      name,
-      args,
-      reason = what,
-    }: Partial<Record<'name' | 'args', unknown>> & {
-      reason?: string;
-    } = {}
-  ): void {
-    this._warn(`dropped ${what}.`);
-    this._reportDropped({
-      direction: 'receive',
-      reason,
-      name: typeof name === 'string' ? name : undefined,
-      args,
-    });
+  private _refuse({refused: reason, name, args}: IRefusedEnvelope): void {
+    // A name that is not declared can be anything, so it is not in the text
+    const known = name !== undefined && this._declarations.has(name);
+    this._warn(
+      `dropped ${known ? `message '${name}'` : 'something that arrived'}: ${reason}.`
+    );
+    this._reportDropped({direction: 'receive', reason, name, args});
   }
 
   private _reportDropped(message: IDroppedMessage): void {
