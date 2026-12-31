@@ -10,6 +10,7 @@ import {
   unknownMessage,
 } from '@messages/message-declarations.ts';
 import {isPlainObject} from '@util/guards/is-plain-object.ts';
+import type {IDroppedMessage, IMessageObserver} from '../devtools-types.ts';
 import type {
   IEligiusEngine,
   IMessageTransport,
@@ -79,6 +80,7 @@ export class MessageAdapter implements IAdapter {
    * @param _messages - The `messages` of the configuration
    * @param _createTransport - Opens the channel. Without it the engine is on
    * its own: messages are still checked, but go nowhere
+   * @param _observer - Gives the observer of the engine at that moment
    */
   constructor(
     private readonly _engine: Pick<IEligiusEngine, 'on'>,
@@ -86,7 +88,9 @@ export class MessageAdapter implements IAdapter {
     private readonly _messages: IMessagesConfiguration,
     private readonly _createTransport:
       | ((channel: string) => IMessageTransport)
-      | undefined
+      | undefined,
+    private readonly _observer: () => IMessageObserver | undefined = () =>
+      undefined
   ) {
     this._declarations = new Map(
       _messages.declarations.map(declaration => [declaration.name, declaration])
@@ -167,20 +171,30 @@ export class MessageAdapter implements IAdapter {
       );
     }
     if (options.bySeek && !declaration.kept) {
+      this._reportDropped({
+        direction: 'send',
+        name,
+        args,
+        reason: 'a seek only sends messages that are kept',
+      });
       return;
     }
     if (declaration.kept) {
       this._kept.set(name, [...args]);
       this._current.add(name);
     }
-    if (this._transport !== undefined && this._mayKeepSending()) {
-      this._post({
-        eligius: PROTOCOL,
-        kind: 'message',
-        name,
-        args: [...args],
-      });
+    const reason =
+      this._transport === undefined
+        ? 'this presentation is not connected to a channel'
+        : this._mayKeepSending()
+          ? undefined
+          : `more than ${MAX_MESSAGES_PER_SECOND} messages in a second`;
+    if (reason !== undefined) {
+      this._reportDropped({direction: 'send', name, args, reason});
+      return;
     }
+    this._post({eligius: PROTOCOL, kind: 'message', name, args: [...args]});
+    this._report(observer => observer.messageSent?.(name, [...args]));
   }
 
   /**
@@ -219,7 +233,7 @@ export class MessageAdapter implements IAdapter {
       return;
     }
     if (!isPlainObject(data) || data.eligius !== PROTOCOL) {
-      this._warn('dropped something that is not a message of Eligius.');
+      this._dropReceived('something that is not a message of Eligius');
       return;
     }
     switch (data.kind) {
@@ -235,7 +249,7 @@ export class MessageAdapter implements IAdapter {
         }
         break;
       default:
-        this._warn('dropped a message of a kind that is not known here.');
+        this._dropReceived('a message of a kind that is not known here');
     }
   }
 
@@ -257,14 +271,22 @@ export class MessageAdapter implements IAdapter {
     const declaration =
       typeof name === 'string' ? this._declarations.get(name) : undefined;
     if (declaration === undefined) {
-      this._warn('dropped a message that is not declared here.');
+      this._dropReceived('a message that is not declared here', {
+        name,
+        args,
+        reason: 'it is not declared here',
+      });
       return;
     }
     if (!areMessageArguments(declaration, args)) {
       const problem = Array.isArray(args)
         ? findArgumentsProblem(declaration, args)
         : 'has no list of arguments';
-      this._warn(`dropped message '${declaration.name}': it ${problem}.`);
+      this._dropReceived(`message '${declaration.name}': it ${problem}`, {
+        name,
+        args,
+        reason: `it ${problem}`,
+      });
       return;
     }
     if (declaration.kept) {
@@ -288,6 +310,10 @@ export class MessageAdapter implements IAdapter {
     this._waiting.push(broadcast);
     if (this._waiting.length > MAX_WAITING) {
       this._waiting.shift();
+      this._reportDropped({
+        direction: 'receive',
+        reason: 'too many messages arrived before the engine was initialized',
+      });
     }
   }
 
@@ -295,6 +321,43 @@ export class MessageAdapter implements IAdapter {
     const waiting = this._waiting ?? [];
     this._waiting = undefined;
     waiting.forEach(broadcast => broadcast());
+  }
+
+  /** Warns about something that arrived, and reports it */
+  private _dropReceived(
+    what: string,
+    {
+      name,
+      args,
+      reason = what,
+    }: Partial<Record<'name' | 'args', unknown>> & {
+      reason?: string;
+    } = {}
+  ): void {
+    this._warn(`dropped ${what}.`);
+    this._reportDropped({
+      direction: 'receive',
+      reason,
+      name: typeof name === 'string' ? name : undefined,
+      args,
+    });
+  }
+
+  private _reportDropped(message: IDroppedMessage): void {
+    this._report(observer => observer.messageDropped?.(message));
+  }
+
+  /** A failing developer tool does not stop the messages */
+  private _report(report: (observer: IMessageObserver) => void): void {
+    const observer = this._observer();
+    if (observer === undefined) {
+      return;
+    }
+    try {
+      report(observer);
+    } catch (error) {
+      console.error('[MessageAdapter] the message observer failed', error);
+    }
   }
 
   private _warn(text: string): void {

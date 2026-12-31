@@ -1,5 +1,11 @@
 # Change Log
 
+## 4.14.0 (2026-12-31)
+
+### Added
+
+- `services.messageObserver` lets a developer tool watch the messages between presentations: `messageSent` for one that goes out, and `messageDropped`, with the reason, for one that does not go out or that arrives and does not fit. Eligius DevTools uses it. See *Developer tools* in the README.
+
 ## 4.13.0 (2026-12-31)
 
 ### Added

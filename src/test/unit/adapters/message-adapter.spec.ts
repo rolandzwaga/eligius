@@ -3,6 +3,7 @@ import type {IMessagesConfiguration} from '@configuration/types.ts';
 import {Eventbus} from '@eventbus/eventbus.ts';
 import {createMemoryChannels} from '@test/fixtures/message-transport-factory.ts';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import type {IMessageObserver} from '@/devtools-types.ts';
 import type {IMessageTransport} from '@/types.ts';
 
 const MESSAGES: IMessagesConfiguration = {
@@ -34,6 +35,7 @@ describe('MessageAdapter', () => {
       | undefined,
     messages = MESSAGES,
     initialized = true,
+    observer = undefined as IMessageObserver | undefined,
   } = {}) {
     const eventbus = new Eventbus();
     const received: unknown[][] = [];
@@ -53,7 +55,8 @@ describe('MessageAdapter', () => {
       engine as any,
       eventbus,
       messages,
-      transport
+      transport,
+      () => observer
     );
     adapter.connect();
     if (initialized) {
@@ -294,5 +297,89 @@ describe('MessageAdapter', () => {
     expect(a.received).toEqual([]);
     expect(b.received).toEqual([['vote', 'A']]);
     expect(channels.size('quiz')).toBe(1);
+  });
+
+  describe('the observer', () => {
+    /** Notes what an observer is told: `sent vote A`, `send vote: <reason>` */
+    function createObserver() {
+      const reports: string[] = [];
+      const observer: IMessageObserver = {
+        messageSent: (name, args) =>
+          reports.push(`sent ${name} ${args.join()}`),
+        messageDropped: ({direction, name, reason}) =>
+          reports.push(`${direction} ${name}: ${reason}`),
+      };
+      return {observer, reports};
+    }
+
+    test('given an observer, when messages are sent, then it hears which went out and which did not', () => {
+      const {observer, reports} = createObserver();
+      const {adapter} = createMember({observer});
+      const alone = createMember({observer});
+      alone.adapter.disconnect();
+
+      adapter.send('vote', ['A']);
+      adapter.send('vote', ['B'], {bySeek: true});
+      adapter.send('question', [2], {bySeek: true});
+      alone.adapter.send('vote', ['C']);
+
+      expect(reports).toEqual([
+        'sent vote A',
+        'send vote: a seek only sends messages that are kept',
+        'sent question 2',
+        'send vote: this presentation is not connected to a channel',
+      ]);
+    });
+
+    test('given an observer, when too many messages are sent, then it hears of each that is dropped', () => {
+      vi.useFakeTimers();
+      const {observer, reports} = createObserver();
+      const {adapter} = createMember({observer});
+
+      for (let i = 0; i < 202; i++) {
+        adapter.send('vote', ['A']);
+      }
+
+      expect(reports.slice(199)).toEqual([
+        'sent vote A',
+        'send vote: more than 200 messages in a second',
+        'send vote: more than 200 messages in a second',
+      ]);
+    });
+
+    test('given an observer, when something arrives that does not fit, then it hears why', () => {
+      const {observer, reports} = createObserver();
+      const {received} = createMember({observer});
+      const stranger = createStranger();
+
+      stranger.send('hello?');
+      stranger.send({eligius: 1, kind: 'message', name: 'vot', args: ['A']});
+      stranger.send({eligius: 1, kind: 'message', name: 'vote', args: [1]});
+      stranger.send({eligius: 1, kind: 'message', name: 'vote', args: ['A']});
+
+      expect(reports).toEqual([
+        'receive undefined: something that is not a message of Eligius',
+        'receive vot: it is not declared here',
+        'receive vote: it takes a string as argument 1, got a number',
+      ]);
+      expect(received).toEqual([['vote', 'A']]);
+    });
+
+    test('given an observer that throws, when a message is sent, then it still goes out', () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const {received} = createMember();
+      const {adapter} = createMember({
+        observer: {
+          messageSent: () => {
+            throw new Error('tool');
+          },
+        },
+      });
+
+      adapter.send('vote', ['A']);
+
+      expect(received).toEqual([['vote', 'A']]);
+      expect(error).toHaveBeenCalledOnce();
+    });
   });
 });

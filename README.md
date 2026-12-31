@@ -2166,6 +2166,10 @@ services.operationObserver = {
 };
 ```
 
+**Watching messages.** `services.messageObserver` does the same for the [messages](#messages-between-presentations) to and from other presentations: `messageSent(name, args)` when one goes out, and `messageDropped({direction, reason, name, args})` when one does not go out or arrives and is not accepted. A message that is accepted is the event `message` on the eventbus.
+
+About `operationObserver`:
+
 - `run` is one execution of an action's start or end operations. It is the same object in every report about that execution, and `run.caller` names the `startAction` or `endAction` that started it.
 - `operationData` is the live object the operations share. Copy what you want to keep during the call.
 - An execution that is already running when the observer is set is not reported. Set the observer in `registerEngine` to see the init actions.
