@@ -336,15 +336,17 @@ export class ConfigurationFactory {
    *
    * Return a copy of the current state of the configuration
    *
-   * @param callBack the callback receives a copy of the configuration and can return a changed version. The changes are applied to the factory's configuration in place, so editors that are still open keep working.
-   * @returns
+   * @param callBack the callback receives a copy of the configuration and can return a changed version. The changes are applied to the factory's configuration in place, so editors that are still open keep working. When it returns nothing, the configuration stays as it is.
+   * @returns a copy of the configuration, with the changes of the callback
    */
   getConfiguration(
-    callBack?: (copy: IEngineConfiguration) => IEngineConfiguration
+    callBack?: (copy: IEngineConfiguration) => IEngineConfiguration | void
   ) {
-    const copy = deepCopy<IEngineConfiguration>(this.configuration);
-    if (callBack) {
-      const newConfig = callBack.call(this, copy);
+    const newConfig = callBack?.call(
+      this,
+      deepCopy<IEngineConfiguration>(this.configuration)
+    );
+    if (newConfig) {
       // Update the existing configuration in place, so editors that hold
       // objects inside it stay attached to the factory.
       syncInPlace(
@@ -352,7 +354,7 @@ export class ConfigurationFactory {
         deepCopy<IEngineConfiguration>(newConfig)
       );
     }
-    return copy;
+    return deepCopy<IEngineConfiguration>(this.configuration);
   }
 
   /**

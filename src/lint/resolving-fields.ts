@@ -3,6 +3,10 @@
  * `$globaldata.` and `$scope.` property chains. A chain in any other field of
  * any operation is passed on as text, which the linter reports (W150).
  *
+ * In most of these fields every chain is resolved, also inside an object or a
+ * list. `forEach.collection` is resolved only when it is one chain as a whole:
+ * the items of a list are passed on as they are written.
+ *
  * This list is maintained by hand. The conformance test in
  * `src/test/unit/lint/resolving-fields.spec.ts` checks that exactly the
  * operations listed here import a chain-resolving helper, so a new resolving

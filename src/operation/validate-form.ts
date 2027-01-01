@@ -58,6 +58,10 @@ function validateValue(
   if (rules.required && value.trim() === '') {
     return 'This field is required';
   }
+  if (value === '') {
+    // Like HTML: whether a field may be empty is up to `required`
+    return undefined;
+  }
   if (rules.minLength && value.length < rules.minLength) {
     return `Must be at least ${rules.minLength} characters`;
   }
@@ -83,6 +87,9 @@ function validateSelection(
 ): string | undefined {
   if (rules.required && values.length === 0) {
     return 'This field is required';
+  }
+  if (values.length === 0) {
+    return undefined;
   }
   if (rules.minLength && values.length < rules.minLength) {
     return `Select at least ${rules.minLength} options`;
@@ -112,6 +119,10 @@ function validateSelection(
  * of them is checked, and the string rules do not apply to them. For a `<select multiple>`,
  * `required`, `minLength` and `maxLength` count the selected options, and `pattern` and `email`
  * apply to each selected value.
+ *
+ * A field that is left empty only has to pass `required`: the other rules apply to what is filled
+ * in, so an optional email address is `{email: true}`. Fields that a browser does not validate
+ * (disabled, read-only and hidden ones) are skipped.
  *
  * @returns Operation data with `validationErrors` object (field names → error messages) and `isValid` boolean
  *
@@ -164,7 +175,11 @@ export const validateForm: TOperation<
   };
 
   // Get all form inputs
-  const inputs = selectedElement.find('input, select, textarea');
+  const inputs = selectedElement
+    .find<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+      'input, select, textarea'
+    )
+    .filter((_, element) => element.willValidate !== false);
   // Checkbox and radio groups are validated once per name
   const handledGroups = new Set<string>();
 

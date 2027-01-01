@@ -10,12 +10,14 @@ import {deepCopy} from '@operation/helper/deep-copy.ts';
 import type {TOperationData} from '@operation/types.ts';
 import {
   findInvalidKeyName,
+  shortcutId,
+  splitShortcuts,
+} from '@util/key-names.ts';
+import {
   handlesKeyPress,
   type IKeyboardParticipant,
   joinKeyboardRegistry,
   pressedShortcutId,
-  shortcutId,
-  splitShortcuts,
 } from '@util/keyboard-input-registry.ts';
 import hotkeys, {type HotkeysEvent, type KeyHandler} from 'hotkeys-js';
 import type {IEngineServices} from '@/engine-services.ts';

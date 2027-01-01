@@ -513,10 +513,14 @@ export class RouteHistoryAdapter implements IAdapter {
       return false;
     }
     try {
+      // The full address: the history calls resolve a hash against the
+      // <base> element of the page, if it has one
+      const url = new URL(location.href);
+      url.hash = hash;
       if (mode === 'push') {
-        history.pushState(null, '', hash);
+        history.pushState(null, '', url.href);
       } else {
-        history.replaceState(history.state, '', hash);
+        history.replaceState(history.state, '', url.href);
       }
     } catch (error) {
       if (!this._warned) {

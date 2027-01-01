@@ -1,5 +1,6 @@
 import {Action, EndableAction, TimelineAction} from '@action/index.ts';
 import type {IAction} from '@action/types.ts';
+import {ConfigurationPathError} from '@configuration/configuration-path-error.ts';
 import {
   assertRouteShapes,
   resolveRoutes,
@@ -34,6 +35,7 @@ import {isFunction} from '@util/guards/is-function.ts';
 import {isObject} from '@util/guards/is-object.ts';
 import {isPlainObject} from '@util/guards/is-plain-object.ts';
 import {isString} from '@util/guards/is-string.ts';
+import {childPath} from '@util/json-path.ts';
 import {isDefined} from 'ts-is-present';
 import type {IEngineServices} from '@/engine-services.ts';
 import type {
@@ -71,7 +73,8 @@ function warnToConsole(warning: IConfigurationWarning): void {
  * registered with `EligiusResourceImporter`.
  * @throws When two actions (or an action and an event action) share the same name.
  * @throws When `actions`, `initActions`, `timelines`, an action's `startOperations` or
- * `endOperations`, or a timeline's `timelineActions` is not an array.
+ * `endOperations`, or a timeline's `timelineActions` is not an array, or an entry of one is not
+ * an object.
  * @throws When a timeline action has no valid `duration`, or when a timeline's `type` has no
  * entry in `timelineProviderSettings` and the timeline has no `positionSource` with a `systemName`
  * of its own.
@@ -149,7 +152,8 @@ export class ConfigurationResolver implements IConfigurationResolver {
         everyTimelineHasOwnPositionSource(configuration.timelines)
       )
     ) {
-      throw new Error(
+      throw new ConfigurationPathError(
+        'timelineProviderSettings',
         `Configuration incomplete: it needs to have at least one timeline provider setting at timelineProviderSettings, got ${describeValue(configuration.timelineProviderSettings)}.`
       );
     }
@@ -199,7 +203,7 @@ export class ConfigurationResolver implements IConfigurationResolver {
 
     let eventActions: IEventActionRegistration[] = [];
     if (isDefined(configuration.eventActions)) {
-      assertArray(configuration.eventActions, 'eventActions');
+      assertListOfObjects(configuration.eventActions, 'eventActions');
       if (actionRegistryListener) {
         eventActions = resolveEventActions(
           configuration.eventActions,
@@ -265,10 +269,27 @@ function describeValue(value: unknown): string {
 
 function assertArray(value: unknown, path: string): asserts value is unknown[] {
   if (!Array.isArray(value)) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      path,
       `Invalid configuration at ${path}: expected an array, got ${describeValue(value)}.`
     );
   }
+}
+
+function assertListOfObjects(
+  value: unknown,
+  path: string
+): asserts value is unknown[] {
+  assertArray(value, path);
+  value.forEach((entry, index) => {
+    if (!isObject(entry)) {
+      const entryPath = childPath(path, index);
+      throw new ConfigurationPathError(
+        entryPath,
+        `Invalid configuration at ${entryPath}: expected an object, got ${describeValue(entry)}.`
+      );
+    }
+  });
 }
 
 /**
@@ -290,7 +311,7 @@ function assertTimelineProviderSettings(
       assertNoVideoOptions(
         typeSettings.positionSource,
         typeSettings.positionSource.systemName,
-        `timelineProviderSettings.${type}.positionSource`
+        `${childPath('timelineProviderSettings', type)}.positionSource`
       );
     }
   }
@@ -326,8 +347,10 @@ function assertTimelineProviderSettings(
     }
 
     if (!typeSettings && !isString(timeline.positionSource?.systemName)) {
-      throw new Error(
-        `Missing timeline provider settings at timelineProviderSettings.${type} for ${path} (type '${type}'). Add a provider for the '${type}' timeline type, or give ${path}.positionSource a systemName of its own.`
+      const typePath = childPath('timelineProviderSettings', type);
+      throw new ConfigurationPathError(
+        typePath,
+        `Missing timeline provider settings at ${typePath} for ${path} (type '${type}'). Add a provider for the '${type}' timeline type, or give ${path}.positionSource a systemName of its own.`
       );
     }
 
@@ -335,7 +358,7 @@ function assertTimelineProviderSettings(
       assertMergedProviderSettings(
         effectivePositionSource(timeline, typeSettings),
         `${path}.positionSource`,
-        `timelineProviderSettings.${type}.positionSource`,
+        `${childPath('timelineProviderSettings', type)}.positionSource`,
         'position source'
       );
     }
@@ -343,7 +366,7 @@ function assertTimelineProviderSettings(
       assertMergedProviderSettings(
         effectiveContainerProvider(timeline, typeSettings),
         `${path}.containerProvider`,
-        `timelineProviderSettings.${type}.container`,
+        `${childPath('timelineProviderSettings', type)}.container`,
         'container provider'
       );
     }
@@ -399,7 +422,8 @@ function assertNoVideoOptions(
   ) {
     return;
   }
-  throw new Error(
+  throw new ConfigurationPathError(
+    `${path}.options`,
     `Invalid configuration at ${path}.options: VideoPositionSource no longer accepts 'options' (the video.js player options were removed in 4.0.0). Put 'sources' and 'poster' directly in ${path} and delete 'options'. See the 4.0.0 migration steps in CHANGELOG.md.`
   );
 }
@@ -418,7 +442,8 @@ function assertProviderOverride(
     return;
   }
   if (!isObject(override)) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      path,
       `Invalid configuration at ${path}: expected an object with ${kind} settings, got ${describeValue(override)}.`
     );
   }
@@ -427,7 +452,8 @@ function assertProviderOverride(
     return;
   }
   if (!isString(systemName)) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      `${path}.systemName`,
       `Invalid configuration at ${path}.systemName: expected the name of a ${kind} class, got ${describeValue(systemName)}.`
     );
   }
@@ -445,7 +471,8 @@ function assertProviderOverride(
         getImporterNames(importer, 'getProviderNames')
       )
     );
-    throw new Error(
+    throw new ConfigurationPathError(
+      `${path}.systemName`,
       `Unknown ${kind} '${systemName}' at ${path}.systemName. ${
         didYouMean ||
         `Check the spelling, or make sure the ${kind} is available from the resource importer.`
@@ -455,12 +482,14 @@ function assertProviderOverride(
   const isListedAs = (getterName: string) =>
     getImporterNames(importer, getterName).includes(systemName);
   if (!isListedAs('getProviderNames') && isListedAs('getRendererNames')) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      `${path}.systemName`,
       `Unknown ${kind} '${systemName}' at ${path}.systemName: '${systemName}' is a renderer, not a ${kind}: name it in the renderer property of a CanvasController.`
     );
   }
   if (!isListedAs('getProviderNames') && isListedAs('getChoreographyNames')) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      `${path}.systemName`,
       `Unknown ${kind} '${systemName}' at ${path}.systemName: '${systemName}' is a choreography, not a ${kind}: name it in the choreography property of the runChoreography operation.`
     );
   }
@@ -468,7 +497,8 @@ function assertProviderOverride(
     !isListedAs('getProviderNames') &&
     (isListedAs('getOperationNames') || isListedAs('getControllerNames'))
   ) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      `${path}.systemName`,
       `Unknown ${kind} '${systemName}' at ${path}.systemName: '${systemName}' is an operation or controller, not a ${kind}.`
     );
   }
@@ -487,7 +517,8 @@ function assertMergedProviderSettings(
 ) {
   const systemName = merged?.systemName;
   if (!merged || !isString(systemName)) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      `${path}.systemName`,
       `Missing systemName at ${path}.systemName: there are no settings at ${typePath} to merge the override over, so it has to name the ${kind} class.`
     );
   }
@@ -496,7 +527,8 @@ function assertMergedProviderSettings(
     : [];
   for (const key of required) {
     if (!hasRequiredSetting(merged, key)) {
-      throw new Error(
+      throw new ConfigurationPathError(
+        `${path}.${key}`,
         `Missing setting at ${path}.${key}: '${systemName}' requires '${key}', and neither ${path} nor ${typePath} provides it.`
       );
     }
@@ -527,7 +559,8 @@ function createActionsLookup(
 
   for (const [action, path] of actions) {
     if (Object.hasOwn(lookup, action.name)) {
-      throw new Error(
+      throw new ConfigurationPathError(
+        `${paths[action.name]}.name`,
         `Duplicate action name '${action.name}' at ${paths[action.name]}.name and ${path}.name. Action names must be unique across actions and eventActions, rename one of them.`
       );
     }
@@ -581,11 +614,11 @@ function resolveTimelines(
   services: IEngineServices,
   warn: TWarn
 ) {
-  assertArray(timelines, 'timelines');
+  assertListOfObjects(timelines, 'timelines');
   return timelines.map<IResolvedTimelineConfiguration>(
     (config, timelineIndex) => {
       const path = `timelines[${timelineIndex}]`;
-      assertArray(config.timelineActions, `${path}.timelineActions`);
+      assertListOfObjects(config.timelineActions, `${path}.timelineActions`);
       return {
         ...config,
         // Copies, so the resolved configuration does not share the overrides
@@ -623,20 +656,19 @@ function resolveOperation(
   } catch (error) {
     // Importers may throw for unknown names (EligiusResourceImporter does);
     // report it like a missing entry so the message keeps the JSON path.
-    throw new Error(createUnknownOperationMessage(importer, systemName, path), {
-      cause: error,
-    });
+    throw unknownOperation(importer, systemName, path, {cause: error});
   }
 
   if (!isFunction(instance)) {
-    throw new Error(createUnknownOperationMessage(importer, systemName, path));
+    throw unknownOperation(importer, systemName, path);
   }
 
   // The importer also serves controllers, timeline providers and classes, which
   // are functions as well, but cannot be called as an operation.
   const notAnOperation = describeNonOperation(importer, systemName, instance);
   if (notAnOperation) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      `${path}.systemName`,
       `Unknown operation '${systemName}' at ${path}.systemName. ${notAnOperation}`
     );
   }
@@ -694,7 +726,7 @@ function resolveOperations(
   path: string,
   warn: TWarn
 ) {
-  assertArray(operationConfigs, path);
+  assertListOfObjects(operationConfigs, path);
   const resolved = operationConfigs.map((operationConfig, index) =>
     resolveOperation(importer, operationConfig, `${path}[${index}]`)
   );
@@ -709,21 +741,26 @@ function resolveOperations(
   return resolved;
 }
 
-function createUnknownOperationMessage(
+function unknownOperation(
   importer: ISimpleResourceImporter,
   systemName: string,
-  path: string
+  path: string,
+  options?: ErrorOptions
 ) {
-  const message = `Unknown operation '${systemName}' at ${path}.systemName.`;
-  const knownNames = getImporterNames(importer, 'getOperationNames');
   const didYouMean = formatDidYouMean(
-    findClosestNames(String(systemName), knownNames)
+    findClosestNames(
+      String(systemName),
+      getImporterNames(importer, 'getOperationNames')
+    )
   );
-
-  if (didYouMean) {
-    return `${message} ${didYouMean}`;
-  }
-  return `${message} Check the spelling, or make sure the operation is available from the resource importer.`;
+  const hint =
+    didYouMean ||
+    'Check the spelling, or make sure the operation is available from the resource importer.';
+  return new ConfigurationPathError(
+    `${path}.systemName`,
+    `Unknown operation '${systemName}' at ${path}.systemName. ${hint}`,
+    options
+  );
 }
 
 /**
@@ -786,13 +823,15 @@ function resolveEndableActionConfiguration(
  */
 function resolveDuration(duration: unknown, path: string): Required<IDuration> {
   if (!isObject(duration)) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      path,
       `Invalid configuration at ${path}: expected {start: number, end?: number}, got ${describeValue(duration)}.`
     );
   }
   const {start, end} = duration;
   if (typeof start !== 'number' || !Number.isFinite(start) || start < 0) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      `${path}.start`,
       `Invalid configuration at ${path}.start: expected a number >= 0, got ${describeValue(start)}.`
     );
   }
@@ -800,12 +839,14 @@ function resolveDuration(duration: unknown, path: string): Required<IDuration> {
     return {start, end: -1};
   }
   if (typeof end !== 'number' || !Number.isFinite(end)) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      `${path}.end`,
       `Invalid configuration at ${path}.end: expected a number or no end, got ${describeValue(end)}.`
     );
   }
   if (end < start) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      `${path}.end`,
       `Invalid configuration at ${path}.end: end (${end}) must not be lower than start (${start}).`
     );
   }
@@ -854,7 +895,7 @@ function resolveActions(
   path: string,
   warn: TWarn
 ) {
-  assertArray(actionConfigurations, path);
+  assertListOfObjects(actionConfigurations, path);
   const resolvedConfigs =
     actionConfigurations.map<IResolvedEndableActionConfiguration>(
       (config, index) => {
@@ -923,7 +964,7 @@ function resolvePlaceholders(
         importer,
         pass,
         imported,
-        path ? `${path}.${key}` : key
+        childPath(path, key)
       );
     });
   }
@@ -1000,13 +1041,15 @@ function importPlaceholder(
     record = importer.import(name);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(
+    throw new ConfigurationPathError(
+      path,
       `Unable to resolve placeholder '${placeholder}' at ${path}: ${reason}`,
       {cause: error}
     );
   }
   if (!isObject(record) || !Object.hasOwn(record, name)) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      path,
       `Unable to resolve placeholder '${placeholder}' at ${path}: unknown name '${name}'.`
     );
   }
@@ -1026,7 +1069,8 @@ function resolveConfigPlaceholder(
   visited: Set<string> = new Set()
 ): any {
   if (visited.has(placeholder)) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      path,
       `Circular config: placeholder '${placeholder}' at ${path} (chain: ${[...visited, placeholder].join(' -> ')})`
     );
   }
@@ -1038,13 +1082,15 @@ function resolveConfigPlaceholder(
     value = resolvePropertyChain(configProperty, rootConfig);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(
+    throw new ConfigurationPathError(
+      path,
       `Unable to resolve placeholder '${placeholder}' at ${path}: ${reason}`,
       {cause: error}
     );
   }
   if (value === undefined) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      path,
       `Unable to resolve placeholder '${placeholder}' at ${path}: the configuration has no value at '${configProperty}'.`
     );
   }

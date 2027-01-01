@@ -1,3 +1,4 @@
+import {ConfigurationPathError} from '@configuration/configuration-path-error.ts';
 import {ConfigurationResolver} from '@configuration/configuration-resolver.ts';
 import type {
   IEngineConfiguration,
@@ -126,7 +127,7 @@ export function lintConfiguration(
       resolve(copy, importer);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const path = extractPath(message);
+      const path = error instanceof ConfigurationPathError ? error.path : '';
       const outcome = unknownJson.handleError(path);
       if (outcome === 'report') {
         diagnostics.push({code: 'E001', severity: 'error', path, message});
@@ -182,42 +183,6 @@ function describeKind(value: unknown): string {
     return 'an array';
   }
   return typeof value === 'undefined' ? 'undefined' : `a ${typeof value}`;
-}
-
-const TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([
-  'id',
-  'engine',
-  'timelineProviderSettings',
-  'containerSelector',
-  'cssFiles',
-  'language',
-  'layoutTemplate',
-  'availableLanguages',
-  'initActions',
-  'actions',
-  'eventActions',
-  'timelines',
-  'routes',
-  'messages',
-  'locales',
-]);
-
-const pathPattern =
-  /\bat ((?:[A-Za-z_$][\w$]*)(?:\.[A-Za-z_$][\w$]*|\[\d+\]|\['[^']*'\])*)/g;
-
-/**
- * The JSON path a resolver message names: the first `at <path>` whose first
- * segment is a top-level configuration key.
- */
-export function extractPath(message: string): string {
-  for (const match of message.matchAll(pathPattern)) {
-    const path = match[1];
-    const firstSegment = path.split(/[.[]/, 1)[0];
-    if (TOP_LEVEL_KEYS.has(firstSegment)) {
-      return path.replace(/[.,:]$/, '');
-    }
-  }
-  return '';
 }
 
 /** The names of the actions, or `undefined` when a placeholder may hold more */

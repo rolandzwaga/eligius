@@ -10,6 +10,7 @@ import type {
   IResolvedRoute,
   IResolvedTimelineConfiguration,
 } from '@configuration/types.ts';
+import {DetachedDuringAttachError} from '@controllers/helper/detached-during-attach-error.ts';
 import type {
   EventName,
   IEventbus,
@@ -301,6 +302,8 @@ interface IEngineRootReceiver {
  * position source requested fails.
  */
 const TIMELINE_CHANGE_REQUEST_ID = 'timeline-change-request';
+/** `actionId` of the error of a source whose playback failed */
+const PLAYBACK_ID = 'playback';
 
 interface ISignal {
   promise: Promise<void>;
@@ -621,6 +624,21 @@ export class EligiusEngine implements IEligiusEngine {
    * A `navigate()` called meanwhile counts as called while playing.
    */
   private _scheduledStartToken: number | undefined = undefined;
+  /**
+   * The switch that is running, and the play token it was called with. While
+   * it leaves a timeline no source is active; a `navigate()` called meanwhile
+   * counts as called while playing when the switch will resume playback.
+   */
+  private _runningSwitch:
+    | {readonly playToken: number; readonly options: ISwitchOptions}
+    | undefined = undefined;
+  /**
+   * How often the actions of a timeline were brought in line with a position,
+   * per timeline URI. An earlier command that still ends the actions of that
+   * timeline one by one stops when it changes: the later one has decided
+   * which of them stay.
+   */
+  private _reconciliations: Map<string, number> = new Map();
   /** `navigate()` calls that have not settled; see {@link navigationPending} */
   private _pendingNavigations = 0;
   /**
@@ -1182,6 +1200,8 @@ export class EligiusEngine implements IEligiusEngine {
    * timeline actions are then ended, after transport commands called
    * earlier; the returned promise resolves when their end operations have
    * finished, or earlier when a later `seek()` or `stop()` takes over.
+   * Called while `switchTimeline()` or `navigate()` changes the timeline, it
+   * resets the new timeline: that change still completes.
    * A `start()` called after `stop()` waits for it. Errors in end
    * operations are reported through the `error` event, not rethrown.
    */
@@ -1205,9 +1225,29 @@ export class EligiusEngine implements IEligiusEngine {
     this._updateRoute(0, 'stop', 'replace');
     this._frameClock?.request('stop');
 
-    return this._schedule(() =>
-      this._waitUnlessSuperseded(this._endActiveActionsReporting(), token)
-    );
+    return this._schedule(() => {
+      this._resetMovedTimeline();
+      return this._waitUnlessSuperseded(
+        this._endActiveActionsReporting(),
+        token
+      );
+    });
+  }
+
+  /**
+   * The queued part of `stop()`: a command that was still running at the call
+   * (a timeline switch) has moved the timeline since. Resets it as `stop()`
+   * did with the one that was current then, so that the next `start()` begins
+   * at the beginning and starts its actions.
+   */
+  private _resetMovedTimeline(): void {
+    if (this._destroyed || this._lastPosition === -1) {
+      return;
+    }
+    this._activePositionSource?.deactivate();
+    this._lastPosition = -1;
+    this._cancelPendingStarts();
+    this._updateRoute(0, 'stop', 'replace');
   }
 
   /**
@@ -1333,7 +1373,8 @@ export class EligiusEngine implements IEligiusEngine {
    * but a navigation to a route on another timeline leaves it `'stopped'`
    * (the new timeline's source is not activated); a playing engine (or one
    * whose `start()` is still queued) plays on from the route. The play state
-   * is taken when `navigate()` is called; a `start()`, `pause()` or `stop()`
+   * is taken when `navigate()` is called (an engine that is changing to
+   * another timeline, to play on there, is playing); a `start()`, `pause()` or `stop()`
    * called later decides instead. So a navigation
    * called while playing from the end callbacks of a source that then ends
    * on its own (`timelineComplete`, an action at the end) plays on from the
@@ -1419,10 +1460,14 @@ export class EligiusEngine implements IEligiusEngine {
 
     // The play state is decided now, not when the task runs: a source that
     // ends naturally deactivates itself in the callback that may have called
-    // this. A start() still waiting in the queue counts as playing.
+    // this. A start() still waiting in the queue counts as playing, and so
+    // does a switch that will play on once it has left its timeline.
+    const running = this._runningSwitch;
     const playing =
       this.playState === 'playing' ||
-      this._scheduledStartToken === this._playToken;
+      this._scheduledStartToken === this._playToken ||
+      (running !== undefined &&
+        this._mayPlay(running.playToken, running.options));
     const play = options?.play === true;
     const switchOptions: ISwitchOptions = {
       cause: 'navigate',
@@ -1435,10 +1480,9 @@ export class EligiusEngine implements IEligiusEngine {
     };
     const playToken = this._playToken;
     const token = this._bumpPositionToken();
-    // Starts still waiting (including those of a seek this one supersedes)
-    // are replaced by this navigation's reconciliation.
-    this._cancelPendingStarts();
-    // Frames are not held yet, and a natural end keeps showing its
+    // Starts still waiting are not cancelled yet: the navigation may turn out
+    // to be impossible, and then nothing changes. The task cancels them when
+    // it moves the position. Frames are not held yet, and a natural end keeps showing its
     // duration: the hold starts when the task moves the position (seekStart
     // on this timeline, the deactivation of this timeline for another one).
     this._unsettledSeeks++;
@@ -1836,6 +1880,20 @@ export class EligiusEngine implements IEligiusEngine {
     playToken: number,
     options: ISwitchOptions = SWITCH_OPTIONS
   ): Promise<void> {
+    this._runningSwitch = {playToken, options};
+    try {
+      await this._runSwitch(timelineConfig, position, playToken, options);
+    } finally {
+      this._runningSwitch = undefined;
+    }
+  }
+
+  private async _runSwitch(
+    timelineConfig: IResolvedTimelineConfiguration,
+    position: number | undefined,
+    playToken: number,
+    options: ISwitchOptions
+  ): Promise<void> {
     const previousSource = this._activePositionSource;
     if (
       this._destroyed ||
@@ -2190,6 +2248,21 @@ export class EligiusEngine implements IEligiusEngine {
     source.onActivated(() => {
       if (source === this._activePositionSource) {
         this._onFirstFrameCallback();
+      }
+    });
+    source.onInterrupted?.(error => {
+      if (this._destroyed || source !== this._activePositionSource) {
+        return;
+      }
+      if (source.state === 'active') {
+        this.pause();
+      }
+      if (error) {
+        this._reportActionError(
+          {id: PLAYBACK_ID, name: `play('${this._currentTimelineUri}')`},
+          'start',
+          error
+        );
       }
     });
     this._wireTimelineChangeRequests(source);
@@ -2728,12 +2801,19 @@ export class EligiusEngine implements IEligiusEngine {
    * Ends every active action of the given timeline (the current one by
    * default), highest start position first, reporting failures through the
    * `error` event. The returned promise never rejects.
+   *
+   * Stops when a later command reconciles the timeline while the end
+   * operations of an action run: what is still active then belongs there.
    */
   private async _endActiveActionsReporting(
     uri: string = this._currentTimelineUri
   ): Promise<void> {
     const actions = this._getActiveActions(this._getTimelineActionsForUri(uri));
+    const reconciliations = this._reconciliations.get(uri);
     for (const action of actions) {
+      if (this._reconciliations.get(uri) !== reconciliations) {
+        return;
+      }
       await this._runActionMethod(action, 'end');
     }
   }
@@ -2754,7 +2834,8 @@ export class EligiusEngine implements IEligiusEngine {
   /**
    * Calls the start or end of an action that the engine dispatches on its
    * own, routing a failure to the `error` event. The returned promise never
-   * rejects.
+   * rejects. A controller that went away while it was still attaching is no
+   * failure (see {@link DetachedDuringAttachError}).
    *
    * @param context - The run context; timeline actions need none (they are
    * automatic by default) unless a seek asks for the run, init actions get
@@ -2786,6 +2867,9 @@ export class EligiusEngine implements IEligiusEngine {
     phase: TActionPhase,
     cause: unknown
   ) {
+    if (cause instanceof DetachedDuringAttachError) {
+      return;
+    }
     const error = new EngineActionError(action, phase, cause);
     this._emitter.emit('error', error);
     if (this._errorSubscriptions.size === 0) {
@@ -2920,6 +3004,9 @@ export class EligiusEngine implements IEligiusEngine {
     }
 
     const forward = to > from;
+    if (!forward) {
+      this._countReconciliation(this._currentTimelineUri);
+    }
     const low = upperBound(events, forward ? from : to);
     const high = upperBound(events, forward ? to : from);
     if (low === high) {
@@ -3119,6 +3206,7 @@ export class EligiusEngine implements IEligiusEngine {
     position: number,
     bySeek = false
   ): Promise<void> {
+    this._countReconciliation(uri);
     const timelineActions = this._getTimelineActionsForUri(uri);
     const ends = this._getActiveActions(timelineActions).filter(
       action => !coversPosition(action, position)
@@ -3140,6 +3228,11 @@ export class EligiusEngine implements IEligiusEngine {
       }
     }
     return this._runEndsThenSteps(ends, [...skippedEnds, ...starts], bySeek);
+  }
+
+  /** See {@link _reconciliations} */
+  private _countReconciliation(uri: string) {
+    this._reconciliations.set(uri, (this._reconciliations.get(uri) ?? 0) + 1);
   }
 }
 

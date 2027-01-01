@@ -683,6 +683,7 @@ describe('tween vars', () => {
       '@util/dash-to-camel-case.ts',
       '@util/find-closest-names.ts',
       '@util/guards/is-plain-object.ts',
+      '@util/json-path.ts',
     ]);
   });
 });

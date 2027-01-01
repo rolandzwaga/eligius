@@ -16,6 +16,7 @@ import {
   parseExpression,
   type TExpressionNode,
 } from '@operation/helper/parse-expression.ts';
+import {RUN_CONTEXT_KEYS} from '@operation/helper/run-context-keys.ts';
 import type {IOperationMetadata} from '@operation/metadata/types.ts';
 import type {TOperationData} from '@operation/types.ts';
 import {findClosestNames, formatDidYouMean} from '@util/find-closest-names.ts';
@@ -25,6 +26,7 @@ import {
   hasOwnDuration,
 } from '@util/gsap/tween-vars.ts';
 import {isPlainObject} from '@util/guards/is-plain-object.ts';
+import {childPath} from '@util/json-path.ts';
 import {
   type IOperationList,
   isOperationConfiguration,
@@ -86,17 +88,9 @@ type TMetadata = IOperationMetadata<Record<string, unknown>>;
 /**
  * Scope fields the engine uses to run an action. Writing them with `setData`
  * breaks the action; `newIndex` is left out because writing it is the
- * documented way to jump. The run context (`action`, `rootAction`,
- * `automatic`, `runId`, `services`) is read-only in the scopes of `when`
- * and `forEach` blocks, and `setData` refuses to write it at run time.
+ * documented way to jump. `RUN_CONTEXT_KEYS` are the ones `setData` refuses.
  */
 const RESERVED_SCOPE_KEYS: ReadonlySet<string> = new Set([
-  'action',
-  'rootAction',
-  'automatic',
-  'bySeek',
-  'runId',
-  'services',
   'eventbus',
   'operations',
   'currentIndex',
@@ -139,21 +133,6 @@ function isDataPlaceholder(operationData: unknown): boolean {
   return (
     typeof operationData === 'string' && /^(?:config|json):/.test(operationData)
   );
-}
-
-const identifierPattern = /^[A-Za-z_$][\w$]*$/;
-
-/**
- * Appends a key to a JSON path, in the resolver's notation: dots for plain
- * keys, brackets for everything else.
- */
-export function childPath(path: string, key: string | number): string {
-  if (typeof key === 'number') {
-    return `${path}[${key}]`;
-  }
-  return identifierPattern.test(key)
-    ? `${path}.${key}`
-    : `${path}['${key.replace(/'/g, "\\'")}']`;
 }
 
 /**
@@ -315,8 +294,10 @@ export function lintOperationList(
     const data = isPlainObject(operation.operationData)
       ? (operation.operationData as Record<string, unknown>)
       : undefined;
-    const metadata = getOperationMetadata(systemName);
+    // A host operation may replace a built-in one and have other rules
     const isCustom = context.customOperations.has(systemName);
+    const builtInName = isCustom ? undefined : systemName;
+    const metadata = isCustom ? undefined : getOperationMetadata(systemName);
     const hasOwnData = (key: string) =>
       data !== undefined && Object.hasOwn(data, key) && data[key] !== undefined;
     const hasUnknownData = isDataPlaceholder(operation.operationData);
@@ -352,7 +333,7 @@ export function lintOperationList(
         if (typeof value !== 'string' || topKey === undefined) {
           return;
         }
-        if (systemName === 'when' && topKey === 'expression') {
+        if (builtInName === 'when' && topKey === 'expression') {
           return; // lintWhen checks the operands of the expression
         }
         const parsed = getParsedChain(value);
@@ -368,8 +349,11 @@ export function lintOperationList(
           );
           return;
         }
+        if (isCustom) {
+          return; // Which fields it resolves is not known
+        }
         if (!resolvesField(systemName, topKey)) {
-          if (!isCustom && metadata !== undefined) {
+          if (metadata !== undefined) {
             report(
               'W150',
               'warning',
@@ -385,16 +369,16 @@ export function lintOperationList(
       });
     }
 
-    if (systemName === 'when') {
+    if (builtInName === 'when') {
       lintWhen(data, dataPath, report, reportUnknownRead);
     }
-    if (systemName === 'setData') {
+    if (builtInName === 'setData') {
       lintSetData(data, dataPath, report, reportUnknownRead);
     }
-    if (systemName === 'requestAction') {
+    if (builtInName === 'requestAction') {
       lintRequestAction(data, dataPath, context, report);
     }
-    if (systemName === 'navigateToRoute') {
+    if (builtInName === 'navigateToRoute') {
       lintNavigateToRoute(
         data,
         operationPath,
@@ -404,11 +388,10 @@ export function lintOperationList(
         report
       );
     }
-    // A host operation may replace the built-in one and have other rules
-    if (systemName === 'sendMessage' && !isCustom) {
+    if (builtInName === 'sendMessage') {
       lintSendMessage(data, dataPath, context, report);
     }
-    if (systemName === 'runChoreography' && !isCustom) {
+    if (builtInName === 'runChoreography') {
       lintGsapPlacement(systemName, list, operationPath, report);
       if (context.customChoreographies !== undefined) {
         lintChoreographyName(
@@ -419,7 +402,7 @@ export function lintOperationList(
         );
       }
     }
-    if (systemName === 'tween' && !isCustom) {
+    if (builtInName === 'tween') {
       lintGsapPlacement(systemName, list, operationPath, report);
       const mayReceiveTo = !flow.certain || flow.has('to');
       lintTween(list, data, mayReceiveTo, dataPath, report);
@@ -432,12 +415,12 @@ export function lintOperationList(
         );
       }
     }
-    if (systemName === 'getControllerInstance') {
+    if (builtInName === 'getControllerInstance') {
       const name = data?.systemName;
       controller = isLiteralText(name) ? name : undefined;
     }
     if (
-      systemName === 'addControllerToElement' &&
+      builtInName === 'addControllerToElement' &&
       controller === CANVAS_CONTROLLER_NAME &&
       context.customRenderers !== undefined
     ) {
@@ -596,6 +579,17 @@ function lintSetData(
       continue;
     }
     if (
+      root === 'scope' &&
+      rest.length === 1 &&
+      RUN_CONTEXT_KEYS.has(rest[0])
+    ) {
+      report(
+        'E161',
+        'error',
+        path,
+        `setData: '${target}' cannot be written: '${rest[0]}' belongs to the run context, which is read-only. Use $scope.variables.${rest[0]} for your own value.`
+      );
+    } else if (
       root === 'scope' &&
       rest.length === 1 &&
       RESERVED_SCOPE_KEYS.has(rest[0])

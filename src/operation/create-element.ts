@@ -107,8 +107,9 @@ export const createElement: TOperation<
     }
   });
 
-  if (text) {
-    template.text(text);
+  // A resolved text may be the number 0
+  if (text !== undefined && text !== null) {
+    template.text(String(text));
   }
 
   operationData.template = template;

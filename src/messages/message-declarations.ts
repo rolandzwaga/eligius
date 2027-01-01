@@ -1,3 +1,4 @@
+import {ConfigurationPathError} from '@configuration/configuration-path-error.ts';
 import type {
   IMessageDeclaration,
   TMessageArgument,
@@ -33,7 +34,10 @@ export function assertMessages(messages: unknown): void {
     return;
   }
   const fail = (path: string, expected: string): never => {
-    throw new Error(`Invalid configuration at ${path}: expected ${expected}.`);
+    throw new ConfigurationPathError(
+      path,
+      `Invalid configuration at ${path}: expected ${expected}.`
+    );
   };
   if (!isPlainObject(messages)) {
     fail('messages', "an object with 'channel' and 'declarations'");
@@ -59,7 +63,8 @@ export function assertMessages(messages: unknown): void {
     }
     const first = indexes.get(name);
     if (first !== undefined) {
-      throw new Error(
+      throw new ConfigurationPathError(
+        `messages.declarations[${first}].name`,
         `Duplicate message name '${name}' at messages.declarations[${first}].name and ${path}.name. Message names must be unique, rename one of them.`
       );
     }

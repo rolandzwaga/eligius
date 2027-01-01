@@ -8,7 +8,11 @@
  * import jquery / lottie-web.
  *
  * It also has the small, DOM-free rules such tooling needs without the linter
- * and its `ConfigurationResolver`: `findFlowControlProblems` and `findLanguage`.
+ * and its `ConfigurationResolver`: `findFlowControlProblems`, `findLanguage`,
+ * `findClosestNames` (the "did you mean" of the engine), `RESOLVING_FIELDS` and
+ * `isPropertyChain` (which fields of an operation take a property chain, and
+ * what one is), and `splitShortcuts` and `findInvalidKeyName` (the keys of
+ * `KeyboardController`).
  *
  * Importing from the main `eligius` entry evaluates the full engine bundle,
  * which pulls in jquery@4 — and jquery@4 throws `jQuery requires a window with a
@@ -20,10 +24,12 @@ export * as ctrlmetadata from '@controllers/metadata/index.ts';
 export * from '@controllers/metadata/types.ts';
 export * as eventmetadata from '@eventbus/events/metadata/index.ts';
 export * from '@eventbus/events/metadata/types.ts';
+export {RESOLVING_FIELDS} from '@lint/resolving-fields.ts';
 export {
   findLanguage,
   type IConfiguredLanguages,
 } from '@locale/find-language.ts';
+export {isPropertyChain} from '@operation/helper/chain-cache.ts';
 export {
   findFlowControlProblems,
   type IFlowControlProblem,
@@ -35,3 +41,5 @@ export {
   type TParameterJsonType,
 } from '@operation/metadata/parameter-types.ts';
 export * from '@operation/metadata/types.ts';
+export {findClosestNames} from '@util/find-closest-names.ts';
+export {findInvalidKeyName, splitShortcuts} from '@util/key-names.ts';

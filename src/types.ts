@@ -78,6 +78,13 @@ export type EngineEvents = {
    * in `timeline-switch` mode) and that failed is reported here as well,
    * with `actionId` `'timeline-change-request'`, `actionName`
    * `"switchTimeline('<uri>')"` and `phase` `'start'`.
+   *
+   * So is media that fails while it is the current timeline, such as a lost
+   * connection, with `actionId` `'playback'`, `actionName` `"play('<uri>')"`
+   * and `phase` `'start'`. The engine has paused by then.
+   *
+   * A canvas that is removed while its renderer is still being set up is not
+   * reported: the rest of that list of operations does not run.
    */
   error: [error: IEngineActionError];
 

@@ -224,6 +224,10 @@ function describeMediaError(error: MediaError | null | undefined): string {
  * first reports the duration, so the actions up to the end of the media are
  * dispatched before the `'end'` boundary.
  *
+ * `onInterrupted` reports a pause that did not come from the source (the
+ * browser, a media key, another script) and a media error after loading, such
+ * as a lost connection.
+ *
  * `tracks` are caption files the visitor can switch on and off
  * (`ICaptionSource`). A caption file that does not load is reported with
  * `console.warn`; the video plays without it.
@@ -280,6 +284,7 @@ export class VideoPositionSource
   private readonly _containerReadyCallbacks: Array<() => void> = [];
   private _containerReady = false;
   private readonly _pendingSeeks = new Set<(position: number) => void>();
+  private _interruptedCallbacks: Array<(error?: Error) => void> = [];
 
   // ─────────────────────────────────────────────────────────────────────────
   // Constructor
@@ -323,6 +328,7 @@ export class VideoPositionSource
     this._teardown();
     // Drop the consumers' container-ready callbacks
     this._containerReadyCallbacks.length = 0;
+    this._interruptedCallbacks = [];
   }
 
   protected async startTicking(): Promise<void> {
@@ -530,6 +536,26 @@ export class VideoPositionSource
       return;
     }
     this._containerReadyCallbacks.push(callback);
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // IPositionSource Implementation
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Register a callback for a pause that did not come from this source, or a
+   * media error after `init()`.
+   *
+   * @param callback - Receives the error, or nothing for a pause
+   * @returns A function that unregisters the callback
+   */
+  onInterrupted(callback: (error?: Error) => void): () => void {
+    this._interruptedCallbacks.push(callback);
+    return () => {
+      this._interruptedCallbacks = this._interruptedCallbacks.filter(
+        registered => registered !== callback
+      );
+    };
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -785,6 +811,29 @@ export class VideoPositionSource
         this._handleEnded();
       }
     });
+    this._listen(video, 'pause', () => {
+      // The event comes later than the pause: by then the source is not
+      // active any more when it paused the media itself, and the media plays
+      // when it was started again. At the natural end 'ended' follows.
+      if (
+        current() &&
+        this.state === 'active' &&
+        video.paused &&
+        !video.ended
+      ) {
+        this._notifyInterrupted();
+      }
+    });
+    // At the video itself, so not a <source> or a caption file
+    this._listen(video, 'error', () => {
+      if (current() && !this._pendingInit) {
+        this._notifyInterrupted(
+          new Error(
+            `VideoPositionSource: the media stopped (${this._sourceList()})${describeMediaError(video.error)}`
+          )
+        );
+      }
+    });
     const removePlaying = this._listen(video, 'playing', () => {
       removePlaying();
       if (current()) {
@@ -986,6 +1035,12 @@ export class VideoPositionSource
 
     // Nobody awaits this replay, so handle its rejection here
     this._video?.play()?.catch(() => {});
+  }
+
+  private _notifyInterrupted(error?: Error): void {
+    for (const callback of [...this._interruptedCallbacks]) {
+      callback(error);
+    }
   }
 
   /**

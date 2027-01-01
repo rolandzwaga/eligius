@@ -166,4 +166,39 @@ describe('setFormValue', () => {
     // Assert
     expect('value' in operationData).toBe(false);
   });
+
+  describe('with a value for radio buttons and checkboxes', () => {
+    function set(type: string, value: string | number) {
+      document.body.innerHTML = `
+        <input type="${type}" name="n" value="1" checked />
+        <input type="${type}" name="n" value="2" />`;
+      const selectedElement = $('input') as JQuery;
+      applyOperation(setFormValue, {selectedElement, value});
+      return selectedElement
+        .toArray()
+        .map(element => element as HTMLInputElement)
+        .map(({value, checked}) => [value, checked]);
+    }
+
+    test.each([
+      ['radio', '2'],
+      ['radio', 2],
+      ['checkbox', '2'],
+    ])(
+      'given a group of type %s, when the value is %o, then the one with that value is chosen and the values stay',
+      (type, value) => {
+        expect(set(type, value)).toEqual([
+          ['1', false],
+          ['2', true],
+        ]);
+      }
+    );
+
+    test('given a value that no button has, then none is chosen', () => {
+      expect(set('radio', 'x')).toEqual([
+        ['1', false],
+        ['2', false],
+      ]);
+    });
+  });
 });

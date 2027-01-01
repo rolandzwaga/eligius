@@ -225,6 +225,14 @@ export function externalPrefixOf(value: string): TChainPrefix | undefined {
 }
 
 /**
+ * Whether a value is a property chain: a text that starts with
+ * `$operationdata.`, `$globaldata.` or `$scope.`, in any case.
+ */
+export function isPropertyChain(value: unknown): value is string {
+  return typeof value === 'string' && externalPrefixOf(value) !== undefined;
+}
+
+/**
  * The cache is cleared when it grows past this size, so chains built at
  * runtime cannot leak memory.
  */

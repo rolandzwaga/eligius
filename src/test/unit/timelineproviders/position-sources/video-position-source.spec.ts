@@ -900,8 +900,9 @@ describe('VideoPositionSource seeking', () => {
     await expect(pending).resolves.toBe(12);
     const types = tracker.activeOn(video).map(listener => listener.type);
     expect(types).not.toContain('seeked');
-    expect(types).not.toContain('error');
     expect(types).not.toContain('emptied');
+    // Only the one that reports a failure after loading
+    expect(types.filter(type => type === 'error')).toHaveLength(1);
   });
 
   test('given a pending seek, when a source child fires error, then the seek settles', async () => {
@@ -943,7 +944,7 @@ describe('VideoPositionSource seeking', () => {
         .activeOn(video)
         .map(listener => listener.type)
         .sort()
-    ).toEqual(['ended', 'playing', 'timeupdate']);
+    ).toEqual(['ended', 'error', 'pause', 'playing', 'timeupdate']);
   });
 
   test("given a pending seek, when destroy() is called, then the seek resolves with the media's current time", async () => {
@@ -1819,4 +1820,89 @@ describe('VideoPositionSource captions', () => {
       await expect(source.init()).rejects.toThrow(message);
     }
   );
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Interruptions
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('VideoPositionSource interruptions', () => {
+  async function watched(duration?: number) {
+    const {source, video} = await activeSource({duration});
+    const interruptions: (Error | undefined)[] = [];
+    const remove = source.onInterrupted(error => interruptions.push(error));
+    const setPaused = (paused: boolean) =>
+      Object.defineProperty(video, 'paused', {
+        configurable: true,
+        value: paused,
+      });
+    setPaused(false);
+    return {source, video, interruptions, remove, setPaused};
+  }
+
+  test('given active media, when the browser pauses it, then that is an interruption without an error', async () => {
+    const {video, interruptions, setPaused} = await watched();
+
+    setPaused(true);
+    emitMediaEvent(video, 'pause');
+
+    expect(interruptions).toEqual([undefined]);
+  });
+
+  test('given the source suspended, when the pause event arrives, then it is no interruption', async () => {
+    const {source, video, interruptions, setPaused} = await watched();
+
+    source.suspend();
+    setPaused(true);
+    emitMediaEvent(video, 'pause');
+
+    expect(interruptions).toEqual([]);
+  });
+
+  test('given the source suspended and activated at once, when the pause event arrives late, then it is no interruption', async () => {
+    const {source, video, interruptions} = await watched();
+
+    source.suspend();
+    await source.activate();
+    emitMediaEvent(video, 'pause');
+
+    expect(interruptions).toEqual([]);
+  });
+
+  test('given the media reached its end, when the browser pauses it there, then it is no interruption', async () => {
+    const {video, interruptions, setPaused} = await watched(10);
+
+    Object.defineProperty(video, 'ended', {configurable: true, value: true});
+    setPaused(true);
+    emitMediaEvent(video, 'pause');
+    emitMediaEvent(video, 'ended');
+
+    expect(interruptions).toEqual([]);
+  });
+
+  test.each(['active', 'suspended'])(
+    'given %s media that was loaded, when it fails, then that is an interruption with the error',
+    async state => {
+      const {source, video, interruptions} = await watched();
+      if (state === 'suspended') {
+        source.suspend();
+      }
+
+      setMediaProperty(video, 'error', {code: 2, message: 'lost'});
+      emitMediaEvent(video, 'error');
+
+      expect(interruptions.map(error => error?.message)).toEqual([
+        'VideoPositionSource: the media stopped (video.mp4): lost',
+      ]);
+    }
+  );
+
+  test('given a removed callback, when the media fails, then it is not called', async () => {
+    const {video, interruptions, remove} = await watched();
+
+    remove();
+    emitMediaEvent(video, 'error');
+
+    expect(interruptions).toEqual([]);
+  });
 });

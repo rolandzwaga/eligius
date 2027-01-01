@@ -218,12 +218,29 @@ describe<ModifyDimensionsSuiteContext>('modifyDimensions', () => {
   });
 });
 
+describe('modifyDimensions with decimals', () => {
+  test.each([
+    ['*0.5', {width: 100, height: 150}],
+    ['/0.5', {width: 400, height: 600}],
+    ['+10.5', {width: 210.5, height: 310.5}],
+    ['-10.5', {width: 189.5, height: 289.5}],
+    ['*1.5h', {width: 200, height: 450}],
+    ['-12.5%', {width: 175, height: 262.5}],
+    ['+0.5h|w[ar=2-1]', {width: 601, height: 300.5}],
+  ])('given modifier %s, then the decimals count', (modifier, expected) => {
+    expect(modifyDimensions({width: 200, height: 300}, modifier)).toEqual(
+      expected
+    );
+  });
+});
+
 describe('modifyDimensions invalid modifiers', () => {
   const dimensions = {width: 200, height: 300};
 
   test.each([
     ['x100', "unknown operator 'x', expected one of + - / *"],
     ['+abc', 'the amount is not a number'],
+    ['+Infinity', 'the amount is not a number'],
     [
       '+0|w[8-1]',
       "ratio modifier 'w[8-1]' must look like 'h[ar=8-1]' or 'w[ar=8-1]'",

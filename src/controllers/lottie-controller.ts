@@ -171,6 +171,8 @@ export class LottieController extends BaseController<ILottieControllerMetadata> 
    */
   labelData: Record<string, Record<string, string>> = {};
   animationItem: ILottieAnimationItem | null = null;
+  /** The last frame of the whole animation */
+  private _naturalEnd = 0;
   serializedData: string | null = null;
   /**
    * @deprecated Never used: see `iefallback`. Will be removed in the next
@@ -341,7 +343,7 @@ export class LottieController extends BaseController<ILottieControllerMetadata> 
 
     if (this.freezePosition > -1 && !this.operationData?.loop) {
       const endPosition =
-        this.endPosition > -1 ? this.endPosition : animationItem.timeCompleted;
+        this.endPosition > -1 ? this.endPosition : this._naturalEnd;
       animationItem.addEventListener('complete', () => {
         animationItem.destroy();
         if (this.animationItem === animationItem) {
@@ -418,6 +420,8 @@ export class LottieController extends BaseController<ILottieControllerMetadata> 
 
     this.animationItem = this._lottie.loadAnimation(animationSettings);
 
+    // Playing a segment changes `timeCompleted` to the end of that segment
+    this._naturalEnd = this.animationItem.timeCompleted;
     if (this.freezePosition > -1) {
       this.animationItem.playSegments([0, this.freezePosition], true);
     }

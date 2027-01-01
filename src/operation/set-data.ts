@@ -12,6 +12,7 @@ import {
   findDeclaringScope,
   resolveExternalPropertyChain,
 } from '@operation/helper/resolve-external-property-chain.ts';
+import {RUN_CONTEXT_KEYS} from '@operation/helper/run-context-keys.ts';
 import type {
   IOperationScope,
   TOperation,
@@ -85,19 +86,6 @@ interface IParsedTarget {
   /** A forbidden segment anywhere in the target, including the written property */
   forbiddenSegment: string | undefined;
 }
-
-/**
- * Scope fields set by the action that runs the operations: who started the
- * run and with which services. Read-only for configuration.
- */
-const RUN_CONTEXT_KEYS: ReadonlySet<string> = new Set([
-  'action',
-  'rootAction',
-  'automatic',
-  'bySeek',
-  'runId',
-  'services',
-]);
 
 const MAX_CACHED_TARGETS = 2000;
 const parsedTargets = new Map<string, IParsedTarget>();

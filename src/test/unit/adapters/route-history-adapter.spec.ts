@@ -64,7 +64,7 @@ function createFakeEngine(
 }
 
 type TFakeWindow = EventTarget & {
-  location: {hash: string};
+  location: {hash: string; readonly href: string};
   history: {
     state: unknown;
     length: number;
@@ -79,20 +79,28 @@ type TFakeWindow = EventTarget & {
  * A fake window whose history writes the hash like a browser, without
  * firing events. Its timers are the (faked) global ones.
  */
+const PAGE = 'http://localhost/talks/one.html?lang=en';
+const hashOf = (url: string) => new URL(url).hash;
+
 function createFakeWindow(hash = ''): TFakeWindow {
   const target = new EventTarget();
-  const location = {hash};
+  const location = {
+    hash,
+    get href() {
+      return PAGE + this.hash;
+    },
+  };
   const history = {
     state: {page: 'existing'} as unknown,
     length: 1,
     pushState: vi.fn((state: unknown, _unused: string, url: string) => {
       history.state = state;
       history.length += 1;
-      location.hash = url;
+      location.hash = hashOf(url);
     }),
     replaceState: vi.fn((state: unknown, _unused: string, url: string) => {
       history.state = state;
-      location.hash = url;
+      location.hash = hashOf(url);
     }),
   };
   return Object.assign(target, {
@@ -175,7 +183,11 @@ describe('RouteHistoryAdapter outgoing writes', () => {
 
     // then
     expect(win.history.pushState).toHaveBeenCalledTimes(1);
-    expect(win.history.pushState).toHaveBeenCalledWith(null, '', '#/chapter-2');
+    expect(win.history.pushState).toHaveBeenCalledWith(
+      null,
+      '',
+      `${PAGE}#/chapter-2`
+    );
     expect(win.history.replaceState).not.toHaveBeenCalled();
     expect(win.location.hash).toBe('#/chapter-2');
   });
@@ -193,7 +205,7 @@ describe('RouteHistoryAdapter outgoing writes', () => {
     expect(win.history.replaceState).toHaveBeenCalledWith(
       state,
       '',
-      '#/chapter-2'
+      `${PAGE}#/chapter-2`
     );
     expect(win.history.pushState).not.toHaveBeenCalled();
   });
@@ -212,6 +224,26 @@ describe('RouteHistoryAdapter outgoing writes', () => {
     expect(win.history.pushState).not.toHaveBeenCalled();
     expect(win.history.replaceState).not.toHaveBeenCalled();
     expect(win.location.hash).toBe('');
+  });
+
+  test('given a page with a <base> element, when a route changes, then only the hash of the address changes', () => {
+    const base = document.createElement('base');
+    base.href = 'http://localhost/assets/';
+    document.head.append(base);
+    const before = window.location.pathname;
+    try {
+      const engine = createFakeEngine();
+      const adapter = createAdapter(engine, window);
+      adapter.connect();
+      engine.emit('routeChange', chapter2, intro, 'navigate', 'push');
+      adapter.disconnect();
+
+      expect(window.location.pathname).toBe(before);
+      expect(window.location.hash).toBe('#/chapter-2');
+    } finally {
+      base.remove();
+      window.history.replaceState(null, '', before);
+    }
   });
 
   test("given location.hash '#/chapter-2', when routeChange(chapter-2, ..., 'navigate', 'push') fires, then nothing is written", () => {
@@ -259,7 +291,7 @@ describe('RouteHistoryAdapter outgoing writes', () => {
     expect(win.history.replaceState).toHaveBeenLastCalledWith(
       expect.anything(),
       '',
-      '#/r9'
+      `${PAGE}#/r9`
     );
     expect(win.location.hash).toBe('#/r9');
     expect(win.history.pushState).not.toHaveBeenCalled();
@@ -331,16 +363,16 @@ describe('RouteHistoryAdapter outgoing writes', () => {
     const writes: string[] = [];
     win.history.replaceState.mockImplementation(
       (state: unknown, _unused: string, url: string) => {
-        writes.push(`replace ${url}`);
+        writes.push(`replace ${hashOf(url)}`);
         win.history.state = state;
-        win.location.hash = url;
+        win.location.hash = hashOf(url);
       }
     );
     win.history.pushState.mockImplementation(
       (state: unknown, _unused: string, url: string) => {
-        writes.push(`push ${url}`);
+        writes.push(`push ${hashOf(url)}`);
         win.history.state = state;
-        win.location.hash = url;
+        win.location.hash = hashOf(url);
       }
     );
 
@@ -455,7 +487,7 @@ describe('RouteHistoryAdapter outgoing writes', () => {
     expect(win.history.pushState).toHaveBeenCalledWith(
       null,
       '',
-      '#!/chapter-2'
+      `${PAGE}#!/chapter-2`
     );
     expect(() => createAdapter(engine, win, {prefix: 'x/'})).toThrow(
       /prefix 'x\/' must start with '#'/
@@ -672,7 +704,7 @@ describe('RouteHistoryAdapter deep link on initialized', () => {
     expect(win.history.replaceState).toHaveBeenCalledWith(
       expect.anything(),
       '',
-      '#/intro'
+      `${PAGE}#/intro`
     );
     expect(engine.navigate).toHaveBeenCalledTimes(1);
     expect(engine.navigate).toHaveBeenCalledWith('intro', {history: 'none'});
@@ -723,7 +755,7 @@ describe('RouteHistoryAdapter deep link on initialized', () => {
     expect(win.history.replaceState).toHaveBeenCalledWith(
       expect.anything(),
       '',
-      '#/intro'
+      `${PAGE}#/intro`
     );
     expect(engine.navigate).not.toHaveBeenCalled();
     expect(win.history.pushState).not.toHaveBeenCalled();
@@ -791,7 +823,7 @@ describe('RouteHistoryAdapter deep link on initialized', () => {
     expect(win.history.replaceState).toHaveBeenCalledWith(
       expect.anything(),
       '',
-      '#/intro'
+      `${PAGE}#/intro`
     );
     expect(win.history.pushState).not.toHaveBeenCalled();
   });
@@ -1176,7 +1208,7 @@ describe('RouteHistoryAdapter Back, Forward and edited hashes', () => {
     expect(win.history.replaceState).toHaveBeenCalledWith(
       expect.anything(),
       '',
-      '#/chapter-2'
+      `${PAGE}#/chapter-2`
     );
     expect(win.location.hash).toBe('#/chapter-2');
     expect(engine.navigate).not.toHaveBeenCalled();
@@ -1288,7 +1320,7 @@ describe('RouteHistoryAdapter Back, Forward and edited hashes', () => {
     expect(win.history.replaceState).toHaveBeenCalledWith(
       expect.anything(),
       '',
-      '#/chapter-2'
+      `${PAGE}#/chapter-2`
     );
     expect(win.location.hash).toBe('#/chapter-2');
     expect(win.history.pushState).not.toHaveBeenCalled();

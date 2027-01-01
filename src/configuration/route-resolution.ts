@@ -1,6 +1,7 @@
 // DOM-free: this module is reachable from ConfigurationResolver, and so from
 // eligius/lint. It imports types and DOM-free helpers only.
 import type {ITimelineAction} from '@action/types.ts';
+import {ConfigurationPathError} from '@configuration/configuration-path-error.ts';
 import type {
   IResolvedRoute,
   IResolvedTimelineConfiguration,
@@ -35,25 +36,29 @@ export function assertRouteShapes(routes: unknown): void {
     return;
   }
   if (!Array.isArray(routes)) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      'routes',
       `Invalid configuration at routes: expected an array of routes, got ${describeValue(routes)}. The list itself cannot be a json: or config: placeholder; placeholders are only supported inside a route.`
     );
   }
   routes.forEach((route: unknown, index) => {
     const path = `routes[${index}]`;
     if (!isPlainObject(route)) {
-      throw new Error(
+      throw new ConfigurationPathError(
+        path,
         `Invalid configuration at ${path}: expected a route object {name, timelineUri, action or position}, got ${describeValue(route)}.`
       );
     }
     const {name} = route;
     if (!isString(name)) {
-      throw new Error(
+      throw new ConfigurationPathError(
+        `${path}.name`,
         `Invalid configuration at ${path}.name: expected a route name, got ${describeValue(name)}. ${ROUTE_NAME_RULE}`
       );
     }
     if (!ROUTE_NAME_PATTERN.test(name)) {
-      throw new Error(
+      throw new ConfigurationPathError(
+        `${path}.name`,
         `Invalid configuration at ${path}.name: '${name}' is not a valid route name. ${ROUTE_NAME_RULE}`
       );
     }
@@ -103,7 +108,8 @@ export function resolveRoutes(
 
     const firstIndex = indexByName.get(name);
     if (firstIndex !== undefined) {
-      throw new Error(
+      throw new ConfigurationPathError(
+        `routes[${firstIndex}].name`,
         `Duplicate route name '${name}' at routes[${firstIndex}].name and ${path}.name. Route names must be unique, rename one of them.`
       );
     }
@@ -122,7 +128,8 @@ export function resolveRoutes(
       // assertRouteShapes made every name a string
       const sharedName = (routes as Record<string, unknown>[])[sharedIndex]
         .name as string;
-      throw new Error(
+      throw new ConfigurationPathError(
+        path,
         `Invalid configuration at ${path}: route '${name}' lies at position ${position} on timeline '${timeline.uri}', like route '${sharedName}' at routes[${sharedIndex}]. Two routes on one timeline cannot share a position; remove one of them or move it.`
       );
     }
@@ -143,7 +150,8 @@ export function resolveRoutes(
     }
     if (menu !== undefined) {
       if (typeof menu !== 'boolean') {
-        throw new Error(
+        throw new ConfigurationPathError(
+          `${path}.menu`,
           `Invalid configuration at ${path}.menu: expected true or false, got ${describeValue(menu)}.`
         );
       }
@@ -155,7 +163,8 @@ export function resolveRoutes(
 
 function assertString(value: unknown, path: string): string {
   if (!isString(value)) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      path,
       `Invalid configuration at ${path}: expected a string, got ${describeValue(value)}.`
     );
   }
@@ -168,7 +177,8 @@ function findTimeline(
   path: string
 ): IResolvedTimelineConfiguration {
   if (!isString(timelineUri)) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      `${path}.timelineUri`,
       `Invalid configuration at ${path}.timelineUri: expected the uri of a timeline, got ${describeValue(timelineUri)}.`
     );
   }
@@ -177,7 +187,8 @@ function findTimeline(
     const didYouMean = formatDidYouMean(
       findClosestNames(timelineUri, [...timelinesByUri.keys()])
     );
-    throw new Error(
+    throw new ConfigurationPathError(
+      `${path}.timelineUri`,
       `Invalid configuration at ${path}.timelineUri: no timeline has uri '${timelineUri}'. ${
         didYouMean || 'Use the uri of one of the timelines.'
       }`
@@ -195,7 +206,8 @@ function resolvePosition(
   const hasAction = route.action !== undefined;
   const hasPosition = route.position !== undefined;
   if (hasAction === hasPosition) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      path,
       `Invalid configuration at ${path}: route '${name}' has ${
         hasAction
           ? 'both an action and a position'
@@ -221,7 +233,8 @@ function resolvePosition(
     !Number.isFinite(position) ||
     position < 0
   ) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      `${path}.position`,
       `Invalid configuration at ${path}.position: expected a number of seconds >= 0, got ${describeValue(position)}.`
     );
   }
@@ -240,7 +253,8 @@ function findRouteAction(
   path: string
 ): ITimelineAction {
   if (!isString(actionName)) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      path,
       `Invalid configuration at ${path}: expected the name of a timeline action, got ${describeValue(actionName)}.`
     );
   }
@@ -254,21 +268,24 @@ function findRouteAction(
     const didYouMean = formatDidYouMean(
       findClosestNames(actionName, knownNames)
     );
-    throw new Error(
+    throw new ConfigurationPathError(
+      path,
       `Invalid configuration at ${path}: no timeline action named '${actionName}' on timeline '${timeline.uri}'. ${
         didYouMean || 'Check the spelling, or route to a position instead.'
       }`
     );
   }
   if (matches.length > 1) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      path,
       `Invalid configuration at ${path}: the name '${actionName}' is ambiguous, ${matches.length} timeline actions on timeline '${timeline.uri}' have it. Rename the actions so the name is unique, or route to a position instead.`
     );
   }
   const [action] = matches;
   const {start, end} = action.duration;
   if (start === end) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      path,
       `Invalid configuration at ${path}: timeline action '${actionName}' on timeline '${timeline.uri}' has zero length (start and end are both ${start}), so a seek to its start never starts it. Give the action an end after its start, or route to a position instead.`
     );
   }
@@ -290,7 +307,8 @@ function assertWithinDuration(
     Number.isFinite(timeline.duration) &&
     position > timeline.duration
   ) {
-    throw new Error(
+    throw new ConfigurationPathError(
+      path,
       `Invalid configuration at ${path}: ${subject} past the end of timeline '${timeline.uri}' (duration ${timeline.duration}).`
     );
   }

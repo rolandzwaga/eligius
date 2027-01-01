@@ -1,5 +1,7 @@
 import {BaseController} from '@controllers/base-controller.ts';
+import {PLAYBACK_EVENTS, readPlayback} from '@controllers/helper/playback.ts';
 import type {IEventbus} from '@eventbus/types.ts';
+import type {IEngineServices} from '@/engine-services.ts';
 
 export interface IProgressbarControllerOperationData {
   /**
@@ -15,7 +17,8 @@ export interface IProgressbarControllerOperationData {
 /**
  * This controller renders a progressbar that displays the progress of the current timeline in the given selected element.
  *
- * The current progress as a percentage is rendered in the given text element.
+ * The current progress as a percentage is rendered in the given text element. Both follow the
+ * timeline while it plays, and after a seek, a stop and a switch to another timeline.
  */
 export class ProgressbarController extends BaseController<IProgressbarControllerOperationData> {
   /**
@@ -29,7 +32,6 @@ export class ProgressbarController extends BaseController<IProgressbarController
   selectedElement: JQuery | null = null;
   textElement: JQuery | null = null;
   duration: number = 0;
-  private _eventbus: IEventbus | null = null;
   /** The inline pointer-events value attach() replaced, restored on detach */
   private _previousPointerEvents: string | null = null;
   /** The last width and text written, so unchanged values are not rewritten */
@@ -42,15 +44,13 @@ export class ProgressbarController extends BaseController<IProgressbarController
     this.textElement = operationData.textElement;
   }
 
-  attach(eventbus: IEventbus) {
+  attach(eventbus: IEventbus, services: IEngineServices) {
     this.beginAttach(eventbus);
-    this.addListener(eventbus, 'timeline-time', this._positionUpdateHandler);
-    this.addListener(eventbus, 'timeline-duration', this._durationHandler);
-
-    this._eventbus = eventbus;
-    // Read the current duration once; later changes (for example a timeline
-    // switch) arrive through 'timeline-duration'.
-    this._refreshDuration();
+    const refresh = () => this._show(eventbus, services);
+    for (const eventName of PLAYBACK_EVENTS) {
+      this.addListener(eventbus, eventName, refresh);
+    }
+    refresh();
 
     if (this.selectedElement) {
       this._previousPointerEvents =
@@ -62,7 +62,12 @@ export class ProgressbarController extends BaseController<IProgressbarController
     const container = this.selectedElement?.parent();
 
     if (container) {
-      const clickHandler = this._clickHandler.bind(this, eventbus, container);
+      const clickHandler = this._clickHandler.bind(
+        this,
+        eventbus,
+        services,
+        container
+      );
       container.on('click', clickHandler);
       this.eventListeners.push(() => container.off('click', clickHandler));
     }
@@ -70,7 +75,6 @@ export class ProgressbarController extends BaseController<IProgressbarController
 
   detach(eventbus: IEventbus) {
     super.detach(eventbus);
-    this._eventbus = null;
     if (this._previousPointerEvents !== null) {
       this.selectedElement?.css('pointer-events', this._previousPointerEvents);
       this._previousPointerEvents = null;
@@ -79,31 +83,16 @@ export class ProgressbarController extends BaseController<IProgressbarController
     this._renderedText = null;
   }
 
-  /**
-   * Requests the duration of the active timeline.
-   */
-  private _refreshDuration() {
-    this.duration =
-      this._eventbus?.request<number>('timeline-duration-request') ??
-      this.duration;
-  }
-
-  /**
-   * Stores the duration the engine reports when a timeline starts, which
-   * changes when the engine switches timelines.
-   */
-  private _durationHandler(getDuration: (() => number) | undefined) {
-    const duration = getDuration?.();
-    if (typeof duration === 'number' && Number.isFinite(duration)) {
-      this.duration = duration;
-    }
-  }
-
-  private _positionUpdateHandler(position: number) {
-    if (!(this.duration > 0)) {
+  /** Shows the progress at this moment */
+  private _show(eventbus: IEventbus, services: IEngineServices) {
+    const {position, duration} = readPlayback(eventbus, services);
+    this.duration = duration;
+    if (duration === 0 && this._renderedWidth === null) {
+      // Nothing to show yet
       return;
     }
-    const percentage = clamp((100 / this.duration) * position, 0, 100);
+    const percentage =
+      duration === 0 ? 0 : clamp((100 / duration) * position, 0, 100);
     // 'timeline-time' arrives once per position source update (every 100 ms
     // tick for RafPositionSource, every 'timeupdate' for video), not every
     // display frame; display-rate updates would subscribe through
@@ -121,20 +110,26 @@ export class ProgressbarController extends BaseController<IProgressbarController
     }
   }
 
-  private _clickHandler(eventbus: IEventbus, container: JQuery, event: any) {
+  private _clickHandler(
+    eventbus: IEventbus,
+    services: IEngineServices,
+    container: JQuery,
+    event: any
+  ) {
     // Measure against the container the handler is bound to, not event.target,
     // which may be a child such as the text element
     const rect = (
       container[0] as HTMLElement | undefined
     )?.getBoundingClientRect();
-    if (!rect || !(rect.width > 0) || !(this.duration > 0)) {
+    const {duration} = readPlayback(eventbus, services);
+    if (!rect || !(rect.width > 0) || duration === 0) {
       return;
     }
 
     const x = event.clientX - rect.left; //x position within the container.
 
     const percentage = clamp((100 / rect.width) * x, 0, 100);
-    const position = (this.duration / 100) * percentage;
+    const position = (duration / 100) * percentage;
 
     // Round to the 0.1s action precision
     eventbus.broadcast('timeline-seek-request', [

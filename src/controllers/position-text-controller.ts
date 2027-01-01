@@ -1,5 +1,5 @@
 import {BaseController} from '@controllers/base-controller.ts';
-import {readPlayback} from '@controllers/helper/playback.ts';
+import {PLAYBACK_EVENTS, readPlayback} from '@controllers/helper/playback.ts';
 import {
   assertTimeFormat,
   formatTime,
@@ -33,14 +33,7 @@ export interface IPositionTextControllerOperationData {
 
 const DEFAULT_FORMAT = '{{position}}';
 
-const POSITION_EVENTS = [
-  'timeline-time',
-  'timeline-seeked',
-  'timeline-stop',
-  'timeline-duration',
-  'timeline-current-timeline-change',
-  'language-change',
-] as const;
+const POSITION_EVENTS = [...PLAYBACK_EVENTS, 'language-change'] as const;
 
 /**
  * Writes the position of the timeline in the selected element, as text, and

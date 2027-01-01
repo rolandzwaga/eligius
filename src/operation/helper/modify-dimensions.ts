@@ -152,6 +152,8 @@ function invalidModifier(modifier: string, reason: string) {
  * For example, this modifier '+100h|w[ar=8-1]' will modifiy the dimensions like this:
  * it will add a value of 100 to the height and modify the width by a ration of 8 to 1 relative to the height.
  *
+ * The amount may have decimals: '*0.5' halves both sides.
+ *
  * @param dimensions
  * @param modifier
  * @throws When the operator is not one of + - / *, the amount is not a number, or the ratio
@@ -174,13 +176,12 @@ export function modifyDimensions(dimensions: IDimensions, modifier: string) {
   }
   const [suffix, endIdx, isPercent] = _getModifierSuffix(modifier);
 
-  const value = parseInt(
+  const value = Number.parseFloat(
     suffix !== null
       ? modifier.substring(1, modifier.length - (endIdx - 1))
-      : modifier.substring(1),
-    10
+      : modifier.substring(1)
   );
-  if (Number.isNaN(value)) {
+  if (!Number.isFinite(value)) {
     throw invalidModifier(fullModifier, 'the amount is not a number');
   }
 
