@@ -60,6 +60,12 @@ describe('getShapeFromProperty', () => {
     expect(shapeOf(type)).toEqual(shape);
   });
 
+  test('given any value, then it is not taken for an object', () => {
+    expect(shapeOf('any')).toBe('any');
+    expect(shapeOf('unknown')).toBe('any');
+    expect(shapeOf('any', '/** @type=ParameterType:string */')).toBeUndefined();
+  });
+
   test('given a type that has itself in it, then it ends', () => {
     const more = 'interface INode { name: string; children: INode[] }';
     expect(shapeOf('INode', '', more)).toEqual({

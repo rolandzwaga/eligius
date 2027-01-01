@@ -10,7 +10,8 @@ const SHAPE_TAG = 'shape';
 
 /**
  * What is known of the fields of an object, or of the items of a list, that the
- * property takes or gives. Undefined when that is no more than its type says.
+ * property takes or gives; `any` when it can be any value. Undefined when that is
+ * no more than its type says.
  *
  * @param property
  * @returns
@@ -19,9 +20,8 @@ const SHAPE_TAG = 'shape';
 export function getShapeFromProperty(
   property: PropertySignature
 ): TValueShape | undefined {
-  const named = property
-    .getJsDocs()
-    .flatMap(doc => doc.getTags())
+  const tags = property.getJsDocs().flatMap(doc => doc.getTags());
+  const named = tags
     .find(tag => tag.getTagName() === SHAPE_TAG)
     ?.getCommentText()
     ?.replace(/^=/, '')
@@ -30,7 +30,13 @@ export function getShapeFromProperty(
     const shape = property.getSourceFile().getInterfaceOrThrow(named).getType();
     return toShape(shape, property, []);
   }
-  const shape = toShape(property.getType(), property, []);
+  // The metadata calls it an object, while it can be a text or a number too.
+  // A `@type` tag says more than that.
+  const type = property.getType();
+  if (type.isAny() || type.isUnknown()) {
+    return tags.some(tag => tag.getTagName() === 'type') ? undefined : 'any';
+  }
+  const shape = toShape(type, property, []);
   return typeof shape === 'object' &&
     !('anyOf' in shape) &&
     !('values' in shape)

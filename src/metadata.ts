@@ -12,6 +12,7 @@
  * `findClosestNames` (the "did you mean" of the engine), `RESOLVING_FIELDS` and
  * `isPropertyChain` (which fields of an operation take a property chain, and
  * what one is), `findTweenProblems` (what is refused in the vars of a `tween`),
+ * `findDataTargetProblem` (what `setData` cannot write),
  * and `splitShortcuts` and `findInvalidKeyName` (the keys of
  * `KeyboardController`).
  *
@@ -31,6 +32,10 @@ export {
   type IConfiguredLanguages,
 } from '@locale/find-language.ts';
 export {isPropertyChain} from '@operation/helper/chain-cache.ts';
+export {
+  findDataTargetProblem,
+  type IDataTargetProblem,
+} from '@operation/helper/data-targets.ts';
 export {
   findFlowControlProblems,
   type IFlowControlProblem,
