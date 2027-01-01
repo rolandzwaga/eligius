@@ -11,7 +11,9 @@
  * and its `ConfigurationResolver`: `findFlowControlProblems`, `findLanguage`,
  * `findClosestNames` (the "did you mean" of the engine), `RESOLVING_FIELDS` and
  * `isPropertyChain` (which fields of an operation take a property chain, and
- * what one is), and `splitShortcuts` and `findInvalidKeyName` (the keys of
+ * what one is), `findTweenProblems` (what is refused in the vars of a `tween`),
+ * `findDataTargetProblem` (what `setData` cannot write),
+ * and `splitShortcuts` and `findInvalidKeyName` (the keys of
  * `KeyboardController`).
  *
  * Importing from the main `eligius` entry evaluates the full engine bundle,
@@ -31,6 +33,10 @@ export {
 } from '@locale/find-language.ts';
 export {isPropertyChain} from '@operation/helper/chain-cache.ts';
 export {
+  findDataTargetProblem,
+  type IDataTargetProblem,
+} from '@operation/helper/data-targets.ts';
+export {
   findFlowControlProblems,
   type IFlowControlProblem,
 } from '@operation/helper/flow-control-structure.ts';
@@ -42,4 +48,9 @@ export {
 } from '@operation/metadata/parameter-types.ts';
 export * from '@operation/metadata/types.ts';
 export {findClosestNames} from '@util/find-closest-names.ts';
+export {
+  findTweenProblems,
+  type ITweenCheckOptions,
+  type ITweenVarsProblem,
+} from '@util/gsap/tween-vars.ts';
 export {findInvalidKeyName, splitShortcuts} from '@util/key-names.ts';

@@ -7,24 +7,17 @@ import {
   findArgumentsProblem,
   unknownMessage,
 } from '@messages/message-declarations.ts';
-import {
-  findForbiddenSegment,
-  getParsedChain,
-} from '@operation/helper/chain-cache.ts';
+import {getParsedChain} from '@operation/helper/chain-cache.ts';
+import {findDataTargetProblem} from '@operation/helper/data-targets.ts';
 import {findFlowControlProblems} from '@operation/helper/flow-control-structure.ts';
 import {
   parseExpression,
   type TExpressionNode,
 } from '@operation/helper/parse-expression.ts';
-import {RUN_CONTEXT_KEYS} from '@operation/helper/run-context-keys.ts';
 import type {IOperationMetadata} from '@operation/metadata/types.ts';
 import type {TOperationData} from '@operation/types.ts';
 import {findClosestNames, formatDidYouMean} from '@util/find-closest-names.ts';
-import {
-  findMisplacedTiming,
-  findTweenVarsProblems,
-  hasOwnDuration,
-} from '@util/gsap/tween-vars.ts';
+import {findTweenProblems} from '@util/gsap/tween-vars.ts';
 import {isPlainObject} from '@util/guards/is-plain-object.ts';
 import {childPath} from '@util/json-path.ts';
 import {
@@ -84,25 +77,6 @@ export const CANVAS_CONTROLLER_NAME = 'CanvasController';
 
 type TOperation = IOperationConfiguration<TOperationData>;
 type TMetadata = IOperationMetadata<Record<string, unknown>>;
-
-/**
- * Scope fields the engine uses to run an action. Writing them with `setData`
- * breaks the action; `newIndex` is left out because writing it is the
- * documented way to jump. `RUN_CONTEXT_KEYS` are the ones `setData` refuses.
- */
-const RESERVED_SCOPE_KEYS: ReadonlySet<string> = new Set([
-  'eventbus',
-  'operations',
-  'currentIndex',
-  'parent',
-  'owner',
-  'loopIndex',
-  'loopLength',
-  'loopStartIndex',
-  'loopEndIndex',
-]);
-
-const DATA_TARGETS = ['scope', 'operationdata', 'globaldata'];
 
 /** A string the resolver replaces, possibly with an object */
 const PLACEHOLDER_PATTERN = /^(?:config|json|template):/;
@@ -556,53 +530,19 @@ function lintSetData(
   }
   for (const target of Object.keys(properties)) {
     const path = childPath(childPath(dataPath, 'properties'), target);
-    const segments = target.split('.');
-    const root = segments[0].toLowerCase().substring(1);
-    if (!segments[0].startsWith('$') || !DATA_TARGETS.includes(root)) {
+    const problem = findDataTargetProblem(target);
+    if (problem) {
       report(
-        'E160',
-        'error',
+        problem.code,
+        problem.severity,
         path,
-        `setData: unrecognized target '${target}'; a target starts with $scope, $operationdata or $globaldata.`
+        `setData: ${problem.message}`
       );
       continue;
     }
-    const rest = segments.slice(1);
-    const forbidden = findForbiddenSegment(rest);
-    if (forbidden !== undefined) {
-      report(
-        'E140',
-        'error',
-        path,
-        `setData: property chain '${target}' contains forbidden segment '${forbidden}'. Property chains may not contain __proto__, prototype or constructor.`
-      );
-      continue;
-    }
-    if (
-      root === 'scope' &&
-      rest.length === 1 &&
-      RUN_CONTEXT_KEYS.has(rest[0])
-    ) {
-      report(
-        'E161',
-        'error',
-        path,
-        `setData: '${target}' cannot be written: '${rest[0]}' belongs to the run context, which is read-only. Use $scope.variables.${rest[0]} for your own value.`
-      );
-    } else if (
-      root === 'scope' &&
-      rest.length === 1 &&
-      RESERVED_SCOPE_KEYS.has(rest[0])
-    ) {
-      report(
-        'W160',
-        'warning',
-        path,
-        `setData: '${target}' overwrites '${rest[0]}', which the engine uses to run the action. Use $scope.variables.${rest[0]} for your own value.`
-      );
-    }
-    if (root === 'operationdata' && rest.length > 1) {
-      reportUnknownRead(target, rest[0], path);
+    const [root, head, ...rest] = target.split('.');
+    if (root.toLowerCase() === '$operationdata' && rest.length > 0) {
+      reportUnknownRead(target, head, path);
     }
   }
 }
@@ -817,61 +757,23 @@ function lintTween(
   dataPath: string,
   report: TReport
 ): void {
-  for (const key of ['from', 'to']) {
-    const vars = data?.[key];
-    if (
-      vars === undefined ||
-      (typeof vars === 'string' && !isLiteralText(vars))
-    ) {
-      continue;
-    }
-    for (const {path, message} of findTweenVarsProblems(vars, key)) {
-      // The path starts with `from` or `to`, as in the message at run time
-      report(
-        'E341',
-        'error',
-        `${dataPath}.${path}`,
-        `tween: ${path}: ${message}`
-      );
-    }
-  }
-  if (data?.to !== undefined) {
-    for (const {path, message} of findMisplacedTiming(data.from)) {
-      report(
-        'E341',
-        'error',
-        `${dataPath}.${path}`,
-        `tween: ${path}: ${message}`
-      );
-    }
-  }
-
-  const timingKey = data?.to === undefined ? 'from' : 'to';
-  const timing = data?.[timingKey];
-  if (
+  const needsDuration =
     list.openEnded &&
     list.key === 'startOperations' &&
-    (timingKey === 'to' || !mayReceiveTo) &&
-    isPlainObject(timing) &&
-    !hasOwnDuration(timing) &&
-    !mayHoldDurations(timing.keyframes)
-  ) {
+    (data?.to !== undefined || !mayReceiveTo);
+  const problems = findTweenProblems(data ?? {}, {
+    needsDuration,
+    isUnknown: value => typeof value === 'string' && !isLiteralText(value),
+  });
+  for (const {path, message} of problems) {
+    // The path starts with `from` or `to`, as in the message at run time
     report(
       'E341',
       'error',
-      childPath(dataPath, timingKey),
-      `tween: the action has no end, so the tween needs a ${timingKey}.duration in seconds`
+      `${dataPath}.${path}`,
+      `tween: ${path}: ${message}`
     );
   }
-}
-
-/** A string can be a property chain to keyframes that have durations */
-function mayHoldDurations(keyframes: unknown): boolean {
-  return (
-    typeof keyframes === 'string' ||
-    (Array.isArray(keyframes) &&
-      keyframes.some(frame => typeof frame === 'string'))
-  );
 }
 
 function lintCanvasRenderer(

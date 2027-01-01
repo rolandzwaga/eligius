@@ -1518,7 +1518,7 @@ describe('lintConfiguration', () => {
 
           expect(diagnostic.path).toBe(`${OPS}[1].operationData.${key}`);
           expect(diagnostic.message).toBe(
-            `tween: the action has no end, so the tween needs a ${key}.duration in seconds`
+            `tween: ${key}: the action has no end, so the tween needs a ${key}.duration in seconds`
           );
         }
       );

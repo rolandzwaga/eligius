@@ -17,6 +17,19 @@ import {
 } from '@util/gsap/tween-vars.ts';
 import type {IGsapCore} from '@util/gsap/types.ts';
 
+/** The settings among the vars of a tween; every other key is a property to animate */
+export interface ITweenVars {
+  duration?: number;
+  delay?: number;
+  ease?: string;
+  repeat?: number;
+  repeatDelay?: number;
+  yoyo?: boolean;
+  stagger?: number | Record<string, unknown>;
+  keyframes?: unknown[] | Record<string, unknown>;
+  [property: string]: unknown;
+}
+
 export interface ITweenOperationData {
   /**
    * @dependency
@@ -28,6 +41,7 @@ export interface ITweenOperationData {
    * `delay`, `ease`, ...) go here.
    *
    * @type=ParameterType:object
+   * @shape=ITweenVars
    * @erased
    */
   from?: Record<string, unknown>;
@@ -36,6 +50,7 @@ export interface ITweenOperationData {
    * `delay`, `ease`, ...).
    *
    * @type=ParameterType:object
+   * @shape=ITweenVars
    * @erased
    */
   to?: Record<string, unknown>;

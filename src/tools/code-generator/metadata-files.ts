@@ -20,6 +20,7 @@ import {
   saveGeneratedFiles,
   toOperationDataType,
 } from './shared.ts';
+import {getShapeFromProperty} from './value-shape.ts';
 
 type TDataType = TypeAliasDeclaration | InterfaceDeclaration;
 
@@ -203,9 +204,10 @@ const toProperties = (properties: PropertySignature[]): string =>
 const toProperty = (property: PropertySignature): string => {
   const tag = getTag(property.getJsDocs());
   const typeTag = tag('type');
+  const shape = getShapeFromProperty(property);
 
   return `${property.getName()}: {
-        ${typeTag ? getTypeFromTag(typeTag) : getTypeFromProperty(property)}${tag('required') ? ',\nrequired: true' : ''}${tag('erased') ? ',\nerased: true' : ''}
+        ${typeTag ? getTypeFromTag(typeTag) : getTypeFromProperty(property)}${shape ? `,\nshape: ${JSON.stringify(shape)}` : ''}${tag('required') ? ',\nrequired: true' : ''}${tag('erased') ? ',\nerased: true' : ''}
     }`;
 };
 
