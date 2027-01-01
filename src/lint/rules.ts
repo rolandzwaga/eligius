@@ -20,11 +20,7 @@ import {RUN_CONTEXT_KEYS} from '@operation/helper/run-context-keys.ts';
 import type {IOperationMetadata} from '@operation/metadata/types.ts';
 import type {TOperationData} from '@operation/types.ts';
 import {findClosestNames, formatDidYouMean} from '@util/find-closest-names.ts';
-import {
-  findMisplacedTiming,
-  findTweenVarsProblems,
-  hasOwnDuration,
-} from '@util/gsap/tween-vars.ts';
+import {findTweenProblems} from '@util/gsap/tween-vars.ts';
 import {isPlainObject} from '@util/guards/is-plain-object.ts';
 import {childPath} from '@util/json-path.ts';
 import {
@@ -817,61 +813,23 @@ function lintTween(
   dataPath: string,
   report: TReport
 ): void {
-  for (const key of ['from', 'to']) {
-    const vars = data?.[key];
-    if (
-      vars === undefined ||
-      (typeof vars === 'string' && !isLiteralText(vars))
-    ) {
-      continue;
-    }
-    for (const {path, message} of findTweenVarsProblems(vars, key)) {
-      // The path starts with `from` or `to`, as in the message at run time
-      report(
-        'E341',
-        'error',
-        `${dataPath}.${path}`,
-        `tween: ${path}: ${message}`
-      );
-    }
-  }
-  if (data?.to !== undefined) {
-    for (const {path, message} of findMisplacedTiming(data.from)) {
-      report(
-        'E341',
-        'error',
-        `${dataPath}.${path}`,
-        `tween: ${path}: ${message}`
-      );
-    }
-  }
-
-  const timingKey = data?.to === undefined ? 'from' : 'to';
-  const timing = data?.[timingKey];
-  if (
+  const needsDuration =
     list.openEnded &&
     list.key === 'startOperations' &&
-    (timingKey === 'to' || !mayReceiveTo) &&
-    isPlainObject(timing) &&
-    !hasOwnDuration(timing) &&
-    !mayHoldDurations(timing.keyframes)
-  ) {
+    (data?.to !== undefined || !mayReceiveTo);
+  const problems = findTweenProblems(data ?? {}, {
+    needsDuration,
+    isUnknown: value => typeof value === 'string' && !isLiteralText(value),
+  });
+  for (const {path, message} of problems) {
+    // The path starts with `from` or `to`, as in the message at run time
     report(
       'E341',
       'error',
-      childPath(dataPath, timingKey),
-      `tween: the action has no end, so the tween needs a ${timingKey}.duration in seconds`
+      `${dataPath}.${path}`,
+      `tween: ${path}: ${message}`
     );
   }
-}
-
-/** A string can be a property chain to keyframes that have durations */
-function mayHoldDurations(keyframes: unknown): boolean {
-  return (
-    typeof keyframes === 'string' ||
-    (Array.isArray(keyframes) &&
-      keyframes.some(frame => typeof frame === 'string'))
-  );
 }
 
 function lintCanvasRenderer(

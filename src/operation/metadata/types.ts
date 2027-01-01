@@ -12,19 +12,55 @@ export type THasDescription = {
   description?: string;
 };
 
+/**
+ * What is in a value of a configuration: in the object or the list that an
+ * operation takes, or that it leaves in the operation data.
+ *
+ * - `values`: one of these texts or numbers
+ * - `fields`: an object with these fields; with `open` it may have others too
+ * - `valuesOf`: an object with any names, of which each value has this shape
+ * - `items`: a list, of which each item has this shape
+ * - `anyOf`: one of these
+ */
+export type TValueShape =
+  | 'any'
+  | 'string'
+  | 'number'
+  | 'boolean'
+  | {readonly values: readonly (string | number)[]}
+  | {
+      readonly fields: Readonly<Record<string, TFieldShape>>;
+      readonly open?: true;
+    }
+  | {readonly valuesOf: TValueShape}
+  | {readonly items: TValueShape}
+  | {readonly anyOf: readonly TValueShape[]};
+
+export type TFieldShape = {
+  readonly shape: TValueShape;
+  readonly optional?: true;
+};
+
+export type THasShape = {
+  /** What is in the object or the list, when the types of Eligius say it */
+  shape?: TValueShape;
+};
+
 export type TComplexPropertyMetadata = {
   type: TConstantParametersTypes[] | TParameterTypes | TParameterTypesDelimited;
   defaultValue?: unknown;
 } & THasRequired &
   THasErased &
-  THasDescription;
+  THasDescription &
+  THasShape;
 
 export type TArrayProperyMetadata = {
   type: 'ParameterType:array';
   itemType: TParameterTypes;
 } & THasRequired &
   THasErased &
-  THasDescription;
+  THasDescription &
+  THasShape;
 
 export type TConstantParametersTypes = {
   value: string;

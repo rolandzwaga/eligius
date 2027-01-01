@@ -1,5 +1,13 @@
 # Change Log
 
+## 4.16.0 (unreleased)
+
+### Added
+
+- The metadata of an operation or controller says what is in an object or a list, when Eligius knows it: `shape`, for tools that check a configuration. `getElementDimensions` leaves `{width, height}`, a rule of `validateForm` has `required`, `minLength`, `maxLength`, `pattern` and `email`, and the vars of a `tween` have timing settings of a certain type next to any property to animate.
+
+- `eligius/metadata` exports `findTweenProblems`: what a `tween` refuses in its `from` and `to`, as `eligius/lint` reports it.
+
 ## 4.15.0 (2027-01-01)
 
 ### Changed

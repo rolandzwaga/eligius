@@ -197,6 +197,58 @@ export function findTweenVarsProblems(
   return problems;
 }
 
+/** What is known of the place of a tween, for {@link findTweenProblems} */
+export interface ITweenCheckOptions {
+  /** True when the action of the tween has no end */
+  needsDuration?: boolean;
+  /** Whether a value is only known at run time, such as a property chain */
+  isUnknown?: (value: unknown) => boolean;
+}
+
+/**
+ * Reports everything in the settings of one `tween` that is refused whatever
+ * element it animates: the vars ({@link findTweenVarsProblems}), timing
+ * settings in `from` when there is a `to`, and a missing `duration`.
+ *
+ * @param data - The `from` and `to` of the operation data
+ * @param options
+ * @returns The problems, each with a path that starts with `from` or `to`
+ */
+export function findTweenProblems(
+  data: {from?: unknown; to?: unknown},
+  {needsDuration = false, isUnknown = () => false}: ITweenCheckOptions = {}
+): ITweenVarsProblem[] {
+  const problems = (['from', 'to'] as const)
+    .filter(key => data[key] !== undefined && !isUnknown(data[key]))
+    .flatMap(key => findTweenVarsProblems(data[key], key));
+  if (data.to !== undefined) {
+    problems.push(...findMisplacedTiming(data.from));
+  }
+  const timingKey = data.to === undefined ? 'from' : 'to';
+  const timing = data[timingKey];
+  if (
+    needsDuration &&
+    isPlainObject(timing) &&
+    !hasOwnDuration(timing) &&
+    !mayHoldDurations(timing.keyframes)
+  ) {
+    problems.push({
+      path: timingKey,
+      message: `the action has no end, so the tween needs a ${timingKey}.duration in seconds`,
+    });
+  }
+  return problems;
+}
+
+/** A string can be a property chain to keyframes that have durations */
+function mayHoldDurations(keyframes: unknown): boolean {
+  return (
+    typeof keyframes === 'string' ||
+    (Array.isArray(keyframes) &&
+      keyframes.some(frame => typeof frame === 'string'))
+  );
+}
+
 /**
  * Checks tween vars against the elements they will animate and returns a copy
  * that GSAP may change.
