@@ -2,7 +2,7 @@ import {
   findInvalidKeyName,
   shortcutId,
   splitShortcuts,
-} from '@util/keyboard-input-registry.ts';
+} from '@util/key-names.ts';
 import {describe, expect, test} from 'vitest';
 
 describe('keyboard-input-registry', () => {

@@ -1,8 +1,8 @@
 import {getCurrentOperationName} from '@operation/helper/assert-safe-property-chain.ts';
 import {
   assertParsedChainSafe,
-  externalPrefixOf,
   getParsedChain,
+  isPropertyChain,
   walkChain,
 } from '@operation/helper/chain-cache.ts';
 import {deepCopy} from '@operation/helper/deep-copy.ts';
@@ -118,7 +118,7 @@ export function findRootScope(scope: IOperationScope): IOperationScope {
 export function isExternalProperty(
   value: ExternalProperty | Record<string, any>
 ): value is ExternalProperty {
-  return typeof value === 'string' && externalPrefixOf(value) !== undefined;
+  return isPropertyChain(value);
 }
 
 export type ExternalProperty =

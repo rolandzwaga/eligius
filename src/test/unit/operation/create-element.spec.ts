@@ -381,4 +381,18 @@ describe('createElement with hostile names and values', () => {
       '<button title="" tabindex="0" aria-expanded="false"></button>'
     );
   });
+
+  test.each([
+    [0, '<span>0</span>'],
+    ['', '<span></span>'],
+    [undefined, '<span></span>'],
+    [null, '<span></span>'],
+  ])('given the text %s, then the element is %s', (text, html) => {
+    const result = applyOperation(createElement, {
+      elementName: 'span',
+      text,
+    } as any);
+
+    expect(result.template[0].outerHTML).toBe(html);
+  });
 });

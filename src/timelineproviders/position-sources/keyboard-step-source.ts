@@ -1,9 +1,9 @@
 import {BasePositionSource} from '@timelineproviders/position-sources/base-position-source.ts';
 import type {ISeekable} from '@timelineproviders/types.ts';
+import {shortcutId} from '@util/key-names.ts';
 import {
   isClaimedByController,
   isSliderKeyPress,
-  shortcutId,
 } from '@util/keyboard-input-registry.ts';
 import hotkeys from 'hotkeys-js';
 

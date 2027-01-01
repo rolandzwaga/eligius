@@ -1,6 +1,7 @@
 import dashToCamelCase from '@util/dash-to-camel-case.ts';
 import {findClosestNames, formatDidYouMean} from '@util/find-closest-names.ts';
 import {isPlainObject} from '@util/guards/is-plain-object.ts';
+import {childPath} from '@util/json-path.ts';
 import {getCssPropertyGroups} from './css-property-groups.ts';
 
 // The linter uses this module too: keep it free of gsap, jquery, operation and
@@ -158,7 +159,6 @@ const TIME_KEYS: Partial<Record<TVarsContext, ReadonlySet<string>>> = {
 };
 
 const EVENT_KEY_PATTERN = /^on/i;
-const IDENTIFIER_PATTERN = /^[A-Za-z_$][\w$]*$/;
 const KEYFRAME_PERCENTAGE_PATTERN = /^\d+(\.\d+)?%?$/;
 /** The vendor prefixes that browsers also expose in lower camel case */
 const LOWER_CASE_PREFIX_PATTERN = /^(?:webkit|moz)(?=[A-Z])/;
@@ -794,14 +794,4 @@ function addPropertyGroups(
 
 function refusal(path: string, message: string): Error {
   return new Error(`${path}: ${message}`);
-}
-
-/** The path notation of the configuration resolver and the linter */
-export function childPath(path: string, key: string | number): string {
-  if (typeof key === 'number') {
-    return `${path}[${key}]`;
-  }
-  return IDENTIFIER_PATTERN.test(key)
-    ? `${path}.${key}`
-    : `${path}['${key.replace(/'/g, "\\'")}']`;
 }

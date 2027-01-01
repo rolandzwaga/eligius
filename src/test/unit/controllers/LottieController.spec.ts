@@ -21,13 +21,19 @@ const lottieMock = vi.hoisted(() => {
     stop: vi.fn(),
     pause: vi.fn(),
     goToAndStop: vi.fn(),
-    playSegments: vi.fn(),
+    // Like lottie-web: the end of the segment becomes the end
+    playSegments: vi.fn(([, end]: [number, number]) => {
+      mockAnimationItem.timeCompleted = end;
+    }),
     addEventListener: vi.fn(),
     timeCompleted: 100,
   };
 
   const MockLottie = {
-    loadAnimation: vi.fn(() => mockAnimationItem),
+    loadAnimation: vi.fn(() => {
+      mockAnimationItem.timeCompleted = 100;
+      return mockAnimationItem;
+    }),
   };
 
   return {
@@ -559,7 +565,7 @@ describe('LottieController', () => {
 
       controller.detach(mockEventbus);
 
-      // timeCompleted of the mocked animation item is 100
+      // the mocked animation has 100 frames
       expect(playSegmentsSpy).toHaveBeenCalledWith([10, 100], true);
       expect(destroySpy).not.toHaveBeenCalled();
 

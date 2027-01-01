@@ -18,8 +18,8 @@ export interface ISetFormValueOperationData {
  *
  * Handles different input types appropriately:
  * - Text inputs, textareas, selects: sets value directly
- * - Checkboxes: sets checked property for boolean values
- * - Radio buttons: sets checked property for boolean values
+ * - Checkboxes and radio buttons: a boolean checks or unchecks all of them; any other value
+ *   checks the ones that have it as their `value` and unchecks the others
  * - Number inputs: converts to string
  *
  * @example
@@ -34,6 +34,12 @@ export interface ISetFormValueOperationData {
  * // Set checkbox checked state
  * const result = setFormValue({selectedElement: $checkbox, value: true});
  * // Checkbox is now checked
+ * ```
+ *
+ * @example
+ * ```typescript
+ * // Choose one button of a radio group
+ * const result = setFormValue({selectedElement: $('input[name=size]'), value: 'large'});
  * ```
  *
  * @category Form
@@ -56,8 +62,11 @@ export const setFormValue: TOperation<
   ) {
     selectedElement.prop('checked', value);
   } else {
-    // Handle all other inputs with val()
-    selectedElement.val(value as any);
+    // For a checkbox or a radio button, a list chooses by value and a plain
+    // value would overwrite the value of the button
+    const checkables = selectedElement.filter(':checkbox, :radio');
+    checkables.val([String(value)]);
+    selectedElement.not(checkables).val(value as any);
   }
 
   removeProperties(operationData, 'value');

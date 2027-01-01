@@ -210,14 +210,11 @@ describe<MemoryTestContext>('Memory Leak Detection', () => {
 
     // test: Perform 1000 attach/detach cycles
     for (let i = 0; i < 1000; i++) {
-      controller.attach(context.eventbus);
+      controller.attach(context.eventbus, createMockServices());
 
-      // ProgressbarController registers 3 listeners:
-      // 1. timeline-time via addListener (eventbus listener)
-      // 2. timeline-duration via addListener (eventbus listener)
-      // 3. jQuery click handler via manual push to eventListeners array
+      // The five events of PLAYBACK_EVENTS, and the click on the container
       const removersBefore = (controller as any).eventListeners.length;
-      expect(removersBefore).toBe(3);
+      expect(removersBefore).toBe(6);
 
       controller.detach(context.eventbus);
       const removersAfter = (controller as any).eventListeners.length;
@@ -227,10 +224,10 @@ describe<MemoryTestContext>('Memory Leak Detection', () => {
     }
 
     // expect: All registered listeners were properly removed
-    // Note: attachCount only counts eventbus.on calls (2 per cycle)
-    // detachCount includes both eventbus listeners + jQuery click handler (3 per cycle)
-    expect(attachCount).toBe(2000); // 2 eventbus listeners per cycle
-    expect(detachCount).toBe(3000); // 3 total listeners per cycle
+    // Note: attachCount only counts eventbus.on calls (5 per cycle)
+    // detachCount includes both eventbus listeners + jQuery click handler (6 per cycle)
+    expect(attachCount).toBe(5000); // 5 eventbus listeners per cycle
+    expect(detachCount).toBe(6000); // 6 total listeners per cycle
 
     console.log(
       `ProgressbarController: ${detachCount} listeners (eventbus + jQuery) attached and removed over 1000 cycles`

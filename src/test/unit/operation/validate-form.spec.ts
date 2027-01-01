@@ -306,4 +306,49 @@ describe('validateForm', () => {
       expect(result.isValid).toBe(false);
     });
   });
+
+  describe('fields without a value, and fields that are not validated', () => {
+    const validate = (html: string, rules: any) => {
+      document.body.innerHTML = `<form>${html}</form>`;
+      return applyOperation(validateForm, {
+        selectedElement: $('form') as JQuery,
+        validationRules: {f: rules},
+      }).validationErrors;
+    };
+
+    test.each([{email: true}, {minLength: 3}, {pattern: '^a'}])(
+      'given an empty field and only the rule %o, then it is valid',
+      rules => {
+        expect(validate('<input name="f" value="" />', rules)).toEqual({});
+      }
+    );
+
+    test('given an empty field and a rule with required, then it is required', () => {
+      expect(
+        validate('<input name="f" value="" />', {email: true, required: true})
+      ).toEqual({f: 'This field is required'});
+    });
+
+    test('given a field of spaces, then the rules apply', () => {
+      expect(validate('<input name="f" value="  " />', {email: true})).toEqual({
+        f: 'Must be a valid email address',
+      });
+    });
+
+    test('given a select multiple without a choice and minLength, then it is valid', () => {
+      expect(
+        validate('<select multiple name="f"><option>a</option></select>', {
+          minLength: 2,
+        })
+      ).toEqual({});
+    });
+
+    test.each([
+      '<input name="f" value="" disabled />',
+      '<fieldset disabled><input name="f" value="" /></fieldset>',
+      '<input type="radio" name="f" value="a" disabled />',
+    ])('given %s, then required does not apply', html => {
+      expect(validate(html, {required: true})).toEqual({});
+    });
+  });
 });

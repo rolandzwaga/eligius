@@ -14,9 +14,9 @@ import {
   createChoreographyLayer,
   nameChoreographyErrors,
 } from '@util/gsap/tween-layer.ts';
-import {childPath} from '@util/gsap/tween-vars.ts';
 import type {TChoreographyClass} from '@util/gsap/types.ts';
 import {isPlainObject} from '@util/guards/is-plain-object.ts';
+import {childPath} from '@util/json-path.ts';
 
 export interface IRunChoreographyOperationData {
   /**

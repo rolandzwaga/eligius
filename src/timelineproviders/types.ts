@@ -194,6 +194,20 @@ export interface IPositionSource {
    * @returns A function that unregisters the callback. The built-in implementations always return one; custom implementations written for earlier versions may return nothing, so callers must handle `undefined`.
    */
   onActivated(callback: () => void): (() => void) | void;
+
+  /**
+   * Register a callback for playback that stopped outside the source: the
+   * browser or the user paused the media, or the media failed.
+   *
+   * Optional; only a source that plays something it does not fully control
+   * needs it. The engine then pauses, and reports `error` through its
+   * `error` event. Not called for a stop that the source itself asked for,
+   * nor at the natural end.
+   *
+   * @param callback - Function receiving the failure, or nothing for a pause
+   * @returns A function that unregisters the callback
+   */
+  onInterrupted?(callback: (error?: Error) => void): () => void;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

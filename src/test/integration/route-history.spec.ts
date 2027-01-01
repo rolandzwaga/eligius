@@ -132,6 +132,9 @@ function traverseTo(hash: string) {
   window.dispatchEvent(new PopStateEvent('popstate', {state: null}));
 }
 
+const hashOf = (url: unknown) =>
+  new URL(String(url), window.location.href).hash;
+
 describe('Route history (integration)', () => {
   let now: number;
   let factories: EngineFactory[];
@@ -421,11 +424,11 @@ describe('Route history (integration)', () => {
     const replaceState = history.replaceState.bind(history);
     const pushState = history.pushState.bind(history);
     vi.spyOn(history, 'replaceState').mockImplementation((state, _, url) => {
-      writes.push(`replace ${url}`);
+      writes.push(`replace ${hashOf(url)}`);
       replaceState(state, '', url);
     });
     vi.spyOn(history, 'pushState').mockImplementation((state, _, url) => {
-      writes.push(`push ${url}`);
+      writes.push(`push ${hashOf(url)}`);
       pushState(state, '', url);
     });
 
@@ -499,13 +502,13 @@ describe('Route history (integration)', () => {
     const replaceState = history.replaceState.bind(history);
     const pushState = history.pushState.bind(history);
     vi.spyOn(history, 'replaceState').mockImplementation((state, _, url) => {
-      writes.push(`replace ${url}`);
+      writes.push(`replace ${hashOf(url)}`);
       replaceState(state, '', url);
     });
     const push = vi
       .spyOn(history, 'pushState')
       .mockImplementation((state, _, url) => {
-        writes.push(`push ${url}`);
+        writes.push(`push ${hashOf(url)}`);
         pushState(state, '', url);
       });
     await engine.start();

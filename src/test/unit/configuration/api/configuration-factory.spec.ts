@@ -1263,4 +1263,30 @@ describe('ConfigurationFactory.createEventAction event names', () => {
     expect(Object.hasOwn(eventAction, 'eventName')).toBe(false);
     expect(Object.hasOwn(eventAction, 'eventTopic')).toBe(false);
   });
+
+  describe('getConfiguration with a callback', () => {
+    test('given a callback that returns a changed version, then the result has the change and is a copy', () => {
+      const factory = new ConfigurationFactory().init('en-US');
+
+      const result = factory.getConfiguration(c => ({
+        ...c,
+        containerSelector: '#new',
+      }));
+
+      expect(result.containerSelector).toBe('#new');
+      result.containerSelector = '#other';
+      expect(factory.getConfiguration().containerSelector).toBe('#new');
+    });
+
+    test('given a callback that returns nothing, then the configuration stays as it is', () => {
+      const factory = new ConfigurationFactory().init('en-US');
+      factory.setContainerSelector('#old');
+
+      const result = factory.getConfiguration(c => {
+        c.containerSelector = '#new';
+      });
+
+      expect(result.containerSelector).toBe('#old');
+    });
+  });
 });

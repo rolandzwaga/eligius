@@ -1,12 +1,11 @@
 import type {IEventbus, TEventbusRemover} from '@eventbus/types.ts';
+import {shortcutId, splitShortcuts} from '@util/key-names.ts';
 import {
   handlesKeyPress,
   type IKeyboardParticipant,
   isClaimedByController,
   joinKeyboardRegistry,
   pressedShortcutId,
-  shortcutId,
-  splitShortcuts,
 } from '@util/keyboard-input-registry.ts';
 import hotkeys, {type HotkeysEvent} from 'hotkeys-js';
 import type {

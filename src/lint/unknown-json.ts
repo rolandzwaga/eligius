@@ -4,11 +4,11 @@ import type {ILintOptions} from './types.ts';
 
 type TPathSegment = string | number;
 
-const segmentPattern = /([A-Za-z_$][\w$]*)|\[(\d+)\]|\['([^']*)'\]/g;
+const segmentPattern = /([A-Za-z_$][\w$]*)|\[(\d+)\]|\['((?:\\'|[^'])*)'\]/g;
 
 function parsePath(path: string): TPathSegment[] {
   return [...path.matchAll(segmentPattern)].map(([, key, index, quoted]) =>
-    index === undefined ? (key ?? quoted) : Number(index)
+    index === undefined ? (key ?? quoted.replaceAll("\\'", "'")) : Number(index)
   );
 }
 

@@ -473,7 +473,76 @@ describe('lintConfiguration', () => {
     });
   });
 
-  describe('setData targets (E160, W160)', () => {
+  describe('the path of a resolver error', () => {
+    test('given a placeholder under a key that is no identifier, when linted, then the path has the whole key', () => {
+      const configuration = withTimelineAction([
+        op('setElementAttributes', {
+          attributes: {"data-it's": 'template:nope'},
+        }),
+      ]);
+
+      const diagnostic = only(
+        lintConfiguration(configuration, {templates: []}),
+        'E001'
+      );
+
+      expect(diagnostic.path).toBe(
+        `${OPS}[0].operationData.attributes['data-it\\'s']`
+      );
+      expect(diagnostic.message).toContain(` at ${diagnostic.path}`);
+    });
+
+    test.each([
+      ['timelines', 'timelines[0]'],
+      ['actions', 'actions[0]'],
+      ['initActions', 'initActions[0]'],
+      ['eventActions', 'eventActions[0]'],
+    ])(
+      'given a null entry in %s, when linted, then it is named',
+      (key, path) => {
+        const configuration = {...withTimelineAction([]), [key]: [null]};
+
+        expect(only(lintConfiguration(configuration), 'E001')).toMatchObject({
+          path,
+          message: `Invalid configuration at ${path}: expected an object, got null.`,
+        });
+      }
+    );
+
+    test('given a null entry in a list of operations, when linted, then it is named', () => {
+      const configuration = withTimelineAction([null as never]);
+
+      expect(only(lintConfiguration(configuration), 'E001').path).toBe(
+        `${OPS}[0]`
+      );
+    });
+  });
+
+  describe('a custom operation with the name of a built-in one', () => {
+    test.each([
+      ['broadcastEvent', {eventArgs: ['$operationdata.nothing']}],
+      ['setData', {properties: {plain: 1}}],
+      ['when', {expression: '1 ='}],
+      ['calc', {operator: 'nope'}],
+      ['setElementContent', {text: '$operationdata.nothing'}],
+    ])(
+      'given %s, when linted, then the rules of the built-in one do not apply',
+      (name, data) => {
+        const operations =
+          name === 'when'
+            ? [op(name, data), op('endWhen', {})]
+            : [op(name, data)];
+        const configuration = withTimelineAction(operations);
+
+        expect(lintConfiguration(configuration)).not.toEqual([]);
+        expect(
+          lintConfiguration(configuration, {customOperations: [name]})
+        ).toEqual([]);
+      }
+    );
+  });
+
+  describe('setData targets (E160, E161, W160)', () => {
     test('given unrecognized target roots, when linted, then each is E160 at its key', () => {
       const diagnostics = lintConfiguration(
         withTimelineAction([
@@ -520,7 +589,7 @@ describe('lintConfiguration', () => {
       'runId',
       'services',
     ])(
-      "given the run context field '$scope.%s' as target, when linted, then W160 is reported",
+      "given the run context field '$scope.%s' as target, when linted, then E161 is reported",
       field => {
         const diagnostics = lintConfiguration(
           withTimelineAction([
@@ -529,10 +598,10 @@ describe('lintConfiguration', () => {
         );
         expect(diagnostics).toEqual([
           {
-            code: 'W160',
-            severity: 'warning',
+            code: 'E161',
+            severity: 'error',
             path: `${OPS}[0].operationData.properties['$scope.${field}']`,
-            message: `setData: '$scope.${field}' overwrites '${field}', which the engine uses to run the action. Use $scope.variables.${field} for your own value.`,
+            message: `setData: '$scope.${field}' cannot be written: '${field}' belongs to the run context, which is read-only. Use $scope.variables.${field} for your own value.`,
           },
         ]);
       }

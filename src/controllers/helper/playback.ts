@@ -14,6 +14,15 @@ export interface IPlayback {
   readonly duration: number;
 }
 
+/** The events after which the position or the duration may be another one */
+export const PLAYBACK_EVENTS = [
+  'timeline-time',
+  'timeline-seeked',
+  'timeline-stop',
+  'timeline-duration',
+  'timeline-current-timeline-change',
+] as const;
+
 /**
  * Reads the play state, position and duration of the current timeline.
  *

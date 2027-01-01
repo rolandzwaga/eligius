@@ -1,466 +1,225 @@
-import {ProgressbarController} from '@controllers/progressbar-controller.js';
-import type {IEventbus} from '@eventbus/types.js';
-import {createMockEventbus} from '@test/fixtures/eventbus-factory.js';
-import {createMockJQueryElement} from '@test/fixtures/jquery-factory.js';
-import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {ProgressbarController} from '@controllers/progressbar-controller.ts';
+import {createPlayback} from '@test/fixtures/playback-factory.ts';
+import $ from 'jquery';
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+
+type TPlayback = ReturnType<typeof createPlayback>;
 
 describe('ProgressbarController', () => {
   let controller: ProgressbarController;
-  let mockEventbus: IEventbus;
-  let mockSelectedElement: any;
-  let mockTextElement: any;
-  let mockParentElement: any;
+  let container: HTMLElement;
+  let bar: HTMLElement;
+  let label: HTMLElement;
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    document.body.innerHTML =
+      '<div id="container"><div id="bar"></div><span id="label"></span></div>';
+    container = document.getElementById('container') as HTMLElement;
+    bar = document.getElementById('bar') as HTMLElement;
+    label = document.getElementById('label') as HTMLElement;
+    container.getBoundingClientRect = () => ({left: 0, width: 500}) as DOMRect;
     controller = new ProgressbarController();
-    mockEventbus = createMockEventbus();
-    mockSelectedElement = createMockJQueryElement();
-    mockTextElement = createMockJQueryElement();
-    mockParentElement = createMockJQueryElement();
-
-    // Setup parent() to return mockParentElement
-    mockSelectedElement.parent = vi.fn().mockReturnValue(mockParentElement);
+    controller.init({selectedElement: $(bar), textElement: $(label)});
   });
 
-  describe('init', () => {
-    it('should initialize with selected and text elements', () => {
-      const operationData = {
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      };
-
-      controller.init(operationData);
-
-      expect(controller.selectedElement).toBe(mockSelectedElement);
-      expect(controller.textElement).toBe(mockTextElement);
-    });
+  afterEach(() => {
+    document.body.innerHTML = '';
   });
 
-  describe('attach', () => {
-    it('should register TIME event listener', () => {
-      const operationData = {
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      };
+  function attach(initial: Parameters<typeof createPlayback>[0] = {}) {
+    const engine = createPlayback(initial);
+    controller.attach(engine.eventbus, engine.services);
+    return engine;
+  }
 
-      controller.init(operationData);
-      controller.attach(mockEventbus);
+  /** Moves the timeline and tells it, as the engine does */
+  function report({playback, eventbus}: TPlayback, position: number) {
+    playback.position = position;
+    eventbus.broadcast('timeline-time', [position]);
+  }
 
-      expect(mockEventbus.on).toHaveBeenCalledWith(
-        'timeline-time',
-        expect.any(Function)
-      );
-    });
+  const click = (clientX: number, target: HTMLElement = container) =>
+    target.dispatchEvent(new MouseEvent('click', {clientX, bubbles: true}));
 
-    it('should request duration from eventbus', () => {
-      const operationData = {
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      };
+  const shown = () => [bar.style.width, label.textContent];
 
-      // Mock request to provide duration
-      (mockEventbus.request as any).mockImplementation((eventName: string) => {
-        if (eventName === 'timeline-duration-request') {
-          return 100; // Set duration to 100 seconds
-        }
-        return undefined;
-      });
+  test('given init, then operationData holds the configured elements', () => {
+    expect(controller.operationData?.selectedElement[0]).toBe(bar);
+    expect(controller.operationData?.textElement[0]).toBe(label);
+  });
 
-      controller.init(operationData);
-      controller.attach(mockEventbus);
+  describe('the progress', () => {
+    test('given a timeline of 100 s, when it reports a position, then the width and the text follow it', () => {
+      const engine = attach();
 
-      expect(mockEventbus.request).toHaveBeenCalledWith(
-        'timeline-duration-request'
-      );
+      report(engine, 75.25);
+
+      expect(shown()).toEqual(['75.3%', '75%']);
       expect(controller.duration).toBe(100);
     });
 
-    it('should disable pointer events on selected element', () => {
-      const operationData = {
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      };
+    test('given a paused timeline, when the controller is attached, then it shows the position', () => {
+      attach({state: 'paused', position: 40});
 
-      const cssSpy = vi.spyOn(mockSelectedElement, 'css');
-
-      controller.init(operationData);
-      controller.attach(mockEventbus);
-
-      expect(cssSpy).toHaveBeenCalledWith({'pointer-events': 'none'});
+      expect(shown()).toEqual(['40%', '40%']);
     });
 
-    it('should attach click handler to parent container', () => {
-      const operationData = {
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      };
+    test('given progress, when the timeline is stopped, then it shows 0%', () => {
+      const engine = attach({state: 'playing'});
+      report(engine, 50);
 
-      const onSpy = vi.spyOn(mockParentElement, 'on');
+      Object.assign(engine.playback, {state: 'stopped', position: 0});
+      engine.eventbus.broadcast('timeline-stop', []);
 
-      controller.init(operationData);
-      controller.attach(mockEventbus);
-
-      expect(onSpy).toHaveBeenCalledWith('click', expect.any(Function));
-    });
-  });
-
-  describe('detach', () => {
-    it('should call all event remover functions', () => {
-      const operationData = {
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      };
-
-      controller.init(operationData);
-      controller.attach(mockEventbus);
-
-      expect(mockEventbus.on).toHaveBeenCalled();
-
-      controller.detach(mockEventbus);
-
-      // Verify removers were called through detach
-      expect(mockEventbus.on).toHaveBeenCalled();
-    });
-  });
-
-  describe('progress updates', () => {
-    it('should update progress bar width based on position', () => {
-      const operationData = {
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      };
-
-      // Create fresh eventbus for this test
-      const testEventbus = createMockEventbus();
-
-      // Set duration via request mock
-      (testEventbus.request as any).mockImplementation((eventName: string) => {
-        if (eventName === 'timeline-duration-request') {
-          return 100; // 100 seconds duration
-        }
-        return undefined;
-      });
-
-      controller.init(operationData);
-      controller.attach(testEventbus);
-
-      // Trigger TIME event with position 50 seconds
-      testEventbus.broadcast('timeline-time', [50]);
-
-      // 50/100 * 100 = 50%
-      expect(mockSelectedElement.getCssProperties().width).toBe('50%');
+      expect(shown()).toEqual(['0%', '0%']);
     });
 
-    it('should update text element with percentage', () => {
-      const operationData = {
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      };
+    test('given progress, when another timeline becomes the current one, then it shows the position in that one', () => {
+      const engine = attach({state: 'playing'});
+      report(engine, 50);
 
-      // Create fresh eventbus for this test
-      const testEventbus = createMockEventbus();
+      Object.assign(engine.playback, {position: 5, duration: 20});
+      engine.eventbus.broadcast('timeline-current-timeline-change', ['other']);
 
-      // Set duration via request mock
-      (testEventbus.request as any).mockImplementation((eventName: string) => {
-        if (eventName === 'timeline-duration-request') {
-          return 100; // 100 seconds duration
-        }
-        return undefined;
-      });
-
-      controller.init(operationData);
-      controller.attach(testEventbus);
-
-      // Trigger TIME event with position 75 seconds
-      testEventbus.broadcast('timeline-time', [75]);
-
-      // Floor(75%) = 75%
-      expect(mockTextElement.text()).toBe('75%');
-    });
-  });
-
-  describe('seek interaction', () => {
-    it('should broadcast SEEK_REQUEST when parent container clicked', () => {
-      const operationData = {
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      };
-
-      // Set duration via request mock
-      (mockEventbus.request as any).mockImplementation((eventName: string) => {
-        if (eventName === 'timeline-duration-request') {
-          return 100; // 100 seconds duration
-        }
-        return undefined;
-      });
-
-      // The click position is measured against the container the handler is bound to
-      mockParentElement.getBoundingClientRect = () => ({left: 0, width: 200});
-
-      controller.init(operationData);
-      controller.attach(mockEventbus);
-
-      // Mock click event (50% through the bar)
-      const mockClickEvent = {
-        target: mockParentElement,
-        clientX: 100, // 50% of 200 width
-      };
-
-      // Trigger click on parent
-      mockParentElement.trigger('click', mockClickEvent);
-
-      // Should broadcast SEEK_REQUEST with position: 100 * 0.5 = 50 seconds
-      expect(mockEventbus.broadcast).toHaveBeenCalledWith(
-        'timeline-seek-request',
-        [50]
-      );
+      expect(shown()).toEqual(['25%', '25%']);
     });
 
-    it('given a progressbar whose container also holds the text element and a 100s duration, when the text element is clicked at clientX 420 inside a 500px-wide container, then timeline-seek-request is broadcast with 84 rather than 50', () => {
-      (mockEventbus.request as any).mockImplementation((eventName: string) =>
-        eventName === 'timeline-duration-request' ? 100 : undefined
-      );
-      mockParentElement.getBoundingClientRect = () => ({left: 0, width: 500});
-      controller.init({
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      });
-      controller.attach(mockEventbus);
+    test('given progress, when the next timeline has no end, then it shows 0%', () => {
+      const engine = attach({state: 'playing'});
+      report(engine, 50);
 
-      mockParentElement.trigger('click', {
-        target: {getBoundingClientRect: () => ({left: 400, width: 40})},
-        clientX: 420,
-      });
+      engine.playback.duration = Infinity;
+      engine.eventbus.broadcast('timeline-current-timeline-change', ['live']);
 
-      expect(mockEventbus.broadcast).toHaveBeenCalledWith(
-        'timeline-seek-request',
-        [84]
-      );
-
-      // and the seek position keeps sub-second (0.1s) precision
-      mockEventbus.broadcast('timeline-duration', [() => 5]);
-      mockParentElement.trigger('click', {
-        target: mockParentElement,
-        clientX: 123,
-      });
-      expect(mockEventbus.broadcast).toHaveBeenLastCalledWith(
-        'timeline-seek-request',
-        [1.2]
-      );
+      expect(shown()).toEqual(['0%', '0%']);
     });
 
-    it('given a duration of 0, when the container is clicked, then no seek request is broadcast', () => {
-      mockParentElement.getBoundingClientRect = () => ({left: 0, width: 500});
-      controller.init({
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      });
-      controller.attach(mockEventbus);
+    test('given a paused timeline, when it is seeked, then it shows the new position', () => {
+      const engine = attach({state: 'paused'});
 
-      mockParentElement.trigger('click', {
-        target: mockParentElement,
-        clientX: 250,
-      });
+      engine.playback.position = 30;
+      engine.eventbus.broadcast('timeline-seeked', [30, 100]);
 
-      expect(mockEventbus.broadcast).not.toHaveBeenCalledWith(
-        'timeline-seek-request',
-        expect.anything()
-      );
-    });
-  });
-
-  describe('duration changes', () => {
-    it("given ProgressbarController attached with duration 60, when 'timeline-duration' reports 120 and 'timeline-time' 90 is broadcast, then the selected element width is 75%", () => {
-      (mockEventbus.request as any).mockImplementation((eventName: string) =>
-        eventName === 'timeline-duration-request' ? 60 : undefined
-      );
-      controller.init({
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      });
-      controller.attach(mockEventbus);
-
-      mockEventbus.broadcast('timeline-duration', [() => 120]);
-      mockEventbus.broadcast('timeline-time', [90]);
-
-      expect(mockSelectedElement.getCssProperties().width).toBe('75%');
-      expect(mockTextElement.text()).toBe('75%');
+      expect(shown()).toEqual(['30%', '30%']);
     });
 
-    it("given an attached ProgressbarController, when 100 'timeline-time' ticks are broadcast, then the duration is requested only once, on attach", () => {
-      (mockEventbus.request as any).mockImplementation((eventName: string) =>
-        eventName === 'timeline-duration-request' ? 60 : undefined
-      );
-      controller.init({
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      });
-      controller.attach(mockEventbus);
+    test('given a timeline that ended, when the engine has rewound it, then it stays at 100%', () => {
+      const engine = attach({state: 'playing'});
 
-      for (let i = 0; i < 100; i++) {
-        mockEventbus.broadcast('timeline-time', [i / 10]);
-      }
+      Object.assign(engine.playback, {state: 'ended', position: 0});
+      engine.eventbus.broadcast('timeline-time', [100]);
 
-      const durationRequests = vi
-        .mocked(mockEventbus.request)
-        .mock.calls.filter(([name]) => name === 'timeline-duration-request');
-      expect(durationRequests).toHaveLength(1);
+      expect(shown()).toEqual(['100%', '100%']);
     });
 
-    it("given a known duration of 60, when 'timeline-duration' arrives without a getter, then the previous duration is kept", () => {
-      (mockEventbus.request as any).mockImplementation((eventName: string) =>
-        eventName === 'timeline-duration-request' ? 60 : undefined
-      );
-      controller.init({
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      });
-      controller.attach(mockEventbus);
+    test('given an unknown duration, when positions are reported, then nothing is shown', () => {
+      const engine = attach({duration: undefined});
 
-      mockEventbus.broadcast('timeline-duration', [undefined]);
-      mockEventbus.broadcast('timeline-time', [30]);
+      report(engine, 0);
+      report(engine, 5);
 
-      expect(mockSelectedElement.getCssProperties().width).toBe('50%');
+      expect(shown()).toEqual(['', '']);
     });
 
-    it('given a duration of 0, when timeline-time is broadcast, then no NaN or Infinity percentage is rendered', () => {
-      controller.init({
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      });
-      controller.attach(mockEventbus);
+    test('given a position past the duration, then the progress is 100%', () => {
+      const engine = attach({duration: 60});
 
-      mockEventbus.broadcast('timeline-time', [0]);
-      mockEventbus.broadcast('timeline-time', [5]);
+      report(engine, 90);
 
-      expect(mockSelectedElement.getCssProperties().width).toBeUndefined();
-      expect(mockTextElement.text()).toBe('');
+      expect(shown()).toEqual(['100%', '100%']);
     });
 
-    it('given a position past the duration, when timeline-time is broadcast, then the percentage is clamped to 100', () => {
-      (mockEventbus.request as any).mockImplementation((eventName: string) =>
-        eventName === 'timeline-duration-request' ? 60 : undefined
-      );
-      controller.init({
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      });
-      controller.attach(mockEventbus);
-
-      mockEventbus.broadcast('timeline-time', [90]);
-
-      expect(mockSelectedElement.getCssProperties().width).toBe('100%');
-      expect(mockTextElement.text()).toBe('100%');
-    });
-
-    it('given a 100s timeline played for 10s at 60fps, when the ticks are broadcast, then the text is written once per whole percent and the width once per 0.1%', () => {
-      (mockEventbus.request as any).mockImplementation((eventName: string) =>
-        eventName === 'timeline-duration-request' ? 100 : undefined
-      );
-      controller.init({
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      });
-      controller.attach(mockEventbus);
-      const textWrites = vi.spyOn(mockTextElement, 'text');
-      const cssWrites = vi.spyOn(mockSelectedElement, 'css');
+    test('given 10 of 100 s at 60 reports per second, then the text is written once per whole percent and the width once per 0.1%', () => {
+      const selectedElement = $(bar);
+      const textElement = $(label);
+      const text = vi.spyOn(textElement, 'text');
+      const css = vi.spyOn(selectedElement, 'css');
+      controller.init({selectedElement, textElement});
+      const engine = attach();
 
       for (let frame = 0; frame <= 600; frame++) {
-        mockEventbus.broadcast('timeline-time', [frame / 60]);
+        report(engine, frame / 60);
       }
 
-      expect(textWrites).toHaveBeenCalledTimes(11);
-      expect(cssWrites).toHaveBeenCalledTimes(101);
-      expect(mockTextElement.text()).toBe('10%');
-      expect(mockSelectedElement.getCssProperties().width).toBe('10%');
+      expect(text).toHaveBeenCalledTimes(11);
+      expect(
+        css.mock.calls.filter(args => String(args[0]) === 'width')
+      ).toHaveLength(101);
+      expect(shown()).toEqual(['10%', '10%']);
     });
 
-    it('given a rendered progress, when the controller is detached and attached again, then the current progress is written again', () => {
-      (mockEventbus.request as any).mockImplementation((eventName: string) =>
-        eventName === 'timeline-duration-request' ? 100 : undefined
-      );
-      controller.init({
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      });
-      controller.attach(mockEventbus);
-      mockEventbus.broadcast('timeline-time', [50]);
-      controller.detach(mockEventbus);
-      mockTextElement.text('');
+    test('given the controller was detached, when it is attached again, then it writes the progress again', () => {
+      const engine = attach({position: 50});
+      controller.detach(engine.eventbus);
+      label.textContent = '';
 
-      controller.attach(mockEventbus);
-      mockEventbus.broadcast('timeline-time', [50]);
+      controller.attach(engine.eventbus, engine.services);
 
-      expect(mockTextElement.text()).toBe('50%');
+      expect(shown()).toEqual(['50%', '50%']);
+    });
+
+    test('given the controller was detached, when a position is reported, then nothing is written', () => {
+      const engine = attach();
+      controller.detach(engine.eventbus);
+
+      report(engine, 50);
+
+      expect(shown()).toEqual(['0%', '0%']);
     });
   });
 
-  describe('lifecycle', () => {
-    it('given a bar with an inline pointer-events value, when the controller is attached and detached, then the value is restored', () => {
-      const container = document.createElement('div');
-      const bar = document.createElement('div');
-      bar.style.pointerEvents = 'auto';
-      container.appendChild(bar);
-      document.body.appendChild(container);
-      const $ = (element: HTMLElement) => {
-        const wrapped = createMockJQueryElement() as any;
-        wrapped[0] = element;
-        wrapped.css = vi.fn((prop: any, value?: string) => {
-          if (typeof prop === 'object') {
-            Object.assign(element.style, {
-              pointerEvents: prop['pointer-events'],
-            });
-          } else if (prop === 'pointer-events' && value !== undefined) {
-            element.style.pointerEvents = value;
-          }
-          return wrapped;
-        });
-        return wrapped;
-      };
-      const selectedElement = $(bar);
-      selectedElement.parent = vi
-        .fn()
-        .mockReturnValue(createMockJQueryElement());
-      controller.init({selectedElement, textElement: mockTextElement});
+  describe('a click in the container', () => {
+    test('then the timeline goes to that place, to a tenth of a second', () => {
+      const {commands} = attach({duration: 5});
 
-      controller.attach(mockEventbus);
-      expect(bar.style.pointerEvents).toBe('none');
+      click(123);
 
-      controller.detach(mockEventbus);
-      expect(bar.style.pointerEvents).toBe('auto');
-      container.remove();
+      expect(commands).toEqual([['timeline-seek-request', 1.2]]);
     });
 
-    it('given an attached controller, when attach is called again, then a container click requests one seek', () => {
-      (mockEventbus.request as any).mockImplementation((eventName: string) =>
-        eventName === 'timeline-duration-request' ? 100 : undefined
-      );
-      mockParentElement.getBoundingClientRect = () => ({left: 0, width: 200});
-      controller.init({
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      });
+    test('given it lands on the text, then the place is measured in the container', () => {
+      label.getBoundingClientRect = () => ({left: 400, width: 40}) as DOMRect;
+      const {commands} = attach();
 
-      controller.attach(mockEventbus);
-      controller.attach(mockEventbus);
-      mockParentElement.trigger('click', {clientX: 100});
+      click(420, label);
 
-      const seeks = (mockEventbus.broadcast as any).mock.calls.filter(
-        ([name]: [string]) => name === 'timeline-seek-request'
-      );
-      expect(seeks).toEqual([['timeline-seek-request', [50]]]);
+      expect(commands).toEqual([['timeline-seek-request', 84]]);
     });
 
-    it('given init, when the controller is inspected, then operationData holds the configured elements', () => {
-      const operationData = {
-        selectedElement: mockSelectedElement,
-        textElement: mockTextElement,
-      };
+    test('given another timeline became the current one, then its duration counts', () => {
+      const engine = attach();
+      engine.playback.duration = 20;
 
-      controller.init(operationData);
+      click(250);
 
-      expect(controller.operationData).toEqual(operationData);
+      expect(engine.commands).toEqual([['timeline-seek-request', 10]]);
     });
+
+    test('given an unknown duration, then nothing is requested', () => {
+      const {commands} = attach({duration: undefined});
+
+      click(250);
+
+      expect(commands).toEqual([]);
+    });
+
+    test('given the controller was attached twice, then one seek is requested', () => {
+      const engine = attach();
+      controller.attach(engine.eventbus, engine.services);
+
+      click(250);
+
+      expect(engine.commands).toEqual([['timeline-seek-request', 50]]);
+    });
+  });
+
+  test('given an inline pointer-events value, when the controller is detached, then it is restored', () => {
+    bar.style.pointerEvents = 'auto';
+    const {eventbus} = attach();
+    expect(bar.style.pointerEvents).toBe('none');
+
+    controller.detach(eventbus);
+
+    expect(bar.style.pointerEvents).toBe('auto');
   });
 });

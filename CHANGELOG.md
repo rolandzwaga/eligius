@@ -1,5 +1,43 @@
 # Change Log
 
+## 4.15.0 (2027-01-01)
+
+### Changed
+
+- `validateForm`: a field that is left empty only has to pass `required`, as in HTML. Before, the other rules also applied to it, so an email address could not be optional. An empty choice in a `<select multiple>` counts as empty too. Fields that a browser does not validate (disabled, read-only and hidden ones) are skipped. **A form that relied on `minLength`, `email` or `pattern` to refuse an empty field needs `required: true`.**
+
+- `setFormValue` with a value that is not a boolean chooses by value among radio buttons and checkboxes: the ones with that `value` are checked and the others are not. Before, it overwrote the `value` of every button.
+
+- `eligius/lint`: a `setData` write to the run context (`$scope.action`, `rootAction`, `automatic`, `bySeek`, `runId`, `services`) is the error `E161`, since the operation refuses it. It was the warning `W160`.
+
+- An entry of `timelines`, `actions`, `initActions`, `eventActions`, `timelineActions` or a list of operations that is not an object is refused with its path (`Invalid configuration at timelines[0]: expected an object, got null.`) instead of a `TypeError`.
+
+### Added
+
+- When a browser pauses the media of a timeline by itself (the controls of the system, a headset, another app), the engine pauses too. When the media fails to play on, the engine pauses and reports it through the event `error`, with the `actionId` `playback`. A position source of your own can do the same with the optional `onInterrupted`.
+
+- `eligius/metadata` exports `findClosestNames`, `RESOLVING_FIELDS` (the fields in which an operation resolves a property chain), `isPropertyChain`, `splitShortcuts` and `findInvalidKeyName`, for tools that check a configuration by the rules of the engine.
+
+### Fixed
+
+- Leaving a timeline while its actions are still starting or ending: the end operations run once, the actions of a position that is no longer current do not start, a seek during a slow switch is kept, and a navigation during a switch keeps playing.
+
+- `ProgressbarController` follows the position when playback is paused, sought or stopped, and shows the full width at the end.
+
+- `LottieController` with `freeze` plays all frames up to the frozen one.
+
+- A `CanvasController` that is detached while it loads its renderer is not reported as an error.
+
+- The amounts of `getElementDimensions` may have decimals: `*0.5` was read as `*0`.
+
+- `createElement` writes the text 0.
+
+- The addresses of `routeHistory` are right on a page with a `<base>` element.
+
+- `eligius/lint` applies no rule of a built-in operation to a name in `customOperations`, and gives the whole path of an error under a key such as `data-src`.
+
+- `ConfigurationFactory.getConfiguration(callback)` returns the configuration with the changes of the callback, and accepts a callback that returns nothing.
+
 ## 4.14.0 (2026-12-31)
 
 ### Added

@@ -2120,7 +2120,8 @@ It runs the real `ConfigurationResolver` with stand-ins for the operations, cont
 | `E120` | a value outside its allowed literals (for example a `calc` operator) |
 | `E130` / `E131` | a `when` expression that does not parse, an unknown operand |
 | `E140` / `E141` | a property chain with `__proto__`, `prototype` or `constructor`, a `__proto__` key in operation data |
-| `E160` / `W160` | an unrecognized `setData` target, a write to a scope field the engine uses (including the run context `action`, `rootAction`, `automatic`, `bySeek`, `runId` and `services`, which `setData` refuses at run time) |
+| `E160` | an unrecognized `setData` target |
+| `E161` / `W160` | a `setData` write to the run context (`action`, `rootAction`, `automatic`, `bySeek`, `runId` and `services`), which is read-only / to another scope field the engine uses |
 | `E310` | a `requestAction` name that no action has |
 | `E320` | a `CanvasController` `renderer` that is not in the `customRenderers` option (only checked when that option is given) |
 | `E321` | a `runChoreography` `choreography` that is not in the `customChoreographies` option (only checked when that option is given) |

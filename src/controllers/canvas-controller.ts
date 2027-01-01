@@ -1,4 +1,5 @@
 import {BaseController} from '@controllers/base-controller.ts';
+import {DetachedDuringAttachError} from '@controllers/helper/detached-during-attach-error.ts';
 import type {
   ICanvasSize,
   IProjectedPoint,
@@ -385,7 +386,8 @@ export class CanvasController extends BaseController<ICanvasControllerOperationD
    * @throws Error (as a rejection) when no element is selected, the renderer
    * name is not provided or is not a renderer class, its `contextType` is
    * unknown, the context cannot be created, its `setup` rejects, the
-   * controller is detached before `setup` settled, or a parameter target
+   * controller is detached before `setup` settled (which the engine does not
+   * report), or a parameter target
    * named `target` is already registered
    */
   async attach(eventbus: IEventbus, services: IEngineServices): Promise<void> {
@@ -505,7 +507,7 @@ export class CanvasController extends BaseController<ICanvasControllerOperationD
         );
       }
       if (!this.isAttached) {
-        throw new Error(
+        throw new DetachedDuringAttachError(
           'CanvasController: detached before renderer setup finished',
           failed ? {cause: setupError} : undefined
         );
