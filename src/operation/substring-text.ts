@@ -9,11 +9,17 @@ export interface ISubstringTextOperationData {
   /**
    * @required
    * @erased
+   * @unit=none
+   * @atLeast=0
+   * @otherwise=another value
    */
   start: number;
   /**
    * @optional
    * @erased
+   * @unit=none
+   * @atLeast=0
+   * @otherwise=another value
    */
   end?: number;
   /**

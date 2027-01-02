@@ -41,6 +41,10 @@ export interface ICanvasControllerOperationData {
   /**
    * The highest device pixel ratio the canvas backing store uses. A positive
    * finite number, default 2.
+   *
+   * @unit=none
+   * @above=0
+   * @otherwise=throws
    */
   maxPixelRatio?: number;
   /**

@@ -3,10 +3,12 @@ import type {TOperation} from '@operation/types.ts';
 export interface IGetScrollPositionOperationData {
   /**
    * @output
+   * @unit=pixels
    */
   scrollX?: number;
   /**
    * @output
+   * @unit=pixels
    */
   scrollY?: number;
 }

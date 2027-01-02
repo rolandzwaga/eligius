@@ -4,11 +4,14 @@ import type {TOperation} from '@operation/types.ts';
 export interface ISetFormValueOperationData {
   /**
    * @dependency
+   * @element=input, select, textarea, button, option, output, progress, meter, data, li, param
+   * @otherwise=nothing
    */
   selectedElement: JQuery;
   /**
    * @required
    * @erased
+   * @unit=none
    */
   value: string | number | boolean;
 }

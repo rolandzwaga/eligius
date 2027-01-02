@@ -16,6 +16,7 @@ export interface ISetVariableOperationData {
    * @type=ParameterType:object|ParameterType:string|ParameterType:number|ParameterType:boolean|ParameterType:array
    * @required
    * @erased
+   * @unit=none
    */
   value: any;
 }

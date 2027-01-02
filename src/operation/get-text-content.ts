@@ -3,6 +3,8 @@ import type {TOperation} from '@operation/types.ts';
 export interface IGetTextContentOperationData {
   /**
    * @dependency
+   * @element=:not(area, base, br, col, embed, hr, img, input, link, meta, source, track, wbr)
+   * @otherwise=nothing
    */
   selectedElement: JQuery;
   /**

@@ -8,6 +8,11 @@ import {
   type TypeAliasDeclaration,
   ts,
 } from 'ts-morph';
+import {
+  getElementMetadata,
+  getNumberMetadata,
+  toTags,
+} from './number-metadata.ts';
 import {getTypeFromProperty} from './property-type.ts';
 import {
   escapeTemplateLiteral,
@@ -173,6 +178,12 @@ function writeMetadataFile(
         const names = dependencies.map(x => `'${x.getName()}'`).join(', ');
         writer.writeLine(`dependentProperties: [${names}],`);
       }
+      const element = dependencies
+        .filter(property => property.getName() === 'selectedElement')
+        .map(property => getElementMetadata(tagsOf(property)))[0];
+      if (element) {
+        writer.writeLine(`element: ${JSON.stringify(element)},`);
+      }
       const inputs = getPropertiesWithoutTags(properties)(
         'dependency',
         'output'
@@ -201,13 +212,32 @@ function writeMetadataFile(
 const toProperties = (properties: PropertySignature[]): string =>
   properties.map(toProperty).join(',\n');
 
+const tagsOf = (property: PropertySignature) =>
+  toTags(
+    property
+      .getJsDocs()
+      .flatMap(doc => doc.getTags())
+      .map(tag => [tag.getTagName(), tag.getCommentText()])
+  );
+
+/** The numbers in fields have tags of their own, see `getShapeFromProperty` */
+const hasNumbers = (description: string): boolean =>
+  description.includes('ParameterType:number') ||
+  (description.includes('"number"') && !description.includes('"fields"'));
+
 const toProperty = (property: PropertySignature): string => {
   const tag = getTag(property.getJsDocs());
   const typeTag = tag('type');
   const shape = getShapeFromProperty(property);
+  const type = typeTag
+    ? getTypeFromTag(typeTag)
+    : getTypeFromProperty(property);
+  const number = [type, JSON.stringify(shape) ?? ''].some(hasNumbers)
+    ? getNumberMetadata(tagsOf(property), property.getName())
+    : undefined;
 
   return `${property.getName()}: {
-        ${typeTag ? getTypeFromTag(typeTag) : getTypeFromProperty(property)}${shape ? `,\nshape: ${JSON.stringify(shape)}` : ''}${tag('required') ? ',\nrequired: true' : ''}${tag('erased') ? ',\nerased: true' : ''}
+        ${type}${shape ? `,\nshape: ${JSON.stringify(shape)}` : ''}${number ? `,\nnumber: ${JSON.stringify(number)}` : ''}${tag('required') ? ',\nrequired: true' : ''}${tag('erased') ? ',\nerased: true' : ''}
     }`;
 };
 

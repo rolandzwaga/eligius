@@ -21,6 +21,9 @@ export interface IAnimateOperationData {
    * @type=ParameterType:number
    * @required
    * @erased
+   * @unit=milliseconds
+   * @atLeast=0
+   * @otherwise=another value
    */
   animationDuration: JQuery.Duration;
 }

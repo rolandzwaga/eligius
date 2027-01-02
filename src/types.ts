@@ -1575,7 +1575,9 @@ export type TResultCallback<T> = (result: T) => void;
  * Describes a duration of time expressed in a start and an optional end range with a one second interval.
  */
 export interface IDuration {
+  /** @unit=seconds */
   start: number;
+  /** @unit=seconds */
   end?: number;
 }
 

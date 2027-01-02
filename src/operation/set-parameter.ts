@@ -24,6 +24,7 @@ export interface ISetParameterOperationData {
    *
    * @required
    * @erased
+   * @unit=none
    */
   value: TParameterValue;
 }

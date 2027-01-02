@@ -1,5 +1,12 @@
-import type {TValueShape} from '@operation/metadata/types.ts';
-import type {Node, PropertySignature, Type} from 'ts-morph';
+import type {TFieldShape, TValueShape} from '@operation/metadata/types.ts';
+import {
+  type Node,
+  type PropertySignature,
+  type Symbol as TMorphSymbol,
+  type Type,
+  ts,
+} from 'ts-morph';
+import {getNumberMetadata, toTags} from './number-metadata.ts';
 
 /**
  * The name of the interface that a `@shape=<name>` tag refers to describes what
@@ -102,6 +109,16 @@ function toUnionShape(
   return each.length === 1 ? each[0] : {anyOf: each};
 }
 
+const numberOf = (property: TMorphSymbol) =>
+  getNumberMetadata(
+    toTags(
+      property
+        .getJsDocTags()
+        .map(tag => [tag.getName(), ts.displayPartsToString(tag.getText())])
+    ),
+    property.getName()
+  );
+
 /** A class instance or a function: a configuration cannot have one */
 const isRuntimeOnly = (type: Type): boolean =>
   type.isObject() &&
@@ -136,10 +153,12 @@ function toObjectShape(
   const fields = Object.fromEntries(
     properties.map(property => {
       const shape = of(property.getTypeAtLocation(location)) ?? 'any';
-      return [
-        property.getName(),
-        property.isOptional() ? {shape, optional: true as const} : {shape},
-      ];
+      const field: TFieldShape = {
+        shape,
+        ...(property.isOptional() && {optional: true}),
+        ...(shape === 'number' && {number: numberOf(property)}),
+      };
+      return [property.getName(), field];
     })
   );
   return index ? {fields, open: true} : {fields};

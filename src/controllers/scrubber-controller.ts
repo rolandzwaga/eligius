@@ -13,6 +13,8 @@ export interface IScrubberControllerOperationData {
    * The slider, an `<input type="range">`
    *
    * @dependency
+   * @element=input[type="range" i]
+   * @otherwise=throws
    */
   selectedElement: JQuery;
   /**
@@ -26,10 +28,18 @@ export interface IScrubberControllerOperationData {
   translationKey?: string;
   /**
    * How far an arrow key goes, in seconds. Defaults to 1.
+   *
+   * @unit=seconds
+   * @above=0
+   * @otherwise=throws
    */
   step?: number;
   /**
    * How far Page Up and Page Down go, in seconds. Defaults to 10.
+   *
+   * @unit=seconds
+   * @above=0
+   * @otherwise=throws
    */
   pageStep?: number;
 }

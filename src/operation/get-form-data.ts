@@ -3,6 +3,8 @@ import type {TOperation} from '@operation/types.ts';
 export interface IGetFormDataOperationData {
   /**
    * @dependency
+   * @element=form
+   * @otherwise=throws
    */
   selectedElement: JQuery;
   /**
