@@ -122,6 +122,7 @@ describe<ConfigurationResolverSuiteContext>('ConfigurationResolver', () => {
     // expect
     expect(registry.eventAction).not.toBeUndefined();
     expect(registry.eventName).toBe('testEvent');
+    expect(registry.eventAction?.id).toBe('test');
     expect(registry.eventTopic).toBe('testTopic');
   });
   test<ConfigurationResolverSuiteContext>('should initialize initActions', context => {

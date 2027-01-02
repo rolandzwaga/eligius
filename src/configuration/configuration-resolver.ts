@@ -594,16 +594,14 @@ function resolveEventActions(
 
   return resolvedConfigs.map((config, index) => {
     const {eventName, eventTopic} = eventActionConfigurations[index];
-    return {
-      action: new Action(
-        config.name,
-        config.startOperations,
-        eventbus,
-        services
-      ),
-      eventName,
-      eventTopic,
-    };
+    const action = new Action(
+      config.name,
+      config.startOperations,
+      eventbus,
+      services
+    );
+    action.id = config.id;
+    return {action, eventName, eventTopic};
   });
 }
 

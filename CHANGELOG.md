@@ -1,5 +1,13 @@
 # Change Log
 
+## Unreleased
+
+### Fixed
+
+- The action of an event action has the `id` of the configuration. It was empty, so that developer tools could not find its place in the source.
+
+- The metadata of `createElement` says that its `template` is a jQuery object.
+
 ## 4.18.0 (2027-01-02)
 
 ### Added
