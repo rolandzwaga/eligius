@@ -26,7 +26,7 @@ export interface ICreateElementOperationData<T extends TTagNames> {
    */
   attributes?: Partial<HTMLElementTagNameMap[T]>;
   /**
-   * @type=ParameterType:object
+   * @type=ParameterType:jQuery
    * @output
    */
   template?: JQuery;
