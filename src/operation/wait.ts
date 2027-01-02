@@ -6,6 +6,10 @@ export interface IWaitOperationData {
    * The amount of milliseconds the operation will wait for.
    * @required
    * @erased
+   * @unit=milliseconds
+   * @atLeast=0
+   * @atMost=2147483647
+   * @otherwise=another value
    */
   milliseconds: number;
 }

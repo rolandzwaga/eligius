@@ -24,6 +24,7 @@ export interface IHttpPutOperationData {
   response?: any;
   /**
    * @output
+   * @unit=none
    */
   status?: number;
 }

@@ -5,6 +5,8 @@ import type {IOperationScope, TOperation} from '@operation/types.ts';
 export interface ISetElementContentOperationData {
   /**
    * @dependency
+   * @element=:not(area, base, br, col, embed, hr, img, input, link, meta, source, track, wbr)
+   * @otherwise=nothing
    */
   selectedElement: JQuery;
   /**

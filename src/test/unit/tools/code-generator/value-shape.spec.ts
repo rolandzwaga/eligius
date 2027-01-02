@@ -44,10 +44,10 @@ describe('getShapeFromProperty', () => {
     ["('a' | 'b')[]", {items: {values: ['a', 'b']}}],
     ['Record<string, string>', {valuesOf: 'string'}],
     [
-      '{width: number; unit?: string}',
+      '{\n/** @unit=pixels */ width: number; unit?: string}',
       {
         fields: {
-          width: {shape: 'number'},
+          width: {shape: 'number', number: {unit: 'pixels'}},
           unit: {shape: 'string', optional: true},
         },
       },
@@ -74,11 +74,18 @@ describe('getShapeFromProperty', () => {
   });
 
   test('given a @shape tag, then the interface describes an object that is open', () => {
-    const more = 'interface IVars { delay?: number; [key: string]: unknown }';
+    const more =
+      'interface IVars {\n/** @unit=seconds\n@atLeast=0\n@otherwise=throws */ delay?: number; [key: string]: unknown }';
     expect(
       shapeOf('Record<string, unknown>', '/** @shape=IVars */', more)
     ).toEqual({
-      fields: {delay: {shape: 'number', optional: true}},
+      fields: {
+        delay: {
+          shape: 'number',
+          number: {unit: 'seconds', minimum: 0, otherwise: 'throws'},
+          optional: true,
+        },
+      },
       open: true,
     });
   });

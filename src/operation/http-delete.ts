@@ -19,6 +19,7 @@ export interface IHttpDeleteOperationData {
   response?: any;
   /**
    * @output
+   * @unit=none
    */
   status?: number;
 }

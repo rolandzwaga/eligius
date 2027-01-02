@@ -4,6 +4,8 @@ import type {TOperation} from '@operation/types.ts';
 export interface IToggleFormElementOperationData {
   /**
    * @dependency
+   * @element=input, select, textarea, button, fieldset, optgroup, option, link, style
+   * @otherwise=nothing
    */
   selectedElement: JQuery;
   /**

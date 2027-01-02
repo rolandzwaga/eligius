@@ -21,6 +21,7 @@ export interface IMathOperationData {
    * ({@link MathNonFunctionKeys}).
    *
    * @type=ParameterType:array
+   * @unit=none
    * @required
    * @erased
    */
@@ -33,6 +34,7 @@ export interface IMathOperationData {
   functionName: MathFunctionKeys;
   /**
    * @output
+   * @unit=none
    */
   mathResult?: number;
 }

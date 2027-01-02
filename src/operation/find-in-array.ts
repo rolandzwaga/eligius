@@ -27,6 +27,7 @@ export interface IFindInArrayOperationData {
   foundItem?: any;
   /**
    * @output
+   * @unit=none
    */
   foundIndex?: number;
 }

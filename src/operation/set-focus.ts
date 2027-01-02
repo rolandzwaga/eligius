@@ -3,6 +3,8 @@ import type {TOperation} from '@operation/types.ts';
 export interface ISetFocusOperationData {
   /**
    * @dependency
+   * @element=a[href], area[href], audio, button, details, dialog, embed, iframe, input, object, select, summary, textarea, video, [tabindex], [contenteditable]
+   * @otherwise=nothing
    */
   selectedElement: JQuery;
   /**

@@ -1,5 +1,11 @@
 # Change Log
 
+## 4.17.0 (unreleased)
+
+### Added
+
+- The metadata of operations and controllers says more about numbers and elements, for tools that check a configuration. `number`: the unit of every number (`milliseconds`, `seconds`, `pixels`, `timestamp` or `none`), its limits, and what Eligius does outside them. `element`: the kind of element that is needed, as a selector, such as `form` for `getFormData`, and whether another one throws or does nothing.
+
 ## 4.16.0 (2027-01-01)
 
 ### Added

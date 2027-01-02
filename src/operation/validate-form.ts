@@ -4,7 +4,17 @@ import $ from 'jquery';
 
 export interface IValidationRules {
   required?: boolean;
+  /**
+   * @unit=none
+   * @atLeast=0
+   * @otherwise=nothing
+   */
   minLength?: number;
+  /**
+   * @unit=none
+   * @atLeast=1
+   * @otherwise=nothing
+   */
   maxLength?: number;
   pattern?: string | RegExp;
   email?: boolean;
@@ -13,6 +23,8 @@ export interface IValidationRules {
 export interface IValidateFormOperationData {
   /**
    * @dependency
+   * @element=form
+   * @otherwise=throws
    */
   selectedElement: JQuery;
   /**

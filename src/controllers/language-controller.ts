@@ -9,6 +9,8 @@ export interface ILanguageControllerOperationData {
    * language code as its `value`
    *
    * @dependency
+   * @element=:has(button[value]:not([value=""]))
+   * @otherwise=throws
    */
   selectedElement: JQuery;
 }

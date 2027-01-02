@@ -6,15 +6,24 @@ export interface ICompareDateOperationData {
   /**
    * @required
    * @erased
+   * @unit=timestamp
+   * @atLeast=-8640000000000000
+   * @atMost=8640000000000000
+   * @otherwise=throws
    */
   date1: Date | string | number;
   /**
    * @required
    * @erased
+   * @unit=timestamp
+   * @atLeast=-8640000000000000
+   * @atMost=8640000000000000
+   * @otherwise=throws
    */
   date2: Date | string | number;
   /**
    * @output
+   * @unit=none
    */
   comparison?: number;
   /**

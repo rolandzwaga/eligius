@@ -7,11 +7,15 @@ export interface IScrollToPositionOperationData {
   /**
    * @required
    * @erased
+   * @unit=pixels
    */
   x: number;
   /**
    * @required
    * @erased
+   * @unit=pixels
+   * @atLeast=0
+   * @otherwise=another value
    */
   y: number;
   /**

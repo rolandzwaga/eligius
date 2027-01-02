@@ -23,6 +23,7 @@ export interface IAnimateParameterOperationData {
    *
    * @required
    * @erased
+   * @unit=none
    */
   from: number | number[];
   /**
@@ -30,6 +31,7 @@ export interface IAnimateParameterOperationData {
    *
    * @required
    * @erased
+   * @unit=none
    */
   to: number | number[];
   /**

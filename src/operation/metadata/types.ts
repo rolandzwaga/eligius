@@ -39,6 +39,55 @@ export type TValueShape =
 export type TFieldShape = {
   readonly shape: TValueShape;
   readonly optional?: true;
+  /** For a number */
+  readonly number?: TNumberMetadata;
+};
+
+/** What a number counts; `none` for one that is no length or time */
+export type TUnit =
+  | 'milliseconds'
+  | 'seconds'
+  | 'pixels'
+  /** Milliseconds since 1970, as `Date.now()` gives */
+  | 'timestamp'
+  | 'none';
+
+/**
+ * What a number means, and between which values the engine uses it as it is.
+ * `otherwise`: what it does with one outside these limits. With `nothing` it
+ * goes on as if there were no number, with `another value` it takes another
+ * number, such as 0 in the place of -5.
+ */
+export type TNumberMetadata = {
+  readonly unit: TUnit;
+  /** The lowest value */
+  readonly minimum?: number;
+  /** The highest value */
+  readonly maximum?: number;
+  /** The value has to be higher than this */
+  readonly above?: number;
+  /** There when there is a limit */
+  readonly otherwise?: 'throws' | 'nothing' | 'another value';
+};
+
+export type THasNumber = {
+  /** What the number means, for a property that can be one or a list of them */
+  number?: TNumberMetadata;
+};
+
+/**
+ * The kind of element that an operation or controller needs in
+ * `selectedElement`.
+ *
+ * - `selector`: a CSS selector that the element matches. A custom element
+ *   (with a `-` in its name) can do what a built-in one does, and does not
+ *   have to match.
+ * - `otherwise`: what happens with another element. With `nothing`, nobody
+ *   sees any effect.
+ */
+export type TElementMetadata = {
+  readonly selector: string;
+  readonly otherwise: 'throws' | 'nothing';
 };
 
 export type THasShape = {
@@ -52,7 +101,8 @@ export type TComplexPropertyMetadata = {
 } & THasRequired &
   THasErased &
   THasDescription &
-  THasShape;
+  THasShape &
+  THasNumber;
 
 export type TArrayProperyMetadata = {
   type: 'ParameterType:array';
@@ -76,6 +126,8 @@ export interface IOperationMetadata<T> {
   category: TOperationCategory;
   description: string;
   dependentProperties?: (keyof T)[];
+  /** The kind of element it needs; left out when any will do */
+  element?: TElementMetadata;
   properties?: TPropertiesMetadata<T>;
   outputProperties?: TPropertiesMetadata<T>;
 }

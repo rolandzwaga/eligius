@@ -6,6 +6,7 @@ export interface ILogOperationData {
   /**
    * @type=ParameterType:object|ParameterType:string|ParameterType:number|ParameterType:boolean|ParameterType:array
    * @erased
+   * @unit=none
    */
   logValue?: any;
   /**

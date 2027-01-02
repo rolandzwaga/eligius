@@ -3,6 +3,7 @@ import type {TOperation} from '@operation/types.ts';
 export interface IGetCurrentTimeOperationData {
   /**
    * @output
+   * @unit=timestamp
    */
   timestamp?: number;
   /**

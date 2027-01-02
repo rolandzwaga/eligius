@@ -18,6 +18,7 @@ export interface IReplaceTextOperationData {
   replacement: string;
   /**
    * @output
+   * @unit=none
    */
   replacementCount?: number;
 }

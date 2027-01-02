@@ -19,10 +19,28 @@ import type {IGsapCore} from '@util/gsap/types.ts';
 
 /** The settings among the vars of a tween; every other key is a property to animate */
 export interface ITweenVars {
+  /**
+   * @unit=seconds
+   * @atLeast=0
+   * @otherwise=throws
+   */
   duration?: number;
+  /**
+   * @unit=seconds
+   * @atLeast=0
+   * @otherwise=throws
+   */
   delay?: number;
   ease?: string;
+  /**
+   * @unit=none
+   */
   repeat?: number;
+  /**
+   * @unit=seconds
+   * @atLeast=0
+   * @otherwise=throws
+   */
   repeatDelay?: number;
   yoyo?: boolean;
   stagger?: number | Record<string, unknown>;

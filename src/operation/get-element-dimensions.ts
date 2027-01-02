@@ -16,7 +16,12 @@ export interface IGetElementDimensionsOperationData {
    * @type=ParameterType:object
    * @output
    */
-  dimensions?: {width: number; height: number};
+  dimensions?: {
+    /** @unit=pixels */
+    width: number;
+    /** @unit=pixels */
+    height: number;
+  };
 }
 
 /**

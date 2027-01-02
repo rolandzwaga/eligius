@@ -14,6 +14,9 @@ export interface ISplitStringOperationData {
   /**
    * @optional
    * @erased
+   * @unit=none
+   * @atLeast=0
+   * @otherwise=nothing
    */
   limit?: number;
   /**

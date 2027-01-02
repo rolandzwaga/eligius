@@ -10,6 +10,7 @@ export interface ICalcOperationData {
    * @type=ParameterType:number
    * @required
    * @erased
+   * @unit=none
    */
   left: string | number;
   /**
@@ -17,6 +18,7 @@ export interface ICalcOperationData {
    * @type=ParameterType:number
    * @required
    * @erased
+   * @unit=none
    */
   right: string | number;
   /**
@@ -26,6 +28,7 @@ export interface ICalcOperationData {
   operator: TCalculationOperator;
   /**
    * @output
+   * @unit=none
    */
   calculationResult?: number;
 }

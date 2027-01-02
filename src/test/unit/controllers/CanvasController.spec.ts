@@ -70,6 +70,7 @@ describe('CanvasController', () => {
       });
       expect(metadata.properties?.maxPixelRatio).toEqual({
         type: 'ParameterType:number',
+        number: {unit: 'none', above: 0, otherwise: 'throws'},
       });
       expect(metadata.properties?.renderWhenHidden).toEqual({
         type: 'ParameterType:boolean',
