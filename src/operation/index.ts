@@ -38,6 +38,8 @@ export type {IEndActionOperationData} from '@operation/end-action.ts';
 export {endAction} from '@operation/end-action.ts';
 export {endForEach} from '@operation/end-for-each.ts';
 export {endWhen} from '@operation/end-when.ts';
+export type {IEvaluateOperationData} from '@operation/evaluate.ts';
+export {evaluate} from '@operation/evaluate.ts';
 export type {IExtendControllerOperationData} from '@operation/extend-controller.ts';
 export {extendController} from '@operation/extend-controller.ts';
 export type {IFilterArrayOperationData} from '@operation/filter-array.ts';

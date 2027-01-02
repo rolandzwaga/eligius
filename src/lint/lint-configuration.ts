@@ -36,7 +36,7 @@ import {UnknownJson} from './unknown-json.ts';
  * - `E111` a required property that nothing provides (`W111` when the list
  *   starts with caller-owned data)
  * - `E120` a literal outside its allowed values
- * - `E130`, `E131` a `when` expression that does not parse, an unknown operand
+ * - `E130`, `E131` a `when` or `evaluate` expression that does not parse, an unknown operand
  * - `E140` a property chain with a forbidden segment
  * - `E141` a `__proto__` key in operation data
  * - `E160` an unrecognized `setData` target, `W160` a reserved scope field

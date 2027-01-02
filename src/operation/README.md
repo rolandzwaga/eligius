@@ -45,6 +45,8 @@ This is a list of all the available operations with links to their respective do
 
 - [endWhen](https://rolandzwaga.github.io/eligius/variables/endWhen.html "This operation cleans up after the when/otherwise/endWhen control flow ends.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/end-when.json))
 
+- [evaluate](https://rolandzwaga.github.io/eligius/variables/evaluate.html "Puts the values of one or more expressions in the operation data, each under its own name.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/evaluate.json))
+
 - [extendController](https://rolandzwaga.github.io/eligius/variables/extendController.html "Extends the current controller with given extension.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/extend-controller.json))
 
 - [filterArray](https://rolandzwaga.github.io/eligius/variables/filterArray.html "Filters an array based on property equality or custom predicate function.") - ([schema](https://rolandzwaga.github.io/eligius/jsonschema/operations/filter-array.json))

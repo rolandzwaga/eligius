@@ -16,6 +16,7 @@ export const RESOLVING_FIELDS: Readonly<Record<string, readonly string[]>> = {
   broadcastEvent: ['eventArgs'],
   calc: ['left', 'right', 'operator'],
   createElement: ['elementName', 'attributes', 'text'],
+  evaluate: ['expressions'],
   forEach: ['collection'],
   math: ['args', 'functionName'],
   runChoreography: ['options'],

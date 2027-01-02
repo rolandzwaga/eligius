@@ -3,6 +3,7 @@ import {ExpressionError} from '@operation/helper/expression-error.ts';
 import {setGlobals} from '@operation/helper/globals.ts';
 import {
   evaluateExpression,
+  evaluateExpressionValue,
   findExpressionChains,
   parseExpression,
   type TExpressionNode,
@@ -35,9 +36,14 @@ function show(node: TExpressionNode): string {
         : node.operand.chain;
     case 'not':
       return `!${show(node.operand)}`;
+    case 'negate':
+      return `-(${show(node.operand)})`;
+    case 'join':
+      return `(${show(node.left)} ~ ${show(node.right)})`;
     case 'and':
     case 'or':
       return `(${show(node.left)} ${node.kind === 'and' ? '&&' : '||'} ${show(node.right)})`;
+    case 'arithmetic':
     case 'comparison':
       return `(${show(node.left)} ${node.operator} ${show(node.right)})`;
   }
@@ -57,6 +63,17 @@ describe('parseExpression', () => {
       ['!!true', '!!true'],
       ['(1 || 2) && 3', '((1 || 2) && 3)'],
       ['((1))', '1'],
+      ['1 + 2 * 3 - 4', '((1 + (2 * 3)) - 4)'],
+      ['8 / 4 % 3', '((8 / 4) % 3)'],
+      ['2 ** 3 ** 2', '(2 ** (3 ** 2))'],
+      ['- $scope.a ** 2', '-(($scope.a ** 2))'],
+      ['2 ** -$scope.a', '(2 ** -($scope.a))'],
+      ['1 + 2 > 2 && !true', '(((1 + 2) > 2) && !true)'],
+      ["'a' ~ 1 + 2 ~ 'b' == 'a3b'", '((("a" ~ (1 + 2)) ~ "b") == "a3b")'],
+      ['(1)+(2)', '(1 + 2)'],
+      ['$scope.a -$scope.b', '($scope.a - $scope.b)'],
+      ['-($scope.a - -5)', '-(($scope.a - -5))'],
+      ['$scope.a-1 == $scope.b+px', '($scope.a-1 == $scope.b+px)'],
       ['(1==1)==true', '((1 == 1) == true)'],
       [
         '$scope.variables.a>=10&&$scope.variables.a<12',
@@ -94,6 +111,20 @@ describe('parseExpression', () => {
         '(" a b " == 1)'
       );
     });
+
+    test.each([
+      [`"a' b"`, `a' b`],
+      ['"say \\"hi\\" \\\\"', 'say "hi" \\'],
+      ['""', ''],
+      [String.raw`"1 + 2 && \u0041"`, '1 + 2 && A'],
+    ])(
+      'given the JSON string %s, when it is parsed, then the operand is that text',
+      (expression, value) => {
+        expect(show(parseExpression(`${expression} == 1`, 'when'))).toBe(
+          `(${JSON.stringify(value)} == 1)`
+        );
+      }
+    );
 
     test('given tabs and newlines between tokens, when it is parsed, then they are ignored', () => {
       expect(show(parseExpression('1\t==\n1\r\n&&\t2', 'when'))).toBe(
@@ -194,8 +225,25 @@ describe('parseExpression', () => {
         "when: unknown operand 'foo' in expression '1==1 && foo' at position 8.",
       ],
       [
-        '"a"==1',
-        `when: unknown operand '"a"' in expression '"a"==1' at position 0.`,
+        '"a==1',
+        `when: unterminated string at position 0 in expression '"a==1'.`,
+      ],
+      [
+        String.raw`"\q"`,
+        String.raw`when: unknown operand '"\q"' in expression '"\q"' at position 0.`,
+      ],
+      [
+        '1+1',
+        "when: unknown operand '1+1' in expression '1+1' at position 0. Use a number, a quoted string ('text'), true, false, null, or a property chain starting with $operationdata., $globaldata. or $scope. Put a space on both sides of an operator.",
+      ],
+      [
+        '$scope.a -5',
+        "when: unexpected '-5' at position 9 in expression '$scope.a -5'. Write a space after the '-'.",
+      ],
+      ['* 2', "when: unexpected '*' at position 0 in expression '* 2'."],
+      [
+        '1 +',
+        "when: unexpected end of expression at position 3 in expression '1 +'.",
       ],
       [
         '!$operatondata.x',
@@ -236,6 +284,37 @@ describe('parseExpression', () => {
   });
 });
 
+describe('evaluateExpressionValue', () => {
+  test.each([
+    ['1 + 2 * 3', 7],
+    ['7 % 4 - 2 ** 3', -5],
+    ["'2' + 1", 3],
+    ['$operationdata.two + null', 2],
+    ['$operationdata.nothing + 1', Number.NaN],
+    ['-$operationdata.two', -2],
+    ["'a' ~ 1 + 2", 'a3'],
+    ["'a' ~ $operationdata.nothing ~ null ~ true", 'atrue'],
+    ['1 < 2', true],
+    ['$operationdata.two || false', 2],
+    ["$operationdata.nothing || 'default'", 'default'],
+    ['$operationdata.nothing && $operationdata.nothing.more', undefined],
+    ['$operationdata.two && 1 < 2', true],
+    ['$operationdata.two', 2],
+    ['"text"', 'text'],
+  ])(
+    'given %s, when it is evaluated, then its value is %s',
+    (expression, value) => {
+      expect(
+        evaluateExpressionValue(
+          parseExpression(expression, 'evaluate'),
+          {two: 2} as any,
+          createScope()
+        )
+      ).toBe(value);
+    }
+  );
+});
+
 describe('evaluateExpression', () => {
   test.each([
     ['true && true', true],
@@ -255,6 +334,7 @@ describe('evaluateExpression', () => {
     ['true || false && false', true],
     ['(true || false) && false', false],
     ['!true || true', true],
+    ["('a' || 'b') == true", true],
     ['!(true || true)', false],
     ['1<2 && 2<=2 && 3>2 && 3>=3 && 1!=2 && 1==1', true],
     ['1>2 || 2<2 || 3<=2 || 2>=3 || 1==2 || 1!=1', false],

@@ -1,3 +1,8 @@
+import {
+  arithmeticOperators,
+  calculate,
+  isArithmeticOperator,
+} from '@operation/helper/calculate.ts';
 import {removeProperties} from '@operation/helper/remove-operation-properties.ts';
 import {resolvePropertyValues} from '@operation/helper/resolve-property-values.ts';
 import type {TOperation} from '@operation/types.ts';
@@ -33,18 +38,6 @@ export interface ICalcOperationData {
   calculationResult?: number;
 }
 
-const calcFunctions: Record<
-  TCalculationOperator,
-  (left: number, right: number) => number
-> = {
-  '+': (left: number, right: number) => left + right,
-  '-': (left: number, right: number) => left - right,
-  '*': (left: number, right: number) => left * right,
-  '/': (left: number, right: number) => left / right,
-  '%': (left: number, right: number) => left % right,
-  '**': (left: number, right: number) => left ** right,
-};
-
 /**
  * This operation calculates the given left and right hand operands using the specified operator.
  *
@@ -69,13 +62,13 @@ export const calc: TOperation<
 
   removeProperties(operationData, 'left', 'right', 'operator');
 
-  if (typeof operator !== 'string' || !Object.hasOwn(calcFunctions, operator)) {
+  if (!isArithmeticOperator(operator)) {
     throw new Error(
-      `calc: unknown operator '${String(operator)}', expected one of ${Object.keys(calcFunctions).join(' ')}`
+      `calc: unknown operator '${String(operator)}', expected one of ${arithmeticOperators.join(' ')}`
     );
   }
 
-  operationData.calculationResult = calcFunctions[operator](+left, +right);
+  operationData.calculationResult = calculate(operator, left, right);
 
   return operationData;
 };

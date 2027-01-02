@@ -156,6 +156,13 @@ class DataFlow {
       this._unknown = true;
     }
     switch (operation.systemName) {
+      case 'evaluate':
+        if (data && isPlainObject(data.expressions)) {
+          for (const key of Object.keys(data.expressions)) {
+            this._known.add(key);
+          }
+        }
+        break;
       case 'setOperationData':
         if (data && isPlainObject(data.properties)) {
           for (const key of Object.keys(data.properties)) {
@@ -309,8 +316,11 @@ export function lintOperationList(
         if (typeof value !== 'string' || topKey === undefined) {
           return;
         }
-        if (builtInName === 'when' && topKey === 'expression') {
-          return; // lintWhen checks the operands of the expression
+        if (
+          (builtInName === 'when' && topKey === 'expression') ||
+          (builtInName === 'evaluate' && topKey === 'expressions')
+        ) {
+          return; // lintExpression checks the operands of the expression
         }
         const parsed = getParsedChain(value);
         if (parsed === null) {
@@ -346,7 +356,25 @@ export function lintOperationList(
     }
 
     if (builtInName === 'when') {
-      lintWhen(data, dataPath, report, reportUnknownRead);
+      lintExpression(
+        'when',
+        data?.expression,
+        childPath(dataPath, 'expression'),
+        report,
+        reportUnknownRead
+      );
+    }
+    if (builtInName === 'evaluate' && isPlainObject(data?.expressions)) {
+      const path = childPath(dataPath, 'expressions');
+      for (const [name, expression] of Object.entries(data.expressions)) {
+        lintExpression(
+          'evaluate',
+          expression,
+          childPath(path, name),
+          report,
+          reportUnknownRead
+        );
+      }
     }
     if (builtInName === 'setData') {
       lintSetData(data, dataPath, report, reportUnknownRead);
@@ -464,20 +492,19 @@ type TReport = (
 
 type TReportUnknownRead = (chain: string, head: string, path: string) => void;
 
-function lintWhen(
-  data: Record<string, unknown> | undefined,
-  dataPath: string,
+function lintExpression(
+  systemName: string,
+  expression: unknown,
+  path: string,
   report: TReport,
   reportUnknownRead: TReportUnknownRead
 ): void {
-  const expression = data?.expression;
   if (expression === undefined || isPlaceholder(expression)) {
     return; // E111 reports the missing expression
   }
-  const path = childPath(dataPath, 'expression');
   let parsed: TExpressionNode;
   try {
-    parsed = parseExpression(expression as string, 'when');
+    parsed = parseExpression(expression as string, systemName);
   } catch (error) {
     const isOperand =
       error instanceof ExpressionError && error.code === 'operand';
@@ -499,7 +526,7 @@ function lintWhen(
         'E140',
         'error',
         path,
-        `when: property chain '${chain}' contains forbidden segment '${parsedChain.forbidden.segment}'. Property chains may not contain __proto__, prototype or constructor.`
+        `${systemName}: property chain '${chain}' contains forbidden segment '${parsedChain.forbidden.segment}'. Property chains may not contain __proto__, prototype or constructor.`
       );
     } else if (parsedChain.prefix === 'operationdata') {
       reportUnknownRead(chain, parsedChain.segments[0] ?? '', path);

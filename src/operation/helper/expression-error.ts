@@ -1,8 +1,8 @@
-/** What is wrong with a condition expression: an operand that is not one of the known forms, or the rest */
+/** What is wrong with an expression: an operand that is not one of the known forms, or the rest */
 export type TExpressionProblem = 'operand' | 'syntax';
 
 /**
- * Thrown for a condition expression that does not parse. The message names the operation and quotes
+ * Thrown for an expression that does not parse. The message names the operation and quotes
  * the whole expression; `problem` is the same without those, for tooling that shows it at the
  * expression itself.
  */
