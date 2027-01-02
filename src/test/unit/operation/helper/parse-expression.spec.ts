@@ -1,6 +1,9 @@
+import {findForbiddenProperty} from '@operation/helper/chain-cache.ts';
+import {ExpressionError} from '@operation/helper/expression-error.ts';
 import {setGlobals} from '@operation/helper/globals.ts';
 import {
   evaluateExpression,
+  findExpressionChains,
   parseExpression,
   type TExpressionNode,
 } from '@operation/helper/parse-expression.ts';
@@ -336,6 +339,61 @@ describe('evaluateExpression', () => {
       expect(() =>
         evaluate('true && $operationdata.win.document==null', {win: window})
       ).toThrow("reaches the global object at 'win'");
+    });
+  });
+
+  describe('what tooling gets (eligius/metadata)', () => {
+    const problemOf = (expression: unknown) => {
+      try {
+        parseExpression(expression as string, 'when');
+      } catch (error) {
+        if (error instanceof ExpressionError) {
+          const {code, problem, position} = error;
+          return {code, problem, position};
+        }
+        throw error;
+      }
+      return undefined;
+    };
+
+    test('given an expression that does not parse, when parsed, then the error has the problem and its place without the operation', () => {
+      expect(problemOf('1==1)')).toEqual({
+        code: 'syntax',
+        problem: "unexpected ')' at position 4. It has no matching '('.",
+        position: 4,
+      });
+      expect(problemOf("a=='b'")).toMatchObject({code: 'operand', position: 0});
+      expect(problemOf("1=='b'&2")).toMatchObject({
+        code: 'syntax',
+        position: 6,
+      });
+      expect(problemOf("1=='b")).toMatchObject({code: 'syntax', position: 3});
+      expect(problemOf('')).toMatchObject({problem: 'empty expression'});
+      expect(problemOf(5)).toMatchObject({
+        problem: 'expression must be a string, received number.',
+      });
+    });
+
+    test('given chains next to a text that looks like one, when searched, then each chain has its place', () => {
+      const expression =
+        "!$scope.a && ($operationdata.b=='it's $globaldata.no' || $globaldata.c[0]>1)";
+      const chains = findExpressionChains(parseExpression(expression, 'when'));
+      expect(chains.map(({chain}) => chain)).toEqual([
+        '$scope.a',
+        '$operationdata.b',
+        '$globaldata.c[0]',
+      ]);
+      for (const {chain, position} of chains) {
+        expect(expression.startsWith(chain, position)).toBe(true);
+      }
+    });
+
+    test('given a property chain, when searched for a name that is refused, then it is found behind a suffix too', () => {
+      expect(findForbiddenProperty('$scope.a.constructor+b')).toBe(
+        'constructor'
+      );
+      expect(findForbiddenProperty('$scope.a.constructors')).toBeUndefined();
+      expect(findForbiddenProperty('the constructor.x')).toBeUndefined();
     });
   });
 });

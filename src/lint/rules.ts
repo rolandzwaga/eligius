@@ -9,8 +9,10 @@ import {
 } from '@messages/message-declarations.ts';
 import {getParsedChain} from '@operation/helper/chain-cache.ts';
 import {findDataTargetProblem} from '@operation/helper/data-targets.ts';
+import {ExpressionError} from '@operation/helper/expression-error.ts';
 import {findFlowControlProblems} from '@operation/helper/flow-control-structure.ts';
 import {
+  findExpressionChains,
   parseExpression,
   type TExpressionNode,
 } from '@operation/helper/parse-expression.ts';
@@ -477,16 +479,17 @@ function lintWhen(
   try {
     parsed = parseExpression(expression as string, 'when');
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const isOperand =
+      error instanceof ExpressionError && error.code === 'operand';
     report(
-      /unknown operand/.test(message) ? 'E131' : 'E130',
+      isOperand ? 'E131' : 'E130',
       'error',
       path,
-      message
+      error instanceof Error ? error.message : String(error)
     );
     return;
   }
-  for (const chain of collectChainOperands(parsed)) {
+  for (const {chain} of findExpressionChains(parsed)) {
     const parsedChain = getParsedChain(chain);
     if (parsedChain === null) {
       continue;
@@ -501,20 +504,6 @@ function lintWhen(
     } else if (parsedChain.prefix === 'operationdata') {
       reportUnknownRead(chain, parsedChain.segments[0] ?? '', path);
     }
-  }
-}
-
-function collectChainOperands(node: TExpressionNode): string[] {
-  switch (node.kind) {
-    case 'operand':
-      return node.operand.kind === 'chain' ? [node.operand.chain] : [];
-    case 'not':
-      return collectChainOperands(node.operand);
-    default:
-      return [
-        ...collectChainOperands(node.left),
-        ...collectChainOperands(node.right),
-      ];
   }
 }
 

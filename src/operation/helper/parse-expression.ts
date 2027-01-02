@@ -1,3 +1,4 @@
+import {ExpressionError} from '@operation/helper/expression-error.ts';
 import {
   parseOperand,
   resolveOperand,
@@ -14,7 +15,12 @@ export type TComparisonOperator = '==' | '!=' | '>=' | '<=' | '>' | '<';
  * A node of a parsed condition expression, see {@link parseExpression}.
  */
 export type TExpressionNode =
-  | {kind: 'operand'; operand: TOperand}
+  | {
+      kind: 'operand';
+      operand: TOperand;
+      /** Where the operand starts in the expression, 0-based */
+      position: number;
+    }
   | {kind: 'not'; operand: TExpressionNode}
   | {kind: 'and' | 'or'; left: TExpressionNode; right: TExpressionNode}
   | {
@@ -86,7 +92,7 @@ function isDelimiter(char: string | undefined): boolean {
  * @param expression The expression text.
  * @param operationName The operation parsing the expression, named in the error messages.
  * @returns The root node of the parsed expression.
- * @throws When the expression is not a string or is empty, contains an unknown operand, an
+ * @throws {ExpressionError} When the expression is not a string or is empty, contains an unknown operand, an
  * unterminated string, an unknown or misplaced operator, or unbalanced parentheses. The message
  * names the operation, the problem, its position (0-based) and the expression.
  *
@@ -98,22 +104,29 @@ export function parseExpression(
   operationName: string
 ): TExpressionNode {
   if (typeof expression !== 'string') {
-    throw new Error(
-      `${operationName}: expression must be a string, received ${expression === null ? 'null' : typeof expression}.`
+    const problem = `expression must be a string, received ${expression === null ? 'null' : typeof expression}.`;
+    throw new ExpressionError(
+      `${operationName}: ${problem}`,
+      'syntax',
+      problem,
+      0
     );
   }
 
   const tokens = tokenize(expression, operationName);
   if (!tokens.length) {
-    throw new Error(`${operationName}: empty expression '${expression}'.`);
+    throw new ExpressionError(
+      `${operationName}: empty expression '${expression}'.`,
+      'syntax',
+      'empty expression',
+      0
+    );
   }
 
   let index = 0;
 
   const fail = (message: string, position: number, hint?: string): never => {
-    throw new Error(
-      `${operationName}: ${message} at position ${position} in expression '${expression}'.${hint ? ` ${hint}` : ''}`
-    );
+    throw syntaxError(operationName, expression, message, position, hint);
   };
 
   const unexpected = (token: TToken | undefined, hint?: string): never =>
@@ -171,7 +184,11 @@ export function parseExpression(
     const token = tokens[index];
     if (token?.type === 'operand') {
       index++;
-      return {kind: 'operand', operand: token.operand};
+      return {
+        kind: 'operand',
+        operand: token.operand,
+        position: token.position,
+      };
     }
     if (token?.text === '(') {
       index++;
@@ -203,6 +220,22 @@ export function parseExpression(
   return root;
 }
 
+function syntaxError(
+  operationName: string,
+  expression: string,
+  message: string,
+  position: number,
+  hint?: string
+): ExpressionError {
+  const end = hint ? ` ${hint}` : '';
+  return new ExpressionError(
+    `${operationName}: ${message} at position ${position} in expression '${expression}'.${end}`,
+    'syntax',
+    `${message} at position ${position}.${end}`,
+    position
+  );
+}
+
 /**
  * Splits the expression into symbols and operands. Operands are parsed with
  * {@link parseOperand}, so the operand grammar has one source.
@@ -226,17 +259,19 @@ function tokenize(expression: string, operationName: string): TToken[] {
     }
 
     if (char === '=' || char === '&' || char === '|') {
-      throw new Error(
-        `${operationName}: unexpected '${char}' at position ${i} in expression '${expression}'. Did you mean '${char}${char}'?`
+      throw syntaxError(
+        operationName,
+        expression,
+        `unexpected '${char}'`,
+        i,
+        `Did you mean '${char}${char}'?`
       );
     }
 
     const end =
       char === "'" ? endOfString(expression, i) : endOfWord(expression, i);
     if (end < 0) {
-      throw new Error(
-        `${operationName}: unterminated string at position ${i} in expression '${expression}'.`
-      );
+      throw syntaxError(operationName, expression, 'unterminated string', i);
     }
 
     const text = expression.substring(i, end);
@@ -270,6 +305,31 @@ function endOfWord(expression: string, start: number): number {
     i++;
   }
   return i;
+}
+
+/** A property chain that an expression reads, and where it starts */
+export interface IExpressionChain {
+  chain: string;
+  position: number;
+}
+
+/** The property chains in a parsed expression, in the order they are written. */
+export function findExpressionChains(
+  node: TExpressionNode
+): IExpressionChain[] {
+  switch (node.kind) {
+    case 'operand':
+      return node.operand.kind === 'chain'
+        ? [{chain: node.operand.chain, position: node.position}]
+        : [];
+    case 'not':
+      return findExpressionChains(node.operand);
+    default:
+      return [
+        ...findExpressionChains(node.left),
+        ...findExpressionChains(node.right),
+      ];
+  }
 }
 
 /**

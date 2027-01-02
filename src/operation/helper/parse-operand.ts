@@ -1,3 +1,4 @@
+import {ExpressionError} from '@operation/helper/expression-error.ts';
 import {
   type ExternalProperty,
   isExternalProperty,
@@ -44,7 +45,7 @@ const keywords: Record<string, boolean | null> = {
  * @param position The 0-based position of the operand in the expression, named in the error
  * when given.
  * @returns The parsed operand.
- * @throws When the token matches none of the forms above.
+ * @throws {ExpressionError} When the token matches none of the forms above.
  */
 export function parseOperand(
   token: string,
@@ -68,8 +69,14 @@ export function parseOperand(
   ) {
     return {kind: 'chain', chain: token as ExternalProperty};
   }
-  throw new Error(
-    `${operationName}: unknown operand '${token}' in expression '${expression}'${position === undefined ? '' : ` at position ${position}`}. Use a number, a quoted string ('text'), true, false, null, or a property chain starting with $operationdata., $globaldata. or $scope.`
+  const unknown = `unknown operand '${token}'`;
+  const at = position === undefined ? '' : ` at position ${position}`;
+  const hint = `Use a number, a quoted string ('text'), true, false, null, or a property chain starting with $operationdata., $globaldata. or $scope.`;
+  throw new ExpressionError(
+    `${operationName}: ${unknown} in expression '${expression}'${at}. ${hint}`,
+    'operand',
+    `${unknown}${at}. ${hint}`,
+    position ?? 0
   );
 }
 

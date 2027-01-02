@@ -1,5 +1,17 @@
 # Change Log
 
+## Unreleased
+
+### Added
+
+- `eligius/metadata` exports the parser of the conditions of `when`, for tools that check or write a configuration: `parseExpression` gives the tree, in which every operand has its `position`, and `findExpressionChains` the property chains in it. An expression that does not parse throws an `ExpressionError`, which has the `code` (`operand` or `syntax`), the `problem` without the name of the operation, and the `position`.
+
+- `eligius/metadata` exports `findForbiddenProperty`: the name in a property chain that the engine refuses to read.
+
+### Fixed
+
+- `eligius/lint`: a condition that does not parse and that has the words "unknown operand" in a text is `E130`, not `E131`.
+
 ## 4.17.0 (2027-01-02)
 
 ### Added

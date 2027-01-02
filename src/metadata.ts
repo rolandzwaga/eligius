@@ -13,6 +13,9 @@
  * `isPropertyChain` (which fields of an operation take a property chain, and
  * what one is), `findTweenProblems` (what is refused in the vars of a `tween`),
  * `findDataTargetProblem` (what `setData` cannot write),
+ * `findForbiddenProperty` (the names that no property chain may have),
+ * `parseExpression`, `findExpressionChains` and `ExpressionError` (the
+ * condition of a `when`),
  * and `splitShortcuts` and `findInvalidKeyName` (the keys of
  * `KeyboardController`).
  *
@@ -31,15 +34,30 @@ export {
   findLanguage,
   type IConfiguredLanguages,
 } from '@locale/find-language.ts';
-export {isPropertyChain} from '@operation/helper/chain-cache.ts';
+export {
+  findForbiddenProperty,
+  isPropertyChain,
+} from '@operation/helper/chain-cache.ts';
 export {
   findDataTargetProblem,
   type IDataTargetProblem,
 } from '@operation/helper/data-targets.ts';
 export {
+  ExpressionError,
+  type TExpressionProblem,
+} from '@operation/helper/expression-error.ts';
+export {
   findFlowControlProblems,
   type IFlowControlProblem,
 } from '@operation/helper/flow-control-structure.ts';
+export {
+  findExpressionChains,
+  type IExpressionChain,
+  parseExpression,
+  type TComparisonOperator,
+  type TExpressionNode,
+} from '@operation/helper/parse-expression.ts';
+export type {TOperand} from '@operation/helper/parse-operand.ts';
 export * as metadata from '@operation/metadata/index.ts';
 export {
   PARAMETER_JSON_TYPES,

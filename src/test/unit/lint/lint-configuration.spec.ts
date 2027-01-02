@@ -426,6 +426,19 @@ describe('lintConfiguration', () => {
       expect(diagnostic.message).toContain("unknown operand 'foo'");
     });
 
+    test('given a text with the words of the operand message, when it does not parse, then it is E130', () => {
+      expect(
+        codes(
+          lintConfiguration(
+            withTimelineAction([
+              op('when', {expression: "'unknown operand'=="}),
+              op('endWhen'),
+            ])
+          )
+        )
+      ).toEqual(['E130']);
+    });
+
     test('given an expression that is not a string, when linted, then it is E130', () => {
       expect(
         codes(
