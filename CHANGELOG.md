@@ -14,6 +14,8 @@
 
 ### Fixed
 
+- The metadata of `setElementText` says that the text can be a number or a boolean, as the operation does.
+
 - `eligius/lint`: a condition that does not parse and that has the words "unknown operand" in a text is `E130`, not `E131`.
 
 ## 4.17.0 (2027-01-02)
