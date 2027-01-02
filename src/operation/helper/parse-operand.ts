@@ -1,3 +1,4 @@
+import {ExpressionError} from '@operation/helper/expression-error.ts';
 import {
   type ExternalProperty,
   isExternalProperty,
@@ -15,6 +16,7 @@ export type TOperand =
 
 const numberPattern = /^[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?$/;
 const quotedPattern = /^'(.*)'$/s;
+const jsonStringPattern = /^"(?:[^"\\]|\\.)*"$/s;
 // After the prefix: one or more segments separated by single dots, without
 // whitespace or quotes. Segments may use bracket indices and a '+suffix'.
 const chainPattern =
@@ -34,6 +36,7 @@ const keywords: Record<string, boolean | null> = {
  * The operand grammar:
  * - a number: `100`, `-1.5`, `2e3` (the whole token must be numeric, so `10px` is invalid);
  * - a string in single quotes: `'John'`;
+ * - a JSON string, which can have any text in it: `"John's \\"car\\""`;
  * - the keywords `true`, `false` and `null`;
  * - a property chain starting with `$operationdata.`, `$globaldata.` or `$scope.` (the prefix
  *   is case-insensitive), for example `$scope.variables.count`.
@@ -44,7 +47,7 @@ const keywords: Record<string, boolean | null> = {
  * @param position The 0-based position of the operand in the expression, named in the error
  * when given.
  * @returns The parsed operand.
- * @throws When the token matches none of the forms above.
+ * @throws {ExpressionError} When the token matches none of the forms above.
  */
 export function parseOperand(
   token: string,
@@ -55,6 +58,12 @@ export function parseOperand(
   const quoted = quotedPattern.exec(token);
   if (quoted) {
     return {kind: 'literal', value: quoted[1]};
+  }
+  if (jsonStringPattern.test(token)) {
+    const value = readJsonString(token);
+    if (value !== undefined) {
+      return {kind: 'literal', value};
+    }
   }
   if (Object.hasOwn(keywords, token)) {
     return {kind: 'literal', value: keywords[token]};
@@ -68,9 +77,23 @@ export function parseOperand(
   ) {
     return {kind: 'chain', chain: token as ExternalProperty};
   }
-  throw new Error(
-    `${operationName}: unknown operand '${token}' in expression '${expression}'${position === undefined ? '' : ` at position ${position}`}. Use a number, a quoted string ('text'), true, false, null, or a property chain starting with $operationdata., $globaldata. or $scope.`
+  const unknown = `unknown operand '${token}'`;
+  const at = position === undefined ? '' : ` at position ${position}`;
+  const hint = `Use a number, a quoted string ('text'), true, false, null, or a property chain starting with $operationdata., $globaldata. or $scope.${/^[^$'"].*[-+*/%~]|^['"].*['"][-+*/%~]/.test(token) ? ' Put a space on both sides of an operator.' : ''}`;
+  throw new ExpressionError(
+    `${operationName}: ${unknown} in expression '${expression}'${at}. ${hint}`,
+    'operand',
+    `${unknown}${at}. ${hint}`,
+    position ?? 0
   );
+}
+
+function readJsonString(token: string): string | undefined {
+  try {
+    return JSON.parse(token) as string;
+  } catch {
+    return undefined; // A line break or an unknown escape in it
+  }
 }
 
 /**

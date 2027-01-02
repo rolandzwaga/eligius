@@ -1,5 +1,23 @@
 # Change Log
 
+## 4.18.0 (2027-01-02)
+
+### Added
+
+- **Richer expressions.** A condition of `when` can calculate and join texts: `$globaldata.points + 1 > $globaldata.best`. The operators are `+`, `-`, `*`, `/`, `%`, `**` and `~` (joins texts), with a space on both sides, since those characters can also be in a property chain. A text can also be written as in JSON, `"a' b"`, so that any text can be in an expression. A condition that worked before means the same.
+
+- The operation `evaluate` puts the values of expressions in the operation data: `{"expressions": {"next": "$globaldata.points + 1"}}`. `eligius/lint` checks them as it checks those of `when`.
+
+- `eligius/metadata` exports the parser of these expressions, for tools that check or write a configuration: `parseExpression` gives the tree, in which every operand has its `position`, and `findExpressionChains` the property chains in it. An expression that does not parse throws an `ExpressionError`, which has the `code` (`operand` or `syntax`), the `problem` without the name of the operation, and the `position`.
+
+- `eligius/metadata` exports `findForbiddenProperty`: the name in a property chain that the engine refuses to read.
+
+### Fixed
+
+- The metadata of `setElementText` says that the text can be a number or a boolean, as the operation does.
+
+- `eligius/lint`: a condition that does not parse and that has the words "unknown operand" in a text is `E130`, not `E131`.
+
 ## 4.17.0 (2027-01-02)
 
 ### Added

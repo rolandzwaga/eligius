@@ -12,7 +12,8 @@ export interface ISetElementTextOperationData {
   /**
    * The text. A number or boolean is written as text.
    *
-   * @type=ParameterType:string
+   * @type=ParameterType:string|ParameterType:number|ParameterType:boolean
+   * @unit=none
    * @required
    * @erased
    */

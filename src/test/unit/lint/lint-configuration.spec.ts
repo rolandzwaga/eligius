@@ -426,6 +426,43 @@ describe('lintConfiguration', () => {
       expect(diagnostic.message).toContain("unknown operand 'foo'");
     });
 
+    test('given a text with the words of the operand message, when it does not parse, then it is E130', () => {
+      expect(
+        codes(
+          lintConfiguration(
+            withTimelineAction([
+              op('when', {expression: "'unknown operand'=="}),
+              op('endWhen'),
+            ])
+          )
+        )
+      ).toEqual(['E130']);
+    });
+
+    test('given the expressions of evaluate, when linted, then each is checked and its name is known after it', () => {
+      const found = lintConfiguration(
+        withTimelineAction([
+          op('evaluate', {
+            expressions: {
+              a: '1 + 2',
+              b: '1 +',
+              c: 'foo',
+              d: '$scope.constructor ~ 1',
+              e: '$operationdata.nope + 1',
+            },
+          }),
+          op('when', {expression: '$operationdata.a == 3'}),
+          op('endWhen'),
+        ])
+      );
+      expect(found.map(({code, path}) => `${code} ${path}`)).toEqual([
+        `E130 ${OPS}[0].operationData.expressions.b`,
+        `E131 ${OPS}[0].operationData.expressions.c`,
+        `E140 ${OPS}[0].operationData.expressions.d`,
+        `W151 ${OPS}[0].operationData.expressions.e`,
+      ]);
+    });
+
     test('given an expression that is not a string, when linted, then it is E130', () => {
       expect(
         codes(

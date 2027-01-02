@@ -1,6 +1,10 @@
+import {findForbiddenProperty} from '@operation/helper/chain-cache.ts';
+import {ExpressionError} from '@operation/helper/expression-error.ts';
 import {setGlobals} from '@operation/helper/globals.ts';
 import {
   evaluateExpression,
+  evaluateExpressionValue,
+  findExpressionChains,
   parseExpression,
   type TExpressionNode,
 } from '@operation/helper/parse-expression.ts';
@@ -32,9 +36,14 @@ function show(node: TExpressionNode): string {
         : node.operand.chain;
     case 'not':
       return `!${show(node.operand)}`;
+    case 'negate':
+      return `-(${show(node.operand)})`;
+    case 'join':
+      return `(${show(node.left)} ~ ${show(node.right)})`;
     case 'and':
     case 'or':
       return `(${show(node.left)} ${node.kind === 'and' ? '&&' : '||'} ${show(node.right)})`;
+    case 'arithmetic':
     case 'comparison':
       return `(${show(node.left)} ${node.operator} ${show(node.right)})`;
   }
@@ -54,6 +63,17 @@ describe('parseExpression', () => {
       ['!!true', '!!true'],
       ['(1 || 2) && 3', '((1 || 2) && 3)'],
       ['((1))', '1'],
+      ['1 + 2 * 3 - 4', '((1 + (2 * 3)) - 4)'],
+      ['8 / 4 % 3', '((8 / 4) % 3)'],
+      ['2 ** 3 ** 2', '(2 ** (3 ** 2))'],
+      ['- $scope.a ** 2', '-(($scope.a ** 2))'],
+      ['2 ** -$scope.a', '(2 ** -($scope.a))'],
+      ['1 + 2 > 2 && !true', '(((1 + 2) > 2) && !true)'],
+      ["'a' ~ 1 + 2 ~ 'b' == 'a3b'", '((("a" ~ (1 + 2)) ~ "b") == "a3b")'],
+      ['(1)+(2)', '(1 + 2)'],
+      ['$scope.a -$scope.b', '($scope.a - $scope.b)'],
+      ['-($scope.a - -5)', '-(($scope.a - -5))'],
+      ['$scope.a-1 == $scope.b+px', '($scope.a-1 == $scope.b+px)'],
       ['(1==1)==true', '((1 == 1) == true)'],
       [
         '$scope.variables.a>=10&&$scope.variables.a<12',
@@ -91,6 +111,20 @@ describe('parseExpression', () => {
         '(" a b " == 1)'
       );
     });
+
+    test.each([
+      [`"a' b"`, `a' b`],
+      ['"say \\"hi\\" \\\\"', 'say "hi" \\'],
+      ['""', ''],
+      [String.raw`"1 + 2 && \u0041"`, '1 + 2 && A'],
+    ])(
+      'given the JSON string %s, when it is parsed, then the operand is that text',
+      (expression, value) => {
+        expect(show(parseExpression(`${expression} == 1`, 'when'))).toBe(
+          `(${JSON.stringify(value)} == 1)`
+        );
+      }
+    );
 
     test('given tabs and newlines between tokens, when it is parsed, then they are ignored', () => {
       expect(show(parseExpression('1\t==\n1\r\n&&\t2', 'when'))).toBe(
@@ -191,8 +225,25 @@ describe('parseExpression', () => {
         "when: unknown operand 'foo' in expression '1==1 && foo' at position 8.",
       ],
       [
-        '"a"==1',
-        `when: unknown operand '"a"' in expression '"a"==1' at position 0.`,
+        '"a==1',
+        `when: unterminated string at position 0 in expression '"a==1'.`,
+      ],
+      [
+        String.raw`"\q"`,
+        String.raw`when: unknown operand '"\q"' in expression '"\q"' at position 0.`,
+      ],
+      [
+        '1+1',
+        "when: unknown operand '1+1' in expression '1+1' at position 0. Use a number, a quoted string ('text'), true, false, null, or a property chain starting with $operationdata., $globaldata. or $scope. Put a space on both sides of an operator.",
+      ],
+      [
+        '$scope.a -5',
+        "when: unexpected '-5' at position 9 in expression '$scope.a -5'. Write a space after the '-'.",
+      ],
+      ['* 2', "when: unexpected '*' at position 0 in expression '* 2'."],
+      [
+        '1 +',
+        "when: unexpected end of expression at position 3 in expression '1 +'.",
       ],
       [
         '!$operatondata.x',
@@ -233,6 +284,37 @@ describe('parseExpression', () => {
   });
 });
 
+describe('evaluateExpressionValue', () => {
+  test.each([
+    ['1 + 2 * 3', 7],
+    ['7 % 4 - 2 ** 3', -5],
+    ["'2' + 1", 3],
+    ['$operationdata.two + null', 2],
+    ['$operationdata.nothing + 1', Number.NaN],
+    ['-$operationdata.two', -2],
+    ["'a' ~ 1 + 2", 'a3'],
+    ["'a' ~ $operationdata.nothing ~ null ~ true", 'atrue'],
+    ['1 < 2', true],
+    ['$operationdata.two || false', 2],
+    ["$operationdata.nothing || 'default'", 'default'],
+    ['$operationdata.nothing && $operationdata.nothing.more', undefined],
+    ['$operationdata.two && 1 < 2', true],
+    ['$operationdata.two', 2],
+    ['"text"', 'text'],
+  ])(
+    'given %s, when it is evaluated, then its value is %s',
+    (expression, value) => {
+      expect(
+        evaluateExpressionValue(
+          parseExpression(expression, 'evaluate'),
+          {two: 2} as any,
+          createScope()
+        )
+      ).toBe(value);
+    }
+  );
+});
+
 describe('evaluateExpression', () => {
   test.each([
     ['true && true', true],
@@ -252,6 +334,7 @@ describe('evaluateExpression', () => {
     ['true || false && false', true],
     ['(true || false) && false', false],
     ['!true || true', true],
+    ["('a' || 'b') == true", true],
     ['!(true || true)', false],
     ['1<2 && 2<=2 && 3>2 && 3>=3 && 1!=2 && 1==1', true],
     ['1>2 || 2<2 || 3<=2 || 2>=3 || 1==2 || 1!=1', false],
@@ -336,6 +419,61 @@ describe('evaluateExpression', () => {
       expect(() =>
         evaluate('true && $operationdata.win.document==null', {win: window})
       ).toThrow("reaches the global object at 'win'");
+    });
+  });
+
+  describe('what tooling gets (eligius/metadata)', () => {
+    const problemOf = (expression: unknown) => {
+      try {
+        parseExpression(expression as string, 'when');
+      } catch (error) {
+        if (error instanceof ExpressionError) {
+          const {code, problem, position} = error;
+          return {code, problem, position};
+        }
+        throw error;
+      }
+      return undefined;
+    };
+
+    test('given an expression that does not parse, when parsed, then the error has the problem and its place without the operation', () => {
+      expect(problemOf('1==1)')).toEqual({
+        code: 'syntax',
+        problem: "unexpected ')' at position 4. It has no matching '('.",
+        position: 4,
+      });
+      expect(problemOf("a=='b'")).toMatchObject({code: 'operand', position: 0});
+      expect(problemOf("1=='b'&2")).toMatchObject({
+        code: 'syntax',
+        position: 6,
+      });
+      expect(problemOf("1=='b")).toMatchObject({code: 'syntax', position: 3});
+      expect(problemOf('')).toMatchObject({problem: 'empty expression'});
+      expect(problemOf(5)).toMatchObject({
+        problem: 'expression must be a string, received number.',
+      });
+    });
+
+    test('given chains next to a text that looks like one, when searched, then each chain has its place', () => {
+      const expression =
+        "!$scope.a && ($operationdata.b=='it's $globaldata.no' || $globaldata.c[0]>1)";
+      const chains = findExpressionChains(parseExpression(expression, 'when'));
+      expect(chains.map(({chain}) => chain)).toEqual([
+        '$scope.a',
+        '$operationdata.b',
+        '$globaldata.c[0]',
+      ]);
+      for (const {chain, position} of chains) {
+        expect(expression.startsWith(chain, position)).toBe(true);
+      }
+    });
+
+    test('given a property chain, when searched for a name that is refused, then it is found behind a suffix too', () => {
+      expect(findForbiddenProperty('$scope.a.constructor+b')).toBe(
+        'constructor'
+      );
+      expect(findForbiddenProperty('$scope.a.constructors')).toBeUndefined();
+      expect(findForbiddenProperty('the constructor.x')).toBeUndefined();
     });
   });
 });

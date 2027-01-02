@@ -33,6 +33,7 @@ export interface IWhenOperationData {
  * The expression is passed in as a formatted string. An operand can be one of:
  *
  * 'constant': for a constant string (operators and parentheses inside the quotes are text)
+ * "constant": for a constant string as in JSON, so with `\\"` for a quote in it
  * 100: for a constant number (the whole operand must be numeric, `10px` is invalid)
  * true, false, null: for a boolean or null constant
  * $operationData.foo: for an operation data value
@@ -45,7 +46,10 @@ export interface IWhenOperationData {
  *
  * Operands are combined with these operators, from highest to lowest precedence:
  *
- * `!`: negation
+ * `**`: power
+ * `!`, `-`: negation
+ * `*`, `/`, `%`, then `+`, `-`: arithmetic with numbers, as `calc` does it
+ * `~`: joins two texts
  * `==`, `!=`, `>`, `<`, `>=`, `<=`: comparison (`==` and `!=` compare strictly, without type
  * conversion; comparisons do not chain, so write `0<$scope.loopIndex && $scope.loopIndex<5`)
  * `&&`: and
@@ -59,8 +63,9 @@ export interface IWhenOperationData {
  * resolved, so `$operationdata.user && $operationdata.user.name=='John'` does not fail when
  * `user` is missing.
  *
- * Arithmetic (`+`, `-`, `*`, `/`) is not supported: `-` is a valid character in a property
- * chain, so `$operationdata.a-1` would be ambiguous. Nothing in the expression is executed as
+ * Arithmetic operators and `~` need a space on both sides, since those characters can also be in
+ * a property chain: `$operationdata.a - 1` subtracts, `$operationdata.a-1` is the property `a-1`.
+ * See {@link evaluate} for an operation that gives the value of an expression. Nothing in the expression is executed as
  * code, and property chains are resolved with the usual prototype-pollution and global-object
  * guards.
  *
@@ -78,6 +83,8 @@ export interface IWhenOperationData {
  * ($scope.variables.answered && $scope.variables.score>=5) || $scope.variables.skipped
  * @example
  * !$operationdata.isHidden
+ * @example
+ * $globaldata.points + 1 > $globaldata.best
  * @example
  * $operationdata.label=='a && b' || $operationdata.label=='(none)'
  *

@@ -603,6 +603,32 @@ The option does not reach these:
 - **`animateParameter`**: its value often is the content. The renderer decides.
 - **`scrollToElement` and `scrollToPosition` with `behavior: 'smooth'`, `LottieController`, videos and the [Flip recipe](#animated-jumps-with-flip)**: they move as before.
 
+## Expressions
+
+`when` takes a condition, and `evaluate` puts the values of expressions in the operation data. Both read the same small language, and nothing in it runs as code:
+
+```json
+[
+  {"systemName": "evaluate", "operationData": {"expressions": {
+    "points": "$globaldata.points + 1",
+    "label": "'Score: ' ~ $globaldata.points + 1"
+  }}},
+  {"systemName": "setData", "operationData": {"properties": {"$globaldata.points": "$operationdata.points"}}}
+]
+```
+
+| From high to low | |
+|---|---|
+| values | `1.5`, `'text'`, `"text as in JSON, so also with \" or ' in it"`, `true`, `false`, `null`, and property chains: `$operationdata.a`, `$globaldata.a`, `$scope.a` |
+| `**` | power |
+| `!` `-` | negation |
+| `*` `/` `%`, then `+` `-` | arithmetic with numbers, as `calc` does it: `'2'` counts as 2, and what is no number gives `NaN` |
+| `~` | joins two texts; a missing value is an empty text |
+| `==` `!=` `<` `<=` `>` `>=` | comparison, strict and not chained |
+| `&&`, then `\|\|` | and, or; the right side is not read when the left side decides. In `when` they give `true` or `false`, in `evaluate` one of their sides, so `$globaldata.name \|\| 'nobody'` has a default |
+
+**Arithmetic operators and `~` need a space on both sides**, since a name can have those characters in it: `$scope.a - 1` subtracts, and `$scope.a-1` is the property `a-1`.
+
 ## Moving the focus
 
 `setFocus` moves the keyboard focus to the selected element, for example to the title of a chapter, so that a screen reader reads it. A heading needs `tabindex="-1"` for that.
@@ -2118,7 +2144,7 @@ It runs the real `ConfigurationResolver` with stand-ins for the operations, cont
 | `E101` | `when`/`forEach` blocks that are not balanced or do not nest, `breakForEach` outside a loop |
 | `E111` / `W111` | a required property that neither the operation data nor an earlier operation provides |
 | `E120` | a value outside its allowed literals (for example a `calc` operator) |
-| `E130` / `E131` | a `when` expression that does not parse, an unknown operand |
+| `E130` / `E131` | an expression of `when` or `evaluate` that does not parse, an unknown operand |
 | `E140` / `E141` | a property chain with `__proto__`, `prototype` or `constructor`, a `__proto__` key in operation data |
 | `E160` | an unrecognized `setData` target |
 | `E161` / `W160` | a `setData` write to the run context (`action`, `rootAction`, `automatic`, `bySeek`, `runId` and `services`), which is read-only / to another scope field the engine uses |

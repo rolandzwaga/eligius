@@ -233,6 +233,15 @@ export function isPropertyChain(value: unknown): value is string {
 }
 
 /**
+ * The first name in a property chain that Eligius refuses to read
+ * (`__proto__`, `prototype` or `constructor`), or `undefined` when there is
+ * none or `chain` is not a property chain.
+ */
+export function findForbiddenProperty(chain: string): string | undefined {
+  return getParsedChain(chain)?.forbidden?.segment;
+}
+
+/**
  * The cache is cleared when it grows past this size, so chains built at
  * runtime cannot leak memory.
  */
